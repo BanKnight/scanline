@@ -13,9 +13,12 @@
 .bh-meta{display:flex;gap:8px;padding:0 10px 8px;font-size:11.5px;color:var(--ink-3)}
 </style>
 <script src="assets/theme.js"></script>
-<script src="assets/components.js"></script>
+<script src="assets/vendor/vue.global.prod.js"></script>
+<script src="assets/vendor/tailwind.browser.js"></script>
 </head>
 <body>
+
+<div id="app">
 
 <div class="stagewin">
 
@@ -35,9 +38,9 @@
       <sl-chip>dev 会话 ▾</sl-chip>
     </div>
     <div class="bh-list">
-      <sl-block status="err" title="docker logs" cmd="docker logs -f scanline-dev"><span slot="meta" style="color:var(--ink-3);font-weight:400">2 分前 · dev</span>Error response from daemon: container scanline-dev is not running<span slot="actions" class="bh-meta"><span>退出码 1</span><span>·</span><span>ssh home 会话</span></span></sl-block>
-      <sl-block status="ok" title="cargo test" cmd="cargo test --release"><span slot="meta" style="color:var(--ink-3);font-weight:400">12 分前 · dev</span>test result: ok. 12 passed; 0 failed<span slot="actions" class="bh-meta"><span>退出码 0</span><span>·</span><span>3.8s</span><span>·</span><span style="color:var(--c-pin)">已收藏</span></span></sl-block>
-      <sl-block status="ok" title="git pull" cmd="git pull --rebase"><span slot="meta" style="color:var(--ink-3);font-weight:400">25 分前 · ssh home</span>Already up to date.<span slot="actions" class="bh-meta"><span>退出码 0</span><span>·</span><span>0.8s</span></span></sl-block>
+      <sl-block status="err" title="docker logs" cmd="docker logs -f scanline-dev"><template v-slot:meta><span style="color:var(--ink-3);font-weight:400">2 分前 · dev</span></template>Error response from daemon: container scanline-dev is not running<template v-slot:actions><span class="bh-meta"><span>退出码 1</span><span>·</span><span>ssh home 会话</span></span></template></sl-block>
+      <sl-block status="ok" title="cargo test" cmd="cargo test --release"><template v-slot:meta><span style="color:var(--ink-3);font-weight:400">12 分前 · dev</span></template>test result: ok. 12 passed; 0 failed<template v-slot:actions><span class="bh-meta"><span>退出码 0</span><span>·</span><span>3.8s</span><span>·</span><span style="color:var(--c-pin)">已收藏</span></span></template></sl-block>
+      <sl-block status="ok" title="git pull" cmd="git pull --rebase"><template v-slot:meta><span style="color:var(--ink-3);font-weight:400">25 分前 · ssh home</span></template>Already up to date.<template v-slot:actions><span class="bh-meta"><span>退出码 0</span><span>·</span><span>0.8s</span></span></template></sl-block>
     </div>
   </div>
 
@@ -59,5 +62,7 @@
   <li>状态栏随视图换内容;铁律 1 仍然成立——终端会话在后台照常运行,点活动栏「终端」一步切回</li>
 </sl-notes>
 
+</div>
+<script src="assets/components.js"></script>
 </body>
 </html>

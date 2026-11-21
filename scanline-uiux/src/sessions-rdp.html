@@ -20,9 +20,13 @@
   border:1px solid var(--sep);color:var(--ink-1);font-size:12px;display:flex;align-items:center;gap:6px}
 .rtbtn.warn{color:var(--c-danger-text);border-color:color-mix(in srgb,var(--c-danger) 40%,transparent)}
 </style>
-<script src="assets/theme.js"></script><script src="assets/components.js"></script>
+<script src="assets/theme.js"></script>
+<script src="assets/vendor/vue.global.prod.js"></script>
+<script src="assets/vendor/tailwind.browser.js"></script>
 </head>
 <body>
+
+<div id="app">
 <div class="stagewin">
   <sl-captionbar title="Scanline"></sl-captionbar>
   <sl-actbar active="terminal"></sl-actbar>
@@ -67,5 +71,7 @@
   <li>远端帧画面:IronRDP 解码帧直接铺放,自适应缩放;输入事件回流远端</li>
   <li>状态栏:分辨率/帧率/延迟/带宽——远程会话的健康度一目了然</li>
 </sl-notes>
+</div>
+<script src="assets/components.js"></script>
 </body>
 </html>

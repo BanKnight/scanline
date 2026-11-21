@@ -5,13 +5,16 @@
 <title>状态矩阵 · 重输出流 — HTML 轨</title>
 <link rel="stylesheet" href="assets/tokens.css">
 <link rel="stylesheet" href="assets/components.css">
-<style>/* 仅本页样式:块流几何;send 尺寸经 ::part 白名单定制 */
+<style>/* 仅本页样式:块流几何;send 尺寸定制(D 范式:类选择器,无 shadow) */
 .stream{top:146px;left:48px;right:0}
-sl-inputzone::part(send){width:36px;height:36px;font-size:16px}
+.inputzone .send{width:36px;height:36px;font-size:16px}
 </style>
-<script src="assets/theme.js"></script><script src="assets/components.js"></script>
+<script src="assets/theme.js"></script>
+<script src="assets/vendor/vue.global.prod.js"></script>
+<script src="assets/vendor/tailwind.browser.js"></script>
 </head>
 <body>
+<div id="app">
 <div class="stagewin">
   <sl-captionbar title="Scanline"></sl-captionbar>
   <sl-actbar active="terminal"></sl-actbar>
@@ -23,11 +26,11 @@ sl-inputzone::part(send){width:36px;height:36px;font-size:16px}
     <sl-chip>Ctrl + K</sl-chip>
   </sl-tabstrip>
   <sl-inputzone send style="top:74px;left:48px;right:0">
-    <span slot="prefix"><sl-chip style="background:var(--c-brand-tint);color:var(--c-brand)">NL</sl-chip></span>
+    <template v-slot:prefix><sl-chip style="background:var(--c-brand-tint);color:var(--c-brand)">NL</sl-chip></template>
     <span style="color:var(--ink-3)">输出进行中 · 输入将排队执行</span>
   </sl-inputzone>
   <div class="stream termsurface">
-    <sl-block status="run" title="cargo build" cmd="cargo build --release" clamp="4"><span slot="meta" style="color:var(--term-ink-2);font-weight:400">运行中 · 8s</span>Compiling scanline-core v0.1.0
+    <sl-block status="run" title="cargo build" cmd="cargo build --release" clamp="4"><template v-slot:meta><span style="color:var(--term-ink-2);font-weight:400">运行中 · 8s</span></template>Compiling scanline-core v0.1.0
 Compiling scanline-terminal v0.1.0
 Compiling scanline-plugins v0.1.0
 Compiling scanline-ai v0.1.0</sl-block>
@@ -42,5 +45,7 @@ Compiling scanline-ai v0.1.0</sl-block>
   <li>重输出期间输入区仍可命中(输入进缓冲,回车排队)——不锁输入</li>
   <li>性能红线:流式渲染走内核热路径(VT 解析/网格),不过插件边界;此态是 M0 延迟基准的载荷</li>
 </sl-notes>
+</div>
+<script src="assets/components.js"></script>
 </body>
 </html>

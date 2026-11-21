@@ -25,9 +25,13 @@
 .q-bar i{display:block;height:100%;background:var(--c-primary);border-radius:3px}
 .q-pct{width:44px;text-align:right;font:12px var(--font-mono);color:var(--ink-2)}
 </style>
-<script src="assets/theme.js"></script><script src="assets/components.js"></script>
+<script src="assets/theme.js"></script>
+<script src="assets/vendor/vue.global.prod.js"></script>
+<script src="assets/vendor/tailwind.browser.js"></script>
 </head>
 <body>
+
+<div id="app">
 <div class="stagewin">
   <sl-captionbar title="Scanline"></sl-captionbar>
   <sl-actbar active="terminal"></sl-actbar>
@@ -80,5 +84,7 @@
   <li>文件表:双击进入/查看,拖拽到窗口 = 传输;权限列对齐 Xshell 心智</li>
   <li>传输队列:进度/暂停/取消,常驻会话底部;传输记录沉淀活动库(v1.0 泛化议题)</li>
 </sl-notes>
+</div>
+<script src="assets/components.js"></script>
 </body>
 </html>

@@ -14,9 +14,12 @@
   justify-content:center;background:color-mix(in srgb,var(--c-warning) 12%,transparent);
   color:var(--c-warning-text);font-size:11.5px;z-index:4}
 </style>
-<script src="assets/theme.js"></script><script src="assets/components.js"></script>
+<script src="assets/theme.js"></script>
+<script src="assets/vendor/vue.global.prod.js"></script>
+<script src="assets/vendor/tailwind.browser.js"></script>
 </head>
 <body>
+<div id="app">
 <div class="stagewin">
   <sl-captionbar title="Scanline"></sl-captionbar>
   <sl-actbar active="terminal"></sl-actbar>
@@ -55,5 +58,7 @@
   <li>活动栏(应用级 chrome)常驻不隐藏——只有远程桌面类会话才做整窗接管(v1.0 波)</li>
   <li>Esc(或程序退出)自动回块流;接管期间状态栏切换为 TUI 信息(程序名/行列)</li>
 </sl-notes>
+</div>
+<script src="assets/components.js"></script>
 </body>
 </html>

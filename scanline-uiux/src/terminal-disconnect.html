@@ -6,7 +6,7 @@
 <link rel="stylesheet" href="assets/tokens.css">
 <link rel="stylesheet" href="assets/components.css">
 <style>.stream{top:190px;left:48px;right:0}
-sl-inputzone::part(send){width:36px;height:36px;font-size:16px;background:var(--bg-elevated-2);color:var(--ink-3)}
+.inputzone .send{width:36px;height:36px;font-size:16px;background:var(--bg-elevated-2);color:var(--ink-3)}
 .dcbanner{position:absolute;top:146px;left:48px;right:0;border:1px solid color-mix(in srgb,var(--c-warning) 45%,transparent);
   border-radius:8px;padding:7px 12px;color:var(--c-warning-text);font-size:12.5px;
   background:color-mix(in srgb,var(--c-warning) 10%,transparent);z-index:3;
@@ -15,9 +15,12 @@ sl-inputzone::part(send){width:36px;height:36px;font-size:16px;background:var(--
   font-size:12px;font-weight:600;display:inline-flex;align-items:center}
 .faded{opacity:.45}
 </style>
-<script src="assets/theme.js"></script><script src="assets/components.js"></script>
+<script src="assets/theme.js"></script>
+<script src="assets/vendor/vue.global.prod.js"></script>
+<script src="assets/vendor/tailwind.browser.js"></script>
 </head>
 <body>
+<div id="app">
 <div class="stagewin">
   <sl-captionbar title="Scanline"></sl-captionbar>
   <sl-actbar active="terminal"></sl-actbar>
@@ -34,7 +37,7 @@ sl-inputzone::part(send){width:36px;height:36px;font-size:16px;background:var(--
   <div class="dcbanner"><span>与 ssh home 的连接已断开 · 自动重连(第 2 次)倒计时 3s</span><span class="grow"></span><span class="dcbtn">立即重连</span></div>
   <div class="stream termsurface">
     <div class="faded">
-      <sl-block status="ok" title="htop" cmd="htop"><span slot="meta" style="color:var(--term-ink-2);font-weight:400">中断于 14:02:31</span>14:02:01 INFO healthcheck ok
+      <sl-block status="ok" title="htop" cmd="htop"><template v-slot:meta><span style="color:var(--term-ink-2);font-weight:400">中断于 14:02:31</span></template>14:02:01 INFO healthcheck ok
 14:02:31 INFO healthcheck ok</sl-block>
     </div>
     <div class="tline"><span class="prompt">~/dev ❯</span> <span class="cursor" style="opacity:.45"></span></div>
@@ -50,5 +53,7 @@ sl-inputzone::part(send){width:36px;height:36px;font-size:16px;background:var(--
   <li>内容降透明保留(.faded),不销毁——恢复后原样回归;铁律 1 的断线特例:状态保活,输入闸门</li>
   <li>标签条会话点转黄(运行但断开);输入禁用防命令丢失,重连后自动补发可选</li>
 </sl-notes>
+</div>
+<script src="assets/components.js"></script>
 </body>
 </html>

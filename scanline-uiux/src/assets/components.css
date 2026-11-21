@@ -148,3 +148,23 @@ body{margin:0;background:var(--bg-base);display:flex;flex-direction:column;align
 
 /* 组件版过渡:.stream 里的 sl-block 取消外边距(对齐旧 .stream .block{margin:0}) */
 .stream sl-block{margin:0}
+
+/* ============================================================
+   Vue 组件注册表补充(组件 template 的宿主与内部类;light DOM,规则全局命中)
+   ============================================================ */
+/* mount 容器不产生盒:页面主体(.stagewin/.panel)直接参与 body 的居中 flex */
+#app{display:contents}
+
+/* 分组导航(sl-rail/sl-railrow 宿主几何与内部行;收编自 settings 实测几何) */
+.rail{position:absolute;top:36px;left:48px;bottom:28px;width:200px;background:var(--bg-base);
+  border-right:1px solid var(--sep);padding:10px 8px;display:flex;flex-direction:column;gap:4px;z-index:3}
+.railrow{display:flex;align-items:center;gap:9px;height:34px;padding:0 10px;border-radius:8px;
+  font-size:13px;color:var(--ink-2)}
+.railrow.on{background:var(--c-tint);color:var(--c-primary);font-weight:600}
+.railrow sl-icon{flex:none}
+
+/* 编号说明面板的自动编号(sl-notes 的 light DOM 条目;页面 li 写纯文本) */
+.panel ol.notes-list{counter-reset:item}
+.panel ol.notes-list li{counter-increment:item}
+.panel ol.notes-list li::before{content:counter(item,circled-decimal);color:var(--c-primary);
+  font-weight:600;flex:none}

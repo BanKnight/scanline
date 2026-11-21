@@ -26,9 +26,12 @@
 .tr-t{color:var(--ink-3);font:12px var(--font-mono)}
 </style>
 <script src="assets/theme.js"></script>
-<script src="assets/components.js"></script>
+<script src="assets/vendor/vue.global.prod.js"></script>
+<script src="assets/vendor/tailwind.browser.js"></script>
 </head>
 <body>
+
+<div id="app">
 
 <div class="stagewin">
 
@@ -98,5 +101,7 @@
   <li>审计轨迹 = 信任基础设施的时间轴形态:创建/执行/审批/退出全程可回放——每条命令的一生都在这里</li>
 </sl-notes>
 
+</div>
+<script src="assets/components.js"></script>
 </body>
 </html>

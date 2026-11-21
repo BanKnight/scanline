@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="assets/components.css">
 <style>/* 仅本页样式:终端视图的几何 + 类型菜单(页内浮层) */
 .stream{top:146px;left:48px;right:0}
-sl-inputzone::part(send){width:36px;height:36px;font-size:16px}
+.inputzone .send{width:36px;height:36px;font-size:16px}
 .tmenu{position:absolute;top:74px;left:150px;width:210px;background:var(--bg-elevated);
   border:1px solid var(--sep);border-radius:10px;z-index:8;
   box-shadow:0 16px 48px color-mix(in srgb,var(--shadow-color) 45%,transparent);overflow:hidden}
@@ -16,10 +16,12 @@ sl-inputzone::part(send){width:36px;height:36px;font-size:16px}
 .tmr .grow{flex:1}
 </style>
 <script src="assets/theme.js"></script>
-<script src="assets/components.js"></script>
+<script src="assets/vendor/vue.global.prod.js"></script>
+<script src="assets/vendor/tailwind.browser.js"></script>
 </head>
 <body>
 
+<div id="app">
 <div class="stagewin">
 
   <sl-captionbar title="Scanline"></sl-captionbar>
@@ -50,15 +52,15 @@ sl-inputzone::part(send){width:36px;height:36px;font-size:16px}
 
   <!-- 终端视图内部:输入区 + 块流 -->
   <sl-inputzone send style="top:74px;left:48px;right:0">
-    <span slot="prefix"><sl-chip style="background:var(--c-brand-tint);color:var(--c-brand)">NL</sl-chip></span>cargo test --release <span class="cursor"></span>
+    <template v-slot:prefix><sl-chip style="background:var(--c-brand-tint);color:var(--c-brand)">NL</sl-chip></template>cargo test --release <span class="cursor"></span>
   </sl-inputzone>
 
   <div class="stream termsurface">
-    <sl-block status="run" title="cargo test" cmd="cargo test --release"><span slot="meta" style="color:var(--term-ink-2);font-weight:400">运行中 · 12s</span>running 12 tests
+    <sl-block status="run" title="cargo test" cmd="cargo test --release"><template v-slot:meta><span style="color:var(--term-ink-2);font-weight:400">运行中 · 12s</span></template>running 12 tests
 test core::block_store ... ok
 test core::pty_bridge ... ok</sl-block>
-    <sl-block status="ok" title="cargo build" cmd="cargo build --release"><span slot="meta" style="color:var(--term-ink-2);font-weight:400">3.8s</span>Compiling scanline-core v0.1.0 — Finished `release` in 3.79s</sl-block>
-    <sl-block status="ok" title="git pull" cmd="git pull --rebase"><span slot="meta" style="color:var(--term-ink-2);font-weight:400">0.8s</span>Already up to date.</sl-block>
+    <sl-block status="ok" title="cargo build" cmd="cargo build --release"><template v-slot:meta><span style="color:var(--term-ink-2);font-weight:400">3.8s</span></template>Compiling scanline-core v0.1.0 — Finished `release` in 3.79s</sl-block>
+    <sl-block status="ok" title="git pull" cmd="git pull --rebase"><template v-slot:meta><span style="color:var(--term-ink-2);font-weight:400">0.8s</span></template>Already up to date.</sl-block>
   </div>
 
   <sl-statusbar>
@@ -85,5 +87,7 @@ test core::pty_bridge ... ok</sl-block>
   <li>块流 = 会话表面(inline 调用视图):状态点/耗时/快捷动作;管理视图在块历史(铁律 3 数据唯一);vim/htop 运行时自动切换「网格接管」态(→ terminal-takeover)</li>
 </sl-notes>
 
+</div>
+<script src="assets/components.js"></script>
 </body>
 </html>

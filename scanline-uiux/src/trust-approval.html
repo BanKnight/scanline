@@ -28,9 +28,12 @@
 .ap-note{padding:0 16px 12px;font-size:11.5px;color:var(--ink-3)}
 </style>
 <script src="assets/theme.js"></script>
-<script src="assets/components.js"></script>
+<script src="assets/vendor/vue.global.prod.js"></script>
+<script src="assets/vendor/tailwind.browser.js"></script>
 </head>
 <body>
+
+<div id="app">
 
 <div class="stagewin">
 
@@ -51,7 +54,7 @@
   </sl-inputzone>
 
   <div class="stream termsurface">
-    <sl-block status="ok" title="git status" cmd="git status -sb"><span slot="meta" style="color:var(--term-ink-2);font-weight:400">1.1s</span>## main…origin/main [ahead 3]</sl-block>
+    <sl-block status="ok" title="git status" cmd="git status -sb"><template v-slot:meta><span style="color:var(--term-ink-2);font-weight:400">1.1s</span></template>## main…origin/main [ahead 3]</sl-block>
   </div>
 
   <!-- 浮层:执行审批(信任基础设施) -->
@@ -89,5 +92,7 @@
   <li>三选 + 审计落档:本次允许 / 加入白名单(可撤销)/ 拒绝;决定写入审计轨迹,与块详情的回放时间轴打通</li>
 </sl-notes>
 
+</div>
+<script src="assets/components.js"></script>
 </body>
 </html>

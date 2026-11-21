@@ -1,134 +1,106 @@
-(()=>{var zt=Object.defineProperty;var Rt=(r,t,e)=>t in r?zt(r,t,{enumerable:!0,configurable:!0,writable:!0,value:e}):r[t]=e;var l=(r,t,e)=>Rt(r,typeof t!="symbol"?t+"":t,e);var J=globalThis,X=J.ShadowRoot&&(J.ShadyCSS===void 0||J.ShadyCSS.nativeShadow)&&"adoptedStyleSheets"in Document.prototype&&"replace"in CSSStyleSheet.prototype,ot=Symbol(),gt=new WeakMap,S=class{constructor(t,e,s){if(this._$cssResult$=!0,s!==ot)throw Error("CSSResult is not constructable. Use `unsafeCSS` or `css` instead.");this.cssText=t,this.t=e}get styleSheet(){let t=this.o,e=this.t;if(X&&t===void 0){let s=e!==void 0&&e.length===1;s&&(t=gt.get(e)),t===void 0&&((this.o=t=new CSSStyleSheet).replaceSync(this.cssText),s&&gt.set(e,t))}return t}toString(){return this.cssText}},xt=r=>new S(typeof r=="string"?r:r+"",void 0,ot),p=(r,...t)=>{let e=r.length===1?r[0]:t.reduce((s,i,o)=>s+(n=>{if(n._$cssResult$===!0)return n.cssText;if(typeof n=="number")return n;throw Error("Value passed to 'css' function must be a 'css' function result: "+n+". Use 'unsafeCSS' to pass non-literal values, but take care to ensure page security.")})(i)+r[o+1],r[0]);return new S(e,r,ot)},$t=(r,t)=>{if(X)r.adoptedStyleSheets=t.map(e=>e instanceof CSSStyleSheet?e:e.styleSheet);else for(let e of t){let s=document.createElement("style"),i=J.litNonce;i!==void 0&&s.setAttribute("nonce",i),s.textContent=e.cssText,r.appendChild(s)}},nt=X?r=>r:r=>r instanceof CSSStyleSheet?(t=>{let e="";for(let s of t.cssRules)e+=s.cssText;return xt(e)})(r):r;var{is:Dt,defineProperty:jt,getOwnPropertyDescriptor:Vt,getOwnPropertyNames:Bt,getOwnPropertySymbols:Zt,getPrototypeOf:It}=Object,_=globalThis,yt=_.trustedTypes,qt=yt?yt.emptyScript:"",Wt=_.reactiveElementPolyfillSupport,T=(r,t)=>r,at={toAttribute(r,t){switch(t){case Boolean:r=r?qt:null;break;case Object:case Array:r=r==null?r:JSON.stringify(r)}return r},fromAttribute(r,t){let e=r;switch(t){case Boolean:e=r!==null;break;case Number:e=r===null?null:Number(r);break;case Object:case Array:try{e=JSON.parse(r)}catch{e=null}}return e}},_t=(r,t)=>!Dt(r,t),vt={attribute:!0,type:String,converter:at,reflect:!1,useDefault:!1,hasChanged:_t};Symbol.metadata??(Symbol.metadata=Symbol("metadata")),_.litPropertyMetadata??(_.litPropertyMetadata=new WeakMap);var $=class extends HTMLElement{static addInitializer(t){this._$Ei(),(this.l??(this.l=[])).push(t)}static get observedAttributes(){return this.finalize(),this._$Eh&&[...this._$Eh.keys()]}static createProperty(t,e=vt){if(e.state&&(e.attribute=!1),this._$Ei(),this.prototype.hasOwnProperty(t)&&((e=Object.create(e)).wrapped=!0),this.elementProperties.set(t,e),!e.noAccessor){let s=Symbol(),i=this.getPropertyDescriptor(t,s,e);i!==void 0&&jt(this.prototype,t,i)}}static getPropertyDescriptor(t,e,s){let{get:i,set:o}=Vt(this.prototype,t)??{get(){return this[e]},set(n){this[e]=n}};return{get:i,set(n){let m=i?.call(this);o?.call(this,n),this.requestUpdate(t,m,s)},configurable:!0,enumerable:!0}}static getPropertyOptions(t){return this.elementProperties.get(t)??vt}static _$Ei(){if(this.hasOwnProperty(T("elementProperties")))return;let t=It(this);t.finalize(),t.l!==void 0&&(this.l=[...t.l]),this.elementProperties=new Map(t.elementProperties)}static finalize(){if(this.hasOwnProperty(T("finalized")))return;if(this.finalized=!0,this._$Ei(),this.hasOwnProperty(T("properties"))){let e=this.properties,s=[...Bt(e),...Zt(e)];for(let i of s)this.createProperty(i,e[i])}let t=this[Symbol.metadata];if(t!==null){let e=litPropertyMetadata.get(t);if(e!==void 0)for(let[s,i]of e)this.elementProperties.set(s,i)}this._$Eh=new Map;for(let[e,s]of this.elementProperties){let i=this._$Eu(e,s);i!==void 0&&this._$Eh.set(i,e)}this.elementStyles=this.finalizeStyles(this.styles)}static finalizeStyles(t){let e=[];if(Array.isArray(t)){let s=new Set(t.flat(1/0).reverse());for(let i of s)e.unshift(nt(i))}else t!==void 0&&e.push(nt(t));return e}static _$Eu(t,e){let s=e.attribute;return s===!1?void 0:typeof s=="string"?s:typeof t=="string"?t.toLowerCase():void 0}constructor(){super(),this._$Ep=void 0,this.isUpdatePending=!1,this.hasUpdated=!1,this._$Em=null,this._$Ev()}_$Ev(){this._$ES=new Promise(t=>this.enableUpdating=t),this._$AL=new Map,this._$E_(),this.requestUpdate(),this.constructor.l?.forEach(t=>t(this))}addController(t){(this._$EO??(this._$EO=new Set)).add(t),this.renderRoot!==void 0&&this.isConnected&&t.hostConnected?.()}removeController(t){this._$EO?.delete(t)}_$E_(){let t=new Map,e=this.constructor.elementProperties;for(let s of e.keys())this.hasOwnProperty(s)&&(t.set(s,this[s]),delete this[s]);t.size>0&&(this._$Ep=t)}createRenderRoot(){let t=this.shadowRoot??this.attachShadow(this.constructor.shadowRootOptions);return $t(t,this.constructor.elementStyles),t}connectedCallback(){this.renderRoot??(this.renderRoot=this.createRenderRoot()),this.enableUpdating(!0),this._$EO?.forEach(t=>t.hostConnected?.())}enableUpdating(t){}disconnectedCallback(){this._$EO?.forEach(t=>t.hostDisconnected?.())}attributeChangedCallback(t,e,s){this._$AK(t,s)}_$ET(t,e){let s=this.constructor.elementProperties.get(t),i=this.constructor._$Eu(t,s);if(i!==void 0&&s.reflect===!0){let o=(s.converter?.toAttribute!==void 0?s.converter:at).toAttribute(e,s.type);this._$Em=t,o==null?this.removeAttribute(i):this.setAttribute(i,o),this._$Em=null}}_$AK(t,e){let s=this.constructor,i=s._$Eh.get(t);if(i!==void 0&&this._$Em!==i){let o=s.getPropertyOptions(i),n=typeof o.converter=="function"?{fromAttribute:o.converter}:o.converter?.fromAttribute!==void 0?o.converter:at;this._$Em=i;let m=n.fromAttribute(e,o.type);this[i]=m??this._$Ej?.get(i)??m,this._$Em=null}}requestUpdate(t,e,s,i=!1,o){if(t!==void 0){let n=this.constructor;if(i===!1&&(o=this[t]),s??(s=n.getPropertyOptions(t)),!((s.hasChanged??_t)(o,e)||s.useDefault&&s.reflect&&o===this._$Ej?.get(t)&&!this.hasAttribute(n._$Eu(t,s))))return;this.C(t,e,s)}this.isUpdatePending===!1&&(this._$ES=this._$EP())}C(t,e,{useDefault:s,reflect:i,wrapped:o},n){s&&!(this._$Ej??(this._$Ej=new Map)).has(t)&&(this._$Ej.set(t,n??e??this[t]),o!==!0||n!==void 0)||(this._$AL.has(t)||(this.hasUpdated||s||(e=void 0),this._$AL.set(t,e)),i===!0&&this._$Em!==t&&(this._$Eq??(this._$Eq=new Set)).add(t))}async _$EP(){this.isUpdatePending=!0;try{await this._$ES}catch(e){Promise.reject(e)}let t=this.scheduleUpdate();return t!=null&&await t,!this.isUpdatePending}scheduleUpdate(){return this.performUpdate()}performUpdate(){if(!this.isUpdatePending)return;if(!this.hasUpdated){if(this.renderRoot??(this.renderRoot=this.createRenderRoot()),this._$Ep){for(let[i,o]of this._$Ep)this[i]=o;this._$Ep=void 0}let s=this.constructor.elementProperties;if(s.size>0)for(let[i,o]of s){let{wrapped:n}=o,m=this[i];n!==!0||this._$AL.has(i)||m===void 0||this.C(i,void 0,o,m)}}let t=!1,e=this._$AL;try{t=this.shouldUpdate(e),t?(this.willUpdate(e),this._$EO?.forEach(s=>s.hostUpdate?.()),this.update(e)):this._$EM()}catch(s){throw t=!1,this._$EM(),s}t&&this._$AE(e)}willUpdate(t){}_$AE(t){this._$EO?.forEach(e=>e.hostUpdated?.()),this.hasUpdated||(this.hasUpdated=!0,this.firstUpdated(t)),this.updated(t)}_$EM(){this._$AL=new Map,this.isUpdatePending=!1}get updateComplete(){return this.getUpdateComplete()}getUpdateComplete(){return this._$ES}shouldUpdate(t){return!0}update(t){this._$Eq&&(this._$Eq=this._$Eq.forEach(e=>this._$ET(e,this[e]))),this._$EM()}updated(t){}firstUpdated(t){}};$.elementStyles=[],$.shadowRootOptions={mode:"open"},$[T("elementProperties")]=new Map,$[T("finalized")]=new Map,Wt?.({ReactiveElement:$}),(_.reactiveElementVersions??(_.reactiveElementVersions=[])).push("2.1.2");var O=globalThis,bt=r=>r,Y=O.trustedTypes,At=Y?Y.createPolicy("lit-html",{createHTML:r=>r}):void 0,St="$lit$",b=`lit$${Math.random().toFixed(9).slice(2)}$`,Tt="?"+b,Kt=`<${Tt}>`,w=document,U=()=>w.createComment(""),N=r=>r===null||typeof r!="object"&&typeof r!="function",mt=Array.isArray,Gt=r=>mt(r)||typeof r?.[Symbol.iterator]=="function",lt=`[ 	
-\f\r]`,P=/<(?:(!--|\/[^a-zA-Z])|(\/?[a-zA-Z][^>\s]*)|(\/?$))/g,Et=/-->/g,wt=/>/g,A=RegExp(`>|${lt}(?:([^\\s"'>=/]+)(${lt}*=${lt}*(?:[^ 	
-\f\r"'\`<>=]|("|')|))|$)`,"g"),Mt=/'/g,kt=/"/g,Pt=/^(?:script|style|textarea|title)$/i,ft=r=>(t,...e)=>({_$litType$:r,strings:t,values:e}),a=ft(1),re=ft(2),oe=ft(3),y=Symbol.for("lit-noChange"),u=Symbol.for("lit-nothing"),Ct=new WeakMap,E=w.createTreeWalker(w,129);function Ot(r,t){if(!mt(r)||!r.hasOwnProperty("raw"))throw Error("invalid template strings array");return At!==void 0?At.createHTML(t):t}var Ft=(r,t)=>{let e=r.length-1,s=[],i,o=t===2?"<svg>":t===3?"<math>":"",n=P;for(let m=0;m<e;m++){let h=r[m],f,g,d=-1,x=0;for(;x<h.length&&(n.lastIndex=x,g=n.exec(h),g!==null);)x=n.lastIndex,n===P?g[1]==="!--"?n=Et:g[1]!==void 0?n=wt:g[2]!==void 0?(Pt.test(g[2])&&(i=RegExp("</"+g[2],"g")),n=A):g[3]!==void 0&&(n=A):n===A?g[0]===">"?(n=i??P,d=-1):g[1]===void 0?d=-2:(d=n.lastIndex-g[2].length,f=g[1],n=g[3]===void 0?A:g[3]==='"'?kt:Mt):n===kt||n===Mt?n=A:n===Et||n===wt?n=P:(n=A,i=void 0);let v=n===A&&r[m+1].startsWith("/>")?" ":"";o+=n===P?h+Kt:d>=0?(s.push(f),h.slice(0,d)+St+h.slice(d)+b+v):h+b+(d===-2?m:v)}return[Ot(r,o+(r[e]||"<?>")+(t===2?"</svg>":t===3?"</math>":"")),s]},H=class r{constructor({strings:t,_$litType$:e},s){let i;this.parts=[];let o=0,n=0,m=t.length-1,h=this.parts,[f,g]=Ft(t,e);if(this.el=r.createElement(f,s),E.currentNode=this.el.content,e===2||e===3){let d=this.el.content.firstChild;d.replaceWith(...d.childNodes)}for(;(i=E.nextNode())!==null&&h.length<m;){if(i.nodeType===1){if(i.hasAttributes())for(let d of i.getAttributeNames())if(d.endsWith(St)){let x=g[n++],v=i.getAttribute(d).split(b),F=/([.?@])?(.*)/.exec(x);h.push({type:1,index:o,name:F[2],strings:v,ctor:F[1]==="."?ct:F[1]==="?"?pt:F[1]==="@"?dt:C}),i.removeAttribute(d)}else d.startsWith(b)&&(h.push({type:6,index:o}),i.removeAttribute(d));if(Pt.test(i.tagName)){let d=i.textContent.split(b),x=d.length-1;if(x>0){i.textContent=Y?Y.emptyScript:"";for(let v=0;v<x;v++)i.append(d[v],U()),E.nextNode(),h.push({type:2,index:++o});i.append(d[x],U())}}}else if(i.nodeType===8)if(i.data===Tt)h.push({type:2,index:o});else{let d=-1;for(;(d=i.data.indexOf(b,d+1))!==-1;)h.push({type:7,index:o}),d+=b.length-1}o++}}static createElement(t,e){let s=w.createElement("template");return s.innerHTML=t,s}};function k(r,t,e=r,s){if(t===y)return t;let i=s!==void 0?e._$Co?.[s]:e._$Cl,o=N(t)?void 0:t._$litDirective$;return i?.constructor!==o&&(i?._$AO?.(!1),o===void 0?i=void 0:(i=new o(r),i._$AT(r,e,s)),s!==void 0?(e._$Co??(e._$Co=[]))[s]=i:e._$Cl=i),i!==void 0&&(t=k(r,i._$AS(r,t.values),i,s)),t}var ht=class{constructor(t,e){this._$AV=[],this._$AN=void 0,this._$AD=t,this._$AM=e}get parentNode(){return this._$AM.parentNode}get _$AU(){return this._$AM._$AU}u(t){let{el:{content:e},parts:s}=this._$AD,i=(t?.creationScope??w).importNode(e,!0);E.currentNode=i;let o=E.nextNode(),n=0,m=0,h=s[0];for(;h!==void 0;){if(n===h.index){let f;h.type===2?f=new L(o,o.nextSibling,this,t):h.type===1?f=new h.ctor(o,h.name,h.strings,this,t):h.type===6&&(f=new ut(o,this,t)),this._$AV.push(f),h=s[++m]}n!==h?.index&&(o=E.nextNode(),n++)}return E.currentNode=w,i}p(t){let e=0;for(let s of this._$AV)s!==void 0&&(s.strings!==void 0?(s._$AI(t,s,e),e+=s.strings.length-2):s._$AI(t[e])),e++}},L=class r{get _$AU(){return this._$AM?._$AU??this._$Cv}constructor(t,e,s,i){this.type=2,this._$AH=u,this._$AN=void 0,this._$AA=t,this._$AB=e,this._$AM=s,this.options=i,this._$Cv=i?.isConnected??!0}get parentNode(){let t=this._$AA.parentNode,e=this._$AM;return e!==void 0&&t?.nodeType===11&&(t=e.parentNode),t}get startNode(){return this._$AA}get endNode(){return this._$AB}_$AI(t,e=this){t=k(this,t,e),N(t)?t===u||t==null||t===""?(this._$AH!==u&&this._$AR(),this._$AH=u):t!==this._$AH&&t!==y&&this._(t):t._$litType$!==void 0?this.$(t):t.nodeType!==void 0?this.T(t):Gt(t)?this.k(t):this._(t)}O(t){return this._$AA.parentNode.insertBefore(t,this._$AB)}T(t){this._$AH!==t&&(this._$AR(),this._$AH=this.O(t))}_(t){this._$AH!==u&&N(this._$AH)?this._$AA.nextSibling.data=t:this.T(w.createTextNode(t)),this._$AH=t}$(t){let{values:e,_$litType$:s}=t,i=typeof s=="number"?this._$AC(t):(s.el===void 0&&(s.el=H.createElement(Ot(s.h,s.h[0]),this.options)),s);if(this._$AH?._$AD===i)this._$AH.p(e);else{let o=new ht(i,this),n=o.u(this.options);o.p(e),this.T(n),this._$AH=o}}_$AC(t){let e=Ct.get(t.strings);return e===void 0&&Ct.set(t.strings,e=new H(t)),e}k(t){mt(this._$AH)||(this._$AH=[],this._$AR());let e=this._$AH,s,i=0;for(let o of t)i===e.length?e.push(s=new r(this.O(U()),this.O(U()),this,this.options)):s=e[i],s._$AI(o),i++;i<e.length&&(this._$AR(s&&s._$AB.nextSibling,i),e.length=i)}_$AR(t=this._$AA.nextSibling,e){for(this._$AP?.(!1,!0,e);t!==this._$AB;){let s=bt(t).nextSibling;bt(t).remove(),t=s}}setConnected(t){this._$AM===void 0&&(this._$Cv=t,this._$AP?.(t))}},C=class{get tagName(){return this.element.tagName}get _$AU(){return this._$AM._$AU}constructor(t,e,s,i,o){this.type=1,this._$AH=u,this._$AN=void 0,this.element=t,this.name=e,this._$AM=i,this.options=o,s.length>2||s[0]!==""||s[1]!==""?(this._$AH=Array(s.length-1).fill(new String),this.strings=s):this._$AH=u}_$AI(t,e=this,s,i){let o=this.strings,n=!1;if(o===void 0)t=k(this,t,e,0),n=!N(t)||t!==this._$AH&&t!==y,n&&(this._$AH=t);else{let m=t,h,f;for(t=o[0],h=0;h<o.length-1;h++)f=k(this,m[s+h],e,h),f===y&&(f=this._$AH[h]),n||(n=!N(f)||f!==this._$AH[h]),f===u?t=u:t!==u&&(t+=(f??"")+o[h+1]),this._$AH[h]=f}n&&!i&&this.j(t)}j(t){t===u?this.element.removeAttribute(this.name):this.element.setAttribute(this.name,t??"")}},ct=class extends C{constructor(){super(...arguments),this.type=3}j(t){this.element[this.name]=t===u?void 0:t}},pt=class extends C{constructor(){super(...arguments),this.type=4}j(t){this.element.toggleAttribute(this.name,!!t&&t!==u)}},dt=class extends C{constructor(t,e,s,i,o){super(t,e,s,i,o),this.type=5}_$AI(t,e=this){if((t=k(this,t,e,0)??u)===y)return;let s=this._$AH,i=t===u&&s!==u||t.capture!==s.capture||t.once!==s.once||t.passive!==s.passive,o=t!==u&&(s===u||i);i&&this.element.removeEventListener(this.name,this,s),o&&this.element.addEventListener(this.name,this,t),this._$AH=t}handleEvent(t){typeof this._$AH=="function"?this._$AH.call(this.options?.host??this.element,t):this._$AH.handleEvent(t)}},ut=class{constructor(t,e,s){this.element=t,this.type=6,this._$AN=void 0,this._$AM=e,this.options=s}get _$AU(){return this._$AM._$AU}_$AI(t){k(this,t)}};var Jt=O.litHtmlPolyfillSupport;Jt?.(H,L),(O.litHtmlVersions??(O.litHtmlVersions=[])).push("3.3.3");var Ut=(r,t,e)=>{let s=e?.renderBefore??t,i=s._$litPart$;if(i===void 0){let o=e?.renderBefore??null;s._$litPart$=i=new L(t.insertBefore(U(),o),o,void 0,e??{})}return i._$AI(r),i};var z=globalThis,c=class extends ${constructor(){super(...arguments),this.renderOptions={host:this},this._$Do=void 0}createRenderRoot(){var e;let t=super.createRenderRoot();return(e=this.renderOptions).renderBefore??(e.renderBefore=t.firstChild),t}update(t){let e=this.render();this.hasUpdated||(this.renderOptions.isConnected=this.isConnected),super.update(t),this._$Do=Ut(e,this.renderRoot,this.renderOptions)}connectedCallback(){super.connectedCallback(),this._$Do?.setConnected(!0)}disconnectedCallback(){super.disconnectedCallback(),this._$Do?.setConnected(!1)}render(){return y}};c._$litElement$=!0,c.finalized=!0,z.litElementHydrateSupport?.({LitElement:c});var Xt=z.litElementPolyfillSupport;Xt?.({LitElement:c});(z.litElementVersions??(z.litElementVersions=[])).push("4.2.2");var Nt={ATTRIBUTE:1,CHILD:2,PROPERTY:3,BOOLEAN_ATTRIBUTE:4,EVENT:5,ELEMENT:6},tt=r=>(...t)=>({_$litDirective$:r,values:t}),Q=class{constructor(t){}get _$AU(){return this._$AM._$AU}_$AT(t,e,s){this._$Ct=t,this._$AM=e,this._$Ci=s}_$AS(t,e){return this.update(t,e)}update(t,e){return this.render(...e)}};var M=class extends Q{constructor(t){if(super(t),this.it=u,t.type!==Nt.CHILD)throw Error(this.constructor.directiveName+"() can only be used in child bindings")}render(t){if(t===u||t==null)return this._t=void 0,this.it=t;if(t===y)return t;if(typeof t!="string")throw Error(this.constructor.directiveName+"() called with a non-string value");if(t===this.it)return this._t;this.it=t;let e=[t];return e.raw=e,this._t={_$litType$:this.constructor.resultType,strings:e,values:[]}}};M.directiveName="unsafeHTML",M.resultType=1;var _e=tt(M);var R=class extends M{};R.directiveName="unsafeSVG",R.resultType=2;var Ht=tt(R);var Lt={terminal:'<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7.5,9.5 l3,2.5 -3,2.5"/><path d="M12.5,15 H16.5"/>',archivebox:'<rect x="4" y="4" width="16" height="5" rx="1.5"/><path d="M5.5,9 V17.5 a1.8,1.8 0 0 0 1.8,1.8 h9.4 a1.8,1.8 0 0 0 1.8,-1.8 V9"/><path d="M10,13.5 h4"/>',gearshape:'<circle cx="12" cy="12" r="3.2"/><path d="M12,3.5 v2.5 M12,18 v2.5 M3.5,12 H6 M18,12 h2.5 M6.1,6.1 l1.8,1.8 M16.1,16.1 l1.8,1.8 M17.9,6.1 l-1.8,1.8 M7.9,16.1 l-1.8,1.8"/>',sliders:'<path d="M4,8 h8 M16.5,8 h3.5"/><circle cx="14" cy="8" r="2.2"/><path d="M4,16 h3.5 M12,16 h8"/><circle cx="10" cy="16" r="2.2"/>',plus:'<path d="M12,5 v14 M5,12 h14"/>',sparkles:'<path fill="currentColor" stroke="none" d="M12,4.5 C12.75,9 13.5,9.75 18,10.5 C13.5,11.25 12.75,12 12,16.5 C11.25,12 10.5,11.25 6,10.5 C10.5,9.75 11.25,9 12,4.5 Z"/><path fill="currentColor" stroke="none" d="M18.6,15.2 l0.5,2.2 2.2,0.5 -2.2,0.5 -0.5,2.2 -0.5,-2.2 -2.2,-0.5 2.2,-0.5 Z"/>',split:'<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M12,5 v14"/>',search:'<circle cx="11" cy="11" r="6"/><path d="M15.6,15.6 L20,20"/>',trash:'<path d="M5,7 h14"/><path d="M9.5,7 V5.8 a1.3,1.3 0 0 1 1.3,-1.3 h2.4 a1.3,1.3 0 0 1 1.3,1.3 V7"/><path d="M7,7 l0.9,12.2 a1.5,1.5 0 0 0 1.5,1.3 h5.2 a1.5,1.5 0 0 0 1.5,-1.3 L17,7"/><path d="M10.2,10.5 v6 M13.8,10.5 v6"/>',clock:'<circle cx="12" cy="12" r="8.5"/><path d="M12,7.2 V12 l3.4,2"/>',play:'<path fill="currentColor" stroke="none" d="M9,6.5 L17.5,12 9,17.5 Z"/>',photo:'<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="9.8" r="1.5"/><path d="M5,17 l4.5,-4.5 3.5,3.5 2.8,-2.8 3.2,3.2"/>',doc:'<path d="M6.2,3.5 h7.3 l5,5 V19 a1.5,1.5 0 0 1 -1.5,1.5 H6.2 A1.7,1.7 0 0 1 4.5,18.8 V5.2 A1.7,1.7 0 0 1 6.2,3.5 Z"/><path d="M13.5,3.5 V8.5 h5"/>',agentpane:'<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M15.5,5 v14"/><path d="M6.5,9.5 h5.5 M6.5,13 h4"/>',signal:'<path fill="currentColor" stroke="none" d="M4,14 h3 v6 h-3 Z M9.5,11 h3 v9 h-3 Z M15,8 h3 v12 h-3 Z M20.5,5 h3 v15 h-3 Z"/>',wifi:'<path d="M4.5,10.5 a11,11 0 0 1 15,0"/><path d="M7.5,13.5 a7,7 0 0 1 9,0"/><circle fill="currentColor" stroke="none" cx="12" cy="17" r="1.4"/>',battery:'<rect x="2.5" y="8" width="17" height="8.5" rx="2.5"/><rect x="21" y="10.5" width="1.8" height="3.5" rx="0.9" fill="currentColor" stroke="none"/><rect x="4.5" y="10" width="13" height="4.5" rx="1.2" fill="currentColor" stroke="none"/>',palette:'<path d="M12,3.5 a8.5,8.5 0 1 0 0,17 c1.6,0 2.2,-1 1.6,-2.2 c-0.8,-1.6 0.2,-3.3 2,-3.3 h2.4 a2.5,2.5 0 0 0 2.5,-2.5 A8.5,8.5 0 0 0 12,3.5 Z"/><circle fill="currentColor" stroke="none" cx="8.2" cy="10" r="1.3"/><circle fill="currentColor" stroke="none" cx="12" cy="7.8" r="1.3"/><circle fill="currentColor" stroke="none" cx="15.8" cy="10" r="1.3"/>',keyboard:'<rect x="3" y="7" width="18" height="11" rx="2"/><path d="M6.5,10.5 h0.01 M10,10.5 h0.01 M13.5,10.5 h0.01 M17,10.5 h0.01 M7.5,14.5 h9"/>',info:'<circle cx="12" cy="12" r="8.5"/><path d="M12,11 v5"/><circle fill="currentColor" stroke="none" cx="12" cy="8" r="1.1"/>',folder:'<path d="M3,17.5 v-10.5 a1.5,1.5 0 0 1 1.5,-1.5 h4.2 l2,2.4 h8.8 a1.5,1.5 0 0 1 1.5,1.5 v8 a1.5,1.5 0 0 1 -1.5,1.5 H4.5 a1.5,1.5 0 0 1 -1.5,-1.5 Z"/>',tunnel:'<path d="M4,8.5 h9 M4,8.5 l3,-3 M4,8.5 l3,3"/><path d="M20,15.5 h-9 M20,15.5 l-3,-3 M20,15.5 l-3,3"/>',monitor:'<rect x="3" y="4.5" width="18" height="12.5" rx="2"/><path d="M9,20.5 h6 M12,17 v3.5"/>'};var D=class extends c{constructor(){super(),this.name="",this.size=20}render(){let t=this.size??20,e=Lt[this.name];return e||console.warn(`[sl-icon] \u672A\u77E5\u7B26\u53F7:${this.name}`),a`<svg viewBox="0 0 24 24" width="${t}" height="${t}" fill="none" stroke="currentColor"
-      stroke-width="${t<14?1.6:2}" stroke-linecap="round" stroke-linejoin="round">${Ht(e??"")}</svg>`}};l(D,"properties",{name:{type:String,reflect:!0},size:{type:Number,reflect:!0}}),l(D,"styles",p`:host{display:inline-block;line-height:0}`);customElements.define("sl-icon",D);var et=class extends c{render(){return a`<slot></slot>`}};l(et,"styles",p`
-    :host{height:24px;padding:0 9px;border-radius:var(--r-chip);font-size:11.5px;display:inline-flex;
-      align-items:center;gap:4px;background:var(--sl-chip-bg,var(--fill-input));color:var(--sl-chip-ink,var(--ink-2));
-      white-space:nowrap;box-sizing:border-box}
-    slot{display:contents}
-  `);customElements.define("sl-chip",et);var j=class extends c{constructor(){super(),this.icon="",this.size=17}render(){return this.icon?a`<sl-icon name="${this.icon}" size="${this.size??17}"></sl-icon>`:a`<slot></slot>`}};l(j,"properties",{icon:{type:String,reflect:!0},size:{type:Number}}),l(j,"styles",p`
-    :host{width:32px;height:32px;display:inline-flex;align-items:center;justify-content:center;
-      color:var(--ink-1);flex:none}
-  `);customElements.define("sl-iconbtn",j);var V=class extends c{constructor(){super(),this.title=""}render(){return a`<span class="glyph">❯</span><span class="name">${this.title}</span>
-      <span class="btns"><span class="btn">─</span><span class="btn">□</span><span class="btn">✕</span></span>`}};l(V,"properties",{title:{type:String}}),l(V,"styles",p`
-    :host{position:absolute;top:0;left:0;right:0;height:36px;display:flex;align-items:center;
-      padding:0 4px 0 12px;background:var(--bg-elevated);z-index:4}
-    .glyph{width:18px;height:18px;border-radius:5px;background:var(--c-brand);display:flex;
-      align-items:center;justify-content:center;color:#04140A;font:700 11px var(--font-mono);flex:none}
-    .name{margin-left:8px;font-size:12.5px;color:var(--ink-2)}
-    .btns{margin-left:auto;display:flex;height:36px}
-    .btn{width:44px;display:flex;align-items:center;justify-content:center;color:var(--ink-2);font-size:12px}
-  `);customElements.define("sl-captionbar",V);var Yt=[{id:"terminal",icon:"terminal"},{id:"history",icon:"clock"},{id:"settings",icon:"sliders"}],B=class extends c{constructor(){super(),this.active=""}render(){return a`${Yt.map(t=>a`
-      <span class="item ${this.active===t.id?"on":""}"><sl-icon name="${t.icon}" size="20"></sl-icon></span>`)}
-    `}};l(B,"properties",{active:{type:String,reflect:!0}}),l(B,"styles",p`
-    :host{position:absolute;left:0;top:36px;bottom:28px;width:48px;background:var(--bg-elevated);
-      border-right:1px solid var(--sep);display:flex;flex-direction:column;align-items:center;
-      padding:8px 0;gap:4px;z-index:4}
-    .item{width:36px;height:36px;border-radius:8px;display:flex;align-items:center;justify-content:center;
-      color:var(--ink-4)}
-    .item.on{background:var(--c-tint);color:var(--c-primary)}
-  `);customElements.define("sl-actbar",B);var st=class extends c{render(){return a`<slot></slot>`}};l(st,"styles",p`
-    :host{position:absolute;left:0;right:0;bottom:0;height:28px;display:flex;align-items:center;gap:14px;
-      padding:0 12px;background:var(--bg-elevated);border-top:1px solid var(--sep);
-      font-size:11.5px;color:var(--ink-2);z-index:4}
-    slot{display:contents}
-  `);customElements.define("sl-statusbar",st);var it=class extends c{render(){return a`<slot></slot>`}};l(it,"styles",p`
-    :host{position:absolute;top:36px;left:48px;right:0;height:38px;display:flex;align-items:center;gap:4px;
-      padding:0 8px;border-bottom:1px solid var(--sep);z-index:4}
-    slot{display:contents}
-  `);customElements.define("sl-tabstrip",it);var Z=class extends c{constructor(){super(),this.active=!1,this.dot=!1,this.icon=""}render(){return a`${this.dot?a`<span class="sdot"></span>`:a``}
-      ${this.icon?a`<sl-icon name="${this.icon}" size="13"></sl-icon>`:a``}
-      <slot></slot>`}};l(Z,"properties",{active:{type:Boolean,reflect:!0},dot:{type:Boolean},icon:{type:String}}),l(Z,"styles",p`
-    :host{display:flex;align-items:center;gap:6px;height:27px;padding:0 11px;border-radius:7px;
-      font-size:12.5px;color:var(--ink-2)}
-    :host([active]){background:var(--bg-card);color:var(--ink-1);border:1px solid var(--sep);
-      box-shadow:0 1px 3px color-mix(in srgb,#000 18%,transparent)}
-    .sdot{width:7px;height:7px;border-radius:50%;background:var(--sl-wtab-dot,var(--c-brand));flex:none}
-    slot{display:contents}
-  `);customElements.define("sl-wtab",Z);var I=class extends c{constructor(){super();l(this,"_hasOut",!0);this.status="",this.title="",this.cmd="",this.clamp=2}_onOutSlot(e){let i=e.target.assignedNodes({flatten:!0}).some(o=>o.nodeType===Node.TEXT_NODE?(o.textContent??"").trim()!=="":!0);i!==this._hasOut&&(this._hasOut=i,this.requestUpdate())}render(){return a`
-      <div class="hd" part="header">
-        ${this.status?a`<span class="dot ${this.status}"></span>`:a``}
-        <span>${this.title}</span><span class="grow"></span><slot name="meta"></slot>
-      </div>
-      ${this.cmd?a`<div class="cmd" part="cmd">${this.cmd}</div>`:a``}
-      ${this._hasOut?a`<div class="out" part="output" style="-webkit-line-clamp:${this.clamp??2}"><slot @slotchange=${this._onOutSlot}></slot></div>`:a`<slot style="display:none" @slotchange=${this._onOutSlot}></slot>`}
-      <slot name="actions"></slot>
-    `}};l(I,"properties",{status:{type:String,reflect:!0},title:{type:String},cmd:{type:String},clamp:{type:Number}}),l(I,"styles",p`
-    :host{display:block;margin:6px 10px;border:1px solid var(--sl-block-sep,var(--sep));
-      border-radius:var(--r-block);background:var(--sl-block-bg,var(--bg-card));overflow:hidden}
-    .hd{display:flex;align-items:center;gap:8px;padding:6px 10px;
-      background:var(--sl-block-hd-bg,var(--bg-elevated));
-      border-bottom:1px solid var(--sl-block-hd-sep,var(--sep-row));
-      font:600 12px var(--font-mono);color:var(--sl-block-hd-ink,var(--ink-1))}
-    .dot{width:8px;height:8px;border-radius:50%;flex:none}
-    .dot.ok{background:var(--c-success)}
-    .dot.err{background:var(--c-danger)}
-    .dot.run{background:var(--c-warning)}
-    .grow{flex:1}
-    .cmd{padding:6px 10px;font:12px/1.5 var(--font-mono);color:var(--sl-block-cmd-ink,var(--ink-1));
-      word-break:break-all}
-    .out{padding:2px 10px 7px;font:12px/1.55 var(--font-mono);color:var(--sl-block-out-ink,var(--ink-2));
-      white-space:pre-wrap;word-break:break-word;display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden}
-    ::slotted([slot="actions"]){display:flex;gap:8px;padding:2px 10px 8px;flex-wrap:wrap;align-items:center}
-  `);customElements.define("sl-block",I);var q=class extends c{constructor(){super(),this.ghost="",this.send=!1}render(){return a`<slot name="prefix"></slot>
-      <span class="field" part="field"><slot></slot>${this.ghost?a`<span class="ghost" part="ghost">${this.ghost}</span>`:a``}</span>
-      <slot name="suffix"></slot>
-      ${this.send?a`<span class="send" part="send">↑</span>`:a``}`}};l(q,"properties",{ghost:{type:String},send:{type:Boolean,reflect:!0}}),l(q,"styles",p`
-    :host{position:absolute;padding:12px 14px;background:var(--bg-card);
-      border-bottom:1px solid var(--sep);display:flex;align-items:flex-start;gap:10px;z-index:3}
-    .field{flex:1;min-height:46px;box-sizing:border-box;border-radius:var(--r-input);
-      background:var(--fill-input);padding:13px 14px;font:13.5px/1.5 var(--font-mono);color:var(--ink-1)}
-    .ghost{color:var(--ink-3)}
-    .send{width:28px;height:28px;border-radius:50%;background:var(--c-primary);color:var(--c-on-accent);
-      display:flex;align-items:center;justify-content:center;flex:none;font-size:14px}
-  `);customElements.define("sl-inputzone",q);var rt=class extends c{render(){return a`<slot></slot>`}};l(rt,"styles",p`
-    :host{position:absolute;top:36px;left:48px;bottom:28px;width:200px;background:var(--bg-base);
-      border-right:1px solid var(--sep);padding:10px 8px;display:flex;flex-direction:column;gap:4px;z-index:3}
-    slot{display:contents}
-  `);customElements.define("sl-rail",rt);var W=class extends c{constructor(){super(),this.icon="",this.active=!1}render(){return a`${this.icon?a`<sl-icon name="${this.icon}" size="16"></sl-icon>`:a``}<slot></slot>`}};l(W,"properties",{icon:{type:String},active:{type:Boolean,reflect:!0}}),l(W,"styles",p`
-    :host{display:flex;align-items:center;gap:9px;height:34px;padding:0 10px;border-radius:8px;
-      font-size:13px;color:var(--ink-2)}
-    :host([active]){background:var(--c-tint);color:var(--c-primary);font-weight:600}
-    slot{display:contents}
-  `);customElements.define("sl-railrow",W);var K=class extends c{constructor(){super(),this.n=0}render(){return a`${this.n||""}`}};l(K,"properties",{n:{type:Number,reflect:!0}}),l(K,"styles",p`
-    :host{position:absolute;width:22px;height:22px;border-radius:50%;background:var(--c-primary);
-      color:var(--c-on-accent);font:600 12px/22px sans-serif;text-align:center;z-index:9;display:block}
-  `);customElements.define("sl-pin",K);var G=class extends c{constructor(){super(),this.title="",this.wide=!1}render(){return a`<h4>${this.title}</h4><ol><slot></slot></ol>`}};l(G,"properties",{title:{type:String},wide:{type:Boolean,reflect:!0}}),l(G,"styles",p`
-    :host{width:390px;margin:16px auto 0;padding:12px 16px;background:var(--bg-card);
-      border:1px solid var(--sep);border-radius:12px;font-size:13px;color:var(--ink-2);
-      box-sizing:border-box;display:block}
-    :host([wide]){width:1240px}
-    h4{margin:0 0 8px;font-size:13.5px;color:var(--ink-1)}
-    ol{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px;counter-reset:item}
-    slot{display:contents}
-    ::slotted(li){display:flex;gap:8px;counter-increment:item}
-    ::slotted(li)::before{content:counter(item,circled-decimal);color:var(--c-primary);font-weight:600;flex:none}
-  `);customElements.define("sl-notes",G);})();
-/*! Bundled license information:
+/* ============================================================
+   Scanline · components.js — 组件注册表(Vue 3 global,全链路无构建)
+   规则:组件管结构(页面禁写骨架 markup,机检封闭词汇表 = assets/components-manifest.json),
+         样式住 components.css(组件 template 复用既有类名,改样式只改那里);
+   插槽(DOM 模板硬规则):具名插槽一律 <template #meta>,slot="meta" 属性在 Vue 3 不作为插槽;
+   页面尾部 <script src="assets/components.js"></script> 即完成注册 + mount('#app')。
+   ============================================================ */
+(function () {
+  /* —— 图标注册表(24 网格、圆头描边、currentColor;<14px 描边 1.6 防糊)—— */
+  var ICONS = {
+    'terminal':'<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7.5,9.5 l3,2.5 -3,2.5"/><path d="M12.5,15 H16.5"/>',
+    /* SF Symbols: archivebox —— 插件管理(箱体意象;注意:块历史图标 = clock 经典表盘,勿混淆) */
+    'archivebox':'<rect x="4" y="4" width="16" height="5" rx="1.5"/><path d="M5.5,9 V17.5 a1.8,1.8 0 0 0 1.8,1.8 h9.4 a1.8,1.8 0 0 0 1.8,-1.8 V9"/><path d="M10,13.5 h4"/>',
+    'sliders':'<path d="M4,8 h8 M16.5,8 h3.5"/><circle cx="14" cy="8" r="2.2"/><path d="M4,16 h3.5 M12,16 h8"/><circle cx="10" cy="16" r="2.2"/>',
+    'plus':'<path d="M12,5 v14 M5,12 h14"/>',
+    'sparkles':'<path fill="currentColor" stroke="none" d="M12,4.5 C12.75,9 13.5,9.75 18,10.5 C13.5,11.25 12.75,12 12,16.5 C11.25,12 10.5,11.25 6,10.5 C10.5,9.75 11.25,9 12,4.5 Z"/><path fill="currentColor" stroke="none" d="M18.6,15.2 l0.5,2.2 2.2,0.5 -2.2,0.5 -0.5,2.2 -0.5,-2.2 -2.2,-0.5 2.2,-0.5 Z"/>',
+    'split':'<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M12,5 v14"/>',
+    'search':'<circle cx="11" cy="11" r="6"/><path d="M15.6,15.6 L20,20"/>',
+    'trash':'<path d="M5,7 h14"/><path d="M9.5,7 V5.8 a1.3,1.3 0 0 1 1.3,-1.3 h2.4 a1.3,1.3 0 0 1 1.3,1.3 V7"/><path d="M7,7 l0.9,12.2 a1.5,1.5 0 0 0 1.5,1.3 h5.2 a1.5,1.5 0 0 0 1.5,-1.3 L17,7"/><path d="M10.2,10.5 v6 M13.8,10.5 v6"/>',
+    /* SF Symbols: clock —— 历史/时间线(经典表盘:时针分针,杜绝误读);块历史基准图标 */
+    'clock':'<circle cx="12" cy="12" r="8.5"/><path d="M12,7.2 V12 l3.4,2"/>',
+    'play':'<path fill="currentColor" stroke="none" d="M9,6.5 L17.5,12 9,17.5 Z"/>',
+    'photo':'<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="9.8" r="1.5"/><path d="M5,17 l4.5,-4.5 3.5,3.5 2.8,-2.8 3.2,3.2"/>',
+    'doc':'<path d="M6.2,3.5 h7.3 l5,5 V19 a1.5,1.5 0 0 1 -1.5,1.5 H6.2 A1.7,1.7 0 0 1 4.5,18.8 V5.2 A1.7,1.7 0 0 1 6.2,3.5 Z"/><path d="M13.5,3.5 V8.5 h5"/>',
+    'palette':'<path d="M12,3.5 a8.5,8.5 0 1 0 0,17 c1.6,0 2.2,-1 1.6,-2.2 c-0.8,-1.6 0.2,-3.3 2,-3.3 h2.4 a2.5,2.5 0 0 0 2.5,-2.5 A8.5,8.5 0 0 0 12,3.5 Z"/><circle fill="currentColor" stroke="none" cx="8.2" cy="10" r="1.3"/><circle fill="currentColor" stroke="none" cx="12" cy="7.8" r="1.3"/><circle fill="currentColor" stroke="none" cx="15.8" cy="10" r="1.3"/>',
+    'keyboard':'<rect x="3" y="7" width="18" height="11" rx="2"/><path d="M6.5,10.5 h0.01 M10,10.5 h0.01 M13.5,10.5 h0.01 M17,10.5 h0.01 M7.5,14.5 h9"/>',
+    'info':'<circle cx="12" cy="12" r="8.5"/><path d="M12,11 v5"/><circle fill="currentColor" stroke="none" cx="12" cy="8" r="1.1"/>',
+    'folder':'<path d="M3,17.5 v-10.5 a1.5,1.5 0 0 1 1.5,-1.5 h4.2 l2,2.4 h8.8 a1.5,1.5 0 0 1 1.5,1.5 v8 a1.5,1.5 0 0 1 -1.5,1.5 H4.5 a1.5,1.5 0 0 1 -1.5,-1.5 Z"/>',
+    'tunnel':'<path d="M4,8.5 h9 M4,8.5 l3,-3 M4,8.5 l3,3"/><path d="M20,15.5 h-9 M20,15.5 l-3,-3 M20,15.5 l-3,3"/>',
+    'monitor':'<rect x="3" y="4.5" width="18" height="12.5" rx="2"/><path d="M9,20.5 h6 M12,17 v3.5"/>'
+  };
 
-@lit/reactive-element/css-tag.js:
-  (**
-   * @license
-   * Copyright 2019 Google LLC
-   * SPDX-License-Identifier: BSD-3-Clause
-   *)
+  var COMPS = {
+    /* —— 叶子件 —— */
+    'sl-icon': {
+      props: { name: String, size: { type: Number, default: 20 } },
+      computed: { svg: function () { return ICONS[this.name] || ''; }, sw: function () { return this.size < 14 ? 1.6 : 2; } },
+      template: '<svg viewBox="0 0 24 24" :width="size" :height="size" fill="none" stroke="currentColor" :stroke-width="sw" stroke-linecap="round" stroke-linejoin="round" v-html="svg"></svg>'
+    },
+    'sl-chip': { template: '<span class="chip"><slot></slot></span>' },
+    'sl-iconbtn': {
+      props: { icon: String, size: { type: Number, default: 17 } },
+      template: '<span class="sbtn"><sl-icon v-if="icon" :name="icon" :size="size"></sl-icon><slot v-else></slot></span>'
+    },
+    'sl-pin': {
+      props: { n: { type: Number, default: 0 } },
+      template: '<span class="pin">{{ n || "" }}</span>'
+    },
+    /* —— 封闭 chrome —— */
+    'sl-captionbar': {
+      props: { title: String },
+      template: '<div class="captionbar"><span class="cap-glyph">❯</span><span class="cap-name">{{ title }}</span>' +
+        '<span class="capbtns"><span class="capbtn">─</span><span class="capbtn">□</span><span class="capbtn">✕</span></span></div>'
+    },
+    'sl-actbar': {
+      props: { active: String },
+      data: function () { return { items: [ { id: 'terminal', icon: 'terminal' }, { id: 'history', icon: 'clock' }, { id: 'settings', icon: 'sliders' } ] }; },
+      template: '<div class="actbar"><span v-for="it in items" :key="it.id" class="ab" :class="{ on: active === it.id }">' +
+        '<sl-icon :name="it.icon" size="20"></sl-icon></span></div>'
+    },
+    'sl-statusbar': { template: '<div class="statusbar"><slot></slot></div>' },
+    /* —— 组合件 —— */
+    'sl-tabstrip': { template: '<div class="tabstrip"><slot></slot></div>' },
+    'sl-wtab': {
+      props: { active: Boolean, dot: Boolean, icon: String },
+      template: '<span class="wtab" :class="{ on: active }"><span class="sdot" v-if="dot"></span>' +
+        '<sl-icon v-if="icon" :name="icon" size="13"></sl-icon><slot></slot></span>'
+    },
+    'sl-block': {
+      props: { status: String, title: String, cmd: String, clamp: { type: Number, default: 2 } },
+      template: '<div class="block">' +
+        '<div class="blk-h"><span class="dot" :class="status" v-if="status"></span><span>{{ title }}</span><span class="grow"></span><slot name="meta"></slot></div>' +
+        '<div class="blk-cmd" v-if="cmd">{{ cmd }}</div>' +
+        '<div class="blk-out" :style="{ WebkitLineClamp: clamp }"><slot></slot></div>' +
+        '<slot name="actions"></slot>' +
+        '</div>'
+    },
+    'sl-inputzone': {
+      props: { ghost: String, send: Boolean },
+      template: '<div class="inputzone"><slot name="prefix"></slot>' +
+        '<span class="bigfield"><slot></slot><span class="ghost" v-if="ghost">{{ ghost }}</span></span>' +
+        '<slot name="suffix"></slot><span class="send" v-if="send">↑</span></div>'
+    },
+    'sl-rail': { template: '<div class="rail"><slot></slot></div>' },
+    'sl-railrow': {
+      props: { icon: String, active: Boolean },
+      template: '<div class="railrow" :class="{ on: active }"><sl-icon v-if="icon" :name="icon" size="16"></sl-icon><slot></slot></div>'
+    },
+    'sl-notes': {
+      props: { title: String, wide: Boolean },
+      template: '<div class="panel" :class="{ wide: wide }"><h4>{{ title }}</h4><ol class="notes-list"><slot></slot></ol></div>'
+    }
+  };
 
-@lit/reactive-element/reactive-element.js:
-lit-html/lit-html.js:
-lit-element/lit-element.js:
-lit-html/directive.js:
-lit-html/directives/unsafe-html.js:
-lit-html/directives/unsafe-svg.js:
-  (**
-   * @license
-   * Copyright 2017 Google LLC
-   * SPDX-License-Identifier: BSD-3-Clause
-   *)
-
-lit-html/is-server.js:
-  (**
-   * @license
-   * Copyright 2022 Google LLC
-   * SPDX-License-Identifier: BSD-3-Clause
-   *)
-*/
+  function boot() {
+    var mountEl = document.getElementById('app');
+    if (!mountEl) { console.warn('[components] 未找到 #app 容器'); return; }
+    /* whitespace preserve:多行块输出(pre-wrap)依赖模板内的真实换行;condense 会把换行压掉。
+       配套纪律:块内容一行连写(顶格),避免 preserve 把源码缩进带进渲染。 */
+    var app = Vue.createApp({ compilerOptions: { whitespace: 'preserve' } });
+    Object.keys(COMPS).forEach(function (n) { app.component(n, COMPS[n]); });
+    app.mount(mountEl);
+  }
+  if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', boot); }
+  else { boot(); }
+})();

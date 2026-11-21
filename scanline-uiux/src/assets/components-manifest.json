@@ -1,0 +1,20 @@
+{
+  "$comment": "Scanline 组件契约(手写维护;机检封闭词汇表来源)。改组件必须同步本文件。",
+  "schemaVersion": "1.0.0-scanline",
+  "components": [
+    { "name": "sl-captionbar", "description": "窗口标题栏(封闭 chrome)", "attributes": [{ "name": "title", "description": "应用名(居左)" }], "slots": [] },
+    { "name": "sl-actbar", "description": "应用级活动栏(封闭 chrome;铁律 5:terminal/clock/sliders)", "attributes": [{ "name": "active", "description": "terminal|history|settings" }], "slots": [] },
+    { "name": "sl-statusbar", "description": "窗口状态栏", "attributes": [], "slots": [{ "name": "", "description": "内容(grow 占位用 .grow)" }] },
+    { "name": "sl-tabstrip", "description": "窗口标签条", "attributes": [], "slots": [{ "name": "", "description": "sl-wtab 条目 + sl-iconbtn/sl-chip 工具钮" }] },
+    { "name": "sl-wtab", "description": "标签条目", "attributes": [{ "name": "active", "description": "激活态" }, { "name": "dot", "description": "品牌绿点前缀(会话标签)" }, { "name": "icon", "description": "图标前缀(视图标签,13px)" }], "slots": [{ "name": "", "description": "标签文字" }], "cssProps": [{ "name": "--sl-wtab-dot", "description": "会话点颜色(断线转黄等)" }] },
+    { "name": "sl-block", "description": "命令块(状态点头部 + 命令行 + 输出)", "attributes": [{ "name": "status", "description": "ok|err|run" }, { "name": "title", "description": "头部短标题" }, { "name": "cmd", "description": "命令行全文" }, { "name": "clamp", "description": "输出最大行数,默认 2" }], "slots": [{ "name": "", "description": "输出文本(pre-wrap,块内容一行连写)" }, { "name": "meta", "description": "头部右侧元信息" }, { "name": "actions", "description": "块内快捷动作行" }] },
+    { "name": "sl-inputzone", "description": "块流输入区(大字段 + 可选发送钮)", "attributes": [{ "name": "ghost", "description": "行内灰字建议" }, { "name": "send", "description": "渲染发送钮 ↑" }], "slots": [{ "name": "", "description": "字段内容(提示文字/光标)" }, { "name": "prefix", "description": "字段前饰件(如 NL 徽章)" }, { "name": "suffix", "description": "字段后饰件(send 之前)" }] },
+    { "name": "sl-rail", "description": "分组导航栏", "attributes": [], "slots": [{ "name": "", "description": "sl-railrow 条目" }] },
+    { "name": "sl-railrow", "description": "导航条目", "attributes": [{ "name": "icon", "description": "图标名(16px)" }, { "name": "active", "description": "激活态" }], "slots": [{ "name": "", "description": "条目文字" }] },
+    { "name": "sl-icon", "description": "统一图标(注册表引用)", "attributes": [{ "name": "name", "description": "注册表符号名" }, { "name": "size", "description": "像素边长,默认 20;<14 自动细描边 1.6" }], "slots": [] },
+    { "name": "sl-chip", "description": "语义 chip", "attributes": [], "slots": [{ "name": "", "description": "文字/图标" }] },
+    { "name": "sl-iconbtn", "description": "小图标按钮(32 方形热区)", "attributes": [{ "name": "icon", "description": "符号名" }, { "name": "size", "description": "图标边长,默认 17" }], "slots": [{ "name": "", "description": "无 icon 时回退" }] },
+    { "name": "sl-pin", "description": "编号圆钉(定位 = 页面内联 style)", "attributes": [{ "name": "n", "description": "编号" }], "slots": [] },
+    { "name": "sl-notes", "description": "编号说明面板(条目 li 纯文本,编号自动 ①②③)", "attributes": [{ "name": "title", "description": "面板标题" }, { "name": "wide", "description": "宽幅 1240px" }], "slots": [{ "name": "", "description": "li 条目(纯文本)" }] }
+  ]
+}

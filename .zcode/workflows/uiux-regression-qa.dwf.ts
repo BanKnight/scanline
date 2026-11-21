@@ -216,10 +216,10 @@ if (tok.exitCode !== 0) {
 const SKELETON = "captionbar|cap-glyph|cap-name|capbtns|capbtn|actbar|ab|statusbar|tabstrip|wtab|block|blk-h|blk-cmd|blk-out|inputzone|bigfield|send|chip|pin|panel|sbtn|sdot";
 let knownTags = new Set<string>();
 try {
-  const cem = JSON.parse(await files.read(DIR + "/assets/custom-elements.json")) as { files: { declarations: { tagName?: string }[] }[] };
-  knownTags = new Set(cem.files.flatMap(f => f.declarations.map(d => d.tagName).filter((x): x is string => !!x)));
+  const manifest = JSON.parse(await files.read(DIR + "/assets/components-manifest.json")) as { components: { name?: string }[] };
+  knownTags = new Set(manifest.components.map(c => c.name).filter((x): x is string => !!x));
 } catch {
-  mech.push({ rule: "F-CEM缺失", where: `${DIR}/assets/custom-elements.json`, detail: "组件契约 CEM 缺失或非法 —— 构建链未跑(tools: npm run build)", evidence: "files.read/JSON.parse 失败" });
+  mech.push({ rule: "F-契约缺失", where: `${DIR}/assets/components-manifest.json`, detail: "组件契约缺失或非法 —— 手写维护的 manifest 丢失/损坏", evidence: "files.read/JSON.parse 失败" });
 }
 const usedTags = await files.grep("<sl-[\\w-]+", GLOB_HTML);
 const skeletonHits = await files.grep('class="[^"]*\\b(' + SKELETON + ')\\b', GLOB_HTML);
@@ -308,7 +308,7 @@ const reviewable = htmls.filter(p => THEMES.every(t => produced.includes(pngFor(
 const allFindings: Finding[] = [];
 // 机检发现直接定级 verified(确定性命令已判定,无需复核)
 for (const i of mech) {
-  const hardRules = new Set(["A-图标序列", "D-属性重复", "E-tokens合法性", "渲染产出", "F-未知组件", "F-残留骨架", "F-内联图标", "F-CEM缺失"]);
+  const hardRules = new Set(["A-图标序列", "D-属性重复", "E-tokens合法性", "渲染产出", "F-未知组件", "F-残留骨架", "F-内联图标", "F-契约缺失"]);
   const sev = hardRules.has(i.rule) ? "high" : "medium";
   allFindings.push({ where: i.where, what: `[${i.rule}] ${i.detail}`, evidence: i.evidence, status: "verified", severity: sev });
 }

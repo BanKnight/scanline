@@ -20,9 +20,13 @@
   background:var(--bg-term);padding:8px 14px;font:12px/1.6 var(--font-mono);color:var(--term-ink-2);z-index:3}
 .logbox .h{font:600 12px var(--font-ui);color:var(--term-ink-2);margin-bottom:4px}
 </style>
-<script src="assets/theme.js"></script><script src="assets/components.js"></script>
+<script src="assets/theme.js"></script>
+<script src="assets/vendor/vue.global.prod.js"></script>
+<script src="assets/vendor/tailwind.browser.js"></script>
 </head>
 <body>
+
+<div id="app">
 <div class="stagewin">
   <sl-captionbar title="Scanline"></sl-captionbar>
   <sl-actbar active="terminal"></sl-actbar>
@@ -76,5 +80,7 @@
   <li>规则表:本地 L / 远程 R / 动态 SOCKS5 三类,监听→目标一目了然,单规则可暂停</li>
   <li>近期事件:连接接入/规则启停/流量统计,深色终端面呈现(恒深 scope)</li>
 </sl-notes>
+</div>
+<script src="assets/components.js"></script>
 </body>
 </html>
