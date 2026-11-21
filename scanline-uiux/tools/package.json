@@ -1,0 +1,14 @@
+{
+  "name": "scanline-uiux-tools",
+  "private": true,
+  "type": "module",
+  "description": "设计包组件构建链:esbuild 打包 components.js(IIFE,file:// 直开)+ analyzer 生成 custom-elements.json(CEM);产物提交仓库,查看侧零编译",
+  "scripts": {
+    "build": "node build-components.mjs"
+  },
+  "dependencies": {
+    "@custom-elements-manifest/analyzer": "^0.11.0",
+    "esbuild": "^0.28.2",
+    "lit": "^3.3.3"
+  }
+}

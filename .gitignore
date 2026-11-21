@@ -1,0 +1,6 @@
+node_modules/
+scanline-uiux/_qa/
+scanline-uiux/tools/package-lock.json
+# 会话工具产物全部排除,仅工作流定义(回归门禁)入库
+.zcode/*
+!.zcode/workflows/

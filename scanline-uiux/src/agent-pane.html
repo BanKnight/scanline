@@ -6,9 +6,8 @@
 <link rel="stylesheet" href="assets/tokens.css">
 <link rel="stylesheet" href="assets/components.css">
 <style>/* 仅本页样式:终端视图 + 右侧 agent split 窗格 */
-.tabstrip{left:48px}
-.inputzone{top:74px;left:48px;right:380px}
-.stream{top:140px;left:48px;right:380px}
+.stream{top:146px;left:48px;right:380px}
+sl-inputzone::part(send){width:36px;height:36px;font-size:16px}
 .apane{position:absolute;top:74px;right:0;bottom:28px;width:380px;border-left:1px solid var(--sep);
   background:var(--bg-card);display:flex;flex-direction:column;z-index:4}
 .ap-h{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--sep);
@@ -17,73 +16,62 @@
 .ap-body{flex:1;overflow:hidden;padding:10px;display:flex;flex-direction:column;gap:8px;
   font-size:12.5px;color:var(--ink-1)}
 .ap-step{display:flex;gap:8px;align-items:flex-start}
-.ap-step svg{flex:none;margin-top:2px}
+.ap-step sl-icon{flex:none;margin-top:2px}
 .ap-input{border-top:1px solid var(--sep);padding:10px}
 .ap-field{height:38px;border-radius:9px;background:var(--fill-input);display:flex;align-items:center;
   padding:0 12px;font-size:12.5px;color:var(--ink-3)}
 </style>
-<script src="assets/theme.js"></script><script src="assets/icons.js"></script>
+<script src="assets/theme.js"></script><script src="assets/components.js"></script>
 </head>
 <body>
 <div class="stagewin">
-  <div class="captionbar"><span class="cap-glyph">❯</span><span class="cap-name">Scanline</span>
-    <span class="capbtns"><span class="capbtn">─</span><span class="capbtn">□</span><span class="capbtn">✕</span></span></div>
-  <div class="actbar">
-    <span class="ab on"><svg data-symbol="terminal" data-size="20"></svg></span>
-    <span class="ab"><svg data-symbol="archivebox" data-size="20"></svg></span>
-    <span class="ab"><svg data-symbol="sliders" data-size="20"></svg></span></div>
-  <div class="tabstrip">
-    <span class="wtab on"><svg data-symbol="terminal" data-size="13"></svg>dev</span>
-    <span class="sbtn"><svg data-symbol="plus" data-size="17"></svg></span>
+  <sl-captionbar title="Scanline"></sl-captionbar>
+  <sl-actbar active="terminal"></sl-actbar>
+  <sl-tabstrip>
+    <sl-wtab active icon="terminal">dev</sl-wtab>
+    <sl-iconbtn icon="plus" size="17"></sl-iconbtn>
     <span class="grow"></span>
-    <span class="sbtn" style="background:var(--c-tint);color:var(--c-primary)"><svg data-symbol="split" data-size="17"></svg></span>
-    <span class="chip">Ctrl + K</span></div>
+    <sl-iconbtn icon="split" size="17" style="background:var(--c-tint);color:var(--c-primary)"></sl-iconbtn>
+    <sl-chip>Ctrl + K</sl-chip>
+  </sl-tabstrip>
 
   <!-- 左:终端块流(会话内) -->
-  <div class="inputzone">
-    <span class="chip" style="background:var(--c-brand-tint);color:var(--c-brand)">NL</span>
-    <span class="bigfield"><span class="cursor"></span></span>
-    <span class="send" style="width:36px;height:36px;font-size:16px">↑</span></div>
-  <div class="stream">
+  <sl-inputzone send style="top:74px;left:48px;right:380px">
+    <span slot="prefix"><sl-chip style="background:var(--c-brand-tint);color:var(--c-brand)">NL</sl-chip></span><span class="cursor"></span>
+  </sl-inputzone>
+  <div class="stream termsurface">
     <div class="tline"><span class="prompt">~/dev ❯</span> <span class="cursor"></span></div>
   </div>
 
   <!-- 右:agent split 窗格(会话内 split;承载第三方 CLI agent) -->
   <div class="apane">
-    <div class="ap-h"><svg data-symbol="sparkles" data-size="14" style="color:var(--c-brand)"></svg>agent · Claude Code
+    <div class="ap-h"><sl-icon name="sparkles" size="14" style="color:var(--c-brand)"></sl-icon>agent · Claude Code
       <span class="grow"></span><span class="chev" style="font-size:16px">⋯</span><span style="color:var(--ink-2)">✕</span></div>
     <div class="ap-body">
-      <div class="ap-step"><svg data-symbol="play" data-size="14" style="color:var(--c-success)"></svg><span>读取 scanline-core/src/grid.rs(128 行)</span></div>
-      <div class="ap-step"><svg data-symbol="play" data-size="14" style="color:var(--c-success)"></svg><span>生成性能基准方案(M0 载荷)</span></div>
-      <div class="ap-step"><svg data-symbol="clock" data-size="14" style="color:var(--c-warning)"></svg><span>请求执行:<b>cargo bench</b> —— 待审批</span></div>
-      <div class="block" style="margin:2px 0">
-        <div class="blk-h"><span class="dot run"></span><span>审批请求</span><span class="grow"></span></div>
-        <div class="blk-cmd">cargo bench --bench latency</div>
-        <div class="dmeta" style="display:flex;gap:8px;padding:4px 10px 8px">
-          <span class="chip" style="background:color-mix(in srgb,var(--c-success) 14%,transparent);color:var(--c-success-text)">✓ 允许</span>
-          <span class="chip">拒绝</span></div>
-      </div>
+      <div class="ap-step"><sl-icon name="play" size="14" style="color:var(--c-success)"></sl-icon><span>读取 scanline-core/src/grid.rs(128 行)</span></div>
+      <div class="ap-step"><sl-icon name="play" size="14" style="color:var(--c-success)"></sl-icon><span>生成性能基准方案</span></div>
+      <div class="ap-step"><sl-icon name="clock" size="14" style="color:var(--c-warning)"></sl-icon><span>请求执行:<b>cargo bench</b> —— 待审批</span></div>
+      <sl-block status="run" title="审批请求" cmd="cargo bench --bench latency" style="margin:2px 0">
+        <span slot="actions"><sl-chip style="background:color-mix(in srgb,var(--c-success) 14%,transparent);color:var(--c-success-text)">✓ 允许</sl-chip><sl-chip>拒绝</sl-chip></span>
+      </sl-block>
     </div>
-    <div class="ap-input"><div class="ap-field">对 agent 说…(指令将过审批闸)</div></div>
+    <div class="ap-input"><div class="ap-field">对 agent 说…</div></div>
   </div>
 
-  <div class="statusbar">
+  <sl-statusbar>
     <span>~/dev</span><span> main</span><span>agent:Claude Code · 待审批 1</span>
-    <span class="grow"></span><span>Phosphor CRT</span></div>
+    <span class="grow"></span><span>Phosphor CRT</span></sl-statusbar>
 
-  <span class="pin" style="top:88px;left:800px">1</span>
-  <span class="pin" style="top:190px;left:800px">2</span>
-  <span class="pin" style="top:300px;left:800px">3</span>
-  <span class="pin" style="top:620px;left:800px">4</span>
+  <sl-pin n="1" style="top:78px;left:1080px"></sl-pin>
+  <sl-pin n="2" style="top:134px;left:1150px"></sl-pin>
+  <sl-pin n="3" style="top:270px;left:1150px"></sl-pin>
+  <sl-pin n="4" style="top:600px;left:1010px"></sl-pin>
 </div>
-<div class="panel wide">
-  <h4>编号说明(与图内 pin 一一对应)—— agent 窗格(会话内 split;手机端为全屏 cover)</h4>
-  <ol>
-    <li><b>①</b><span>窗格头部:承载的 agent 名(Claude Code / Codex CLI 可切换);对象 ⋯ 与关闭;split 入口在标签条(激活态示意)</span></li>
-    <li><b>②</b><span>agent 步骤流:读取/生成/请求执行——每步真实可追,与终端块流并存但相互独立</span></li>
-    <li><b>③</b><span>待审批卡 inline:轻请求在窗格内就地批;危险命令升级为全局审批弹层(→ trust-approval);决定写审计</span></li>
-    <li><b>④</b><span>窗格输入:对 agent 的指令同样过审批闸——「承载」不等于「放行」</span></li>
-  </ol>
-</div>
+<sl-notes wide title="编号说明(与图内 pin 一一对应)—— agent 窗格(会话内 split;手机端为全屏 cover)">
+  <li>窗格头部:承载的 agent 名(Claude Code / Codex CLI 可切换);对象 ⋯ 与关闭;split 入口在标签条(激活态示意)</li>
+  <li>agent 步骤流:读取/生成/请求执行——每步真实可追,与终端块流并存但相互独立</li>
+  <li>待审批卡 inline:轻请求在窗格内就地批;危险命令升级为全局审批弹层(→ trust-approval);决定写审计</li>
+  <li>窗格输入:对 agent 的指令同样过审批闸——「承载」不等于「放行」</li>
+</sl-notes>
 </body>
 </html>

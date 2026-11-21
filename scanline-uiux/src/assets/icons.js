@@ -28,6 +28,10 @@
     'clock':'<circle cx="12" cy="12" r="8.5"/><path d="M12,7.2 V12 l3.4,2"/>',
     /* SF Symbols: play.fill */
     'play':'<path fill="currentColor" stroke="none" d="M9,6.5 L17.5,12 9,17.5 Z"/>',
+    /* SF Symbols: photo —— 图片文件 */
+    'photo':'<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="9.8" r="1.5"/><path d="M5,17 l4.5,-4.5 3.5,3.5 2.8,-2.8 3.2,3.2"/>',
+    /* SF Symbols: doc —— 普通文件(区别于 folder) */
+    'doc':'<path d="M6.2,3.5 h7.3 l5,5 V19 a1.5,1.5 0 0 1 -1.5,1.5 H6.2 A1.7,1.7 0 0 1 4.5,18.8 V5.2 A1.7,1.7 0 0 1 6.2,3.5 Z"/><path d="M13.5,3.5 V8.5 h5"/>',
     /* SF Symbols: rectangle.compress.vertical —— agent 窗格收起 */
     'agentpane':'<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M15.5,5 v14"/><path d="M6.5,9.5 h5.5 M6.5,13 h4"/>',
     /* SF Symbols: cellular / wifi / battery.100(状态栏三件) */

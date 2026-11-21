@@ -1,0 +1,701 @@
+{
+  "schemaVersion": "1.0.0",
+  "readme": "",
+  "tags": [],
+  "files": [
+    {
+      "kind": "javascript-module",
+      "path": "components/sl-actbar.js",
+      "declarations": [
+        {
+          "kind": "class",
+          "name": "SlActbar",
+          "tagName": "sl-actbar",
+          "description": "应用级活动栏(全高,贴标题栏→状态栏;与移动端 Tab Bar 同构)",
+          "attributes": [
+            {
+              "name": "active",
+              "type": {
+                "text": "\"terminal\"|\"history\"|\"settings\""
+              },
+              "description": "当前激活项"
+            }
+          ],
+          "slots": [],
+          "cssProperties": [],
+          "cssParts": [],
+          "events": [],
+          "customElement": true
+        }
+      ],
+      "exports": [
+        {
+          "kind": "custom-element-definition",
+          "name": "sl-actbar",
+          "declaration": {
+            "name": "SlActbar",
+            "module": "components/sl-actbar.js"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "javascript-module",
+      "path": "components/sl-block.js",
+      "declarations": [
+        {
+          "kind": "class",
+          "name": "SlBlock",
+          "tagName": "sl-block",
+          "description": "命令块(状态点头部 + 命令行 + 输出;输出走默认插槽,头部右侧信息走 meta 插槽)",
+          "attributes": [
+            {
+              "name": "status",
+              "type": {
+                "text": "\"ok\"|\"err\"|\"run\""
+              },
+              "description": "状态点(绿/红/黄;缺省无点)"
+            },
+            {
+              "name": "title",
+              "type": {
+                "text": "string"
+              },
+              "description": "头部短标题"
+            },
+            {
+              "name": "cmd",
+              "type": {
+                "text": "string"
+              },
+              "description": "命令行全文"
+            },
+            {
+              "name": "clamp",
+              "type": {
+                "text": "number"
+              },
+              "description": "输出最大行数(块流内建议 4)",
+              "default": "2"
+            }
+          ],
+          "slots": [
+            {
+              "name": "",
+              "description": "输出文本(pre-wrap)"
+            },
+            {
+              "name": "meta",
+              "description": "头部右侧元信息(时长/状态说明)"
+            },
+            {
+              "name": "actions",
+              "description": "块内快捷动作行(输出区下方;内容为 sl-chip)"
+            }
+          ],
+          "cssProperties": [
+            {
+              "name": "--sl-block-bg",
+              "type": {
+                "text": "<color>"
+              },
+              "description": "块底"
+            },
+            {
+              "name": "--sl-block-sep",
+              "type": {
+                "text": "<color>"
+              },
+              "description": "块描边"
+            },
+            {
+              "name": "--sl-block-hd-bg",
+              "type": {
+                "text": "<color>"
+              },
+              "description": "头部底"
+            },
+            {
+              "name": "--sl-block-hd-sep",
+              "type": {
+                "text": "<color>"
+              },
+              "description": "头部分隔线"
+            },
+            {
+              "name": "--sl-block-hd-ink",
+              "type": {
+                "text": "<color>"
+              },
+              "description": "头部文字"
+            },
+            {
+              "name": "--sl-block-cmd-ink",
+              "type": {
+                "text": "<color>"
+              },
+              "description": "命令文字"
+            },
+            {
+              "name": "--sl-block-out-ink",
+              "type": {
+                "text": "<color>"
+              },
+              "description": "输出文字"
+            }
+          ],
+          "cssParts": [
+            {
+              "name": "header",
+              "description": "头部"
+            },
+            {
+              "name": "cmd",
+              "description": "命令行"
+            },
+            {
+              "name": "output",
+              "description": "输出区"
+            }
+          ],
+          "events": [],
+          "customElement": true
+        }
+      ],
+      "exports": [
+        {
+          "kind": "custom-element-definition",
+          "name": "sl-block",
+          "declaration": {
+            "name": "SlBlock",
+            "module": "components/sl-block.js"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "javascript-module",
+      "path": "components/sl-captionbar.js",
+      "declarations": [
+        {
+          "kind": "class",
+          "name": "SlCaptionbar",
+          "tagName": "sl-captionbar",
+          "description": "窗口标题栏(封闭组件:内部结构不可定制,一致性平台保证)",
+          "attributes": [
+            {
+              "name": "title",
+              "type": {
+                "text": "string"
+              },
+              "description": "应用名(居左,品牌 glyph 后)"
+            }
+          ],
+          "slots": [],
+          "cssProperties": [],
+          "cssParts": [],
+          "events": [],
+          "customElement": true
+        }
+      ],
+      "exports": [
+        {
+          "kind": "custom-element-definition",
+          "name": "sl-captionbar",
+          "declaration": {
+            "name": "SlCaptionbar",
+            "module": "components/sl-captionbar.js"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "javascript-module",
+      "path": "components/sl-chip.js",
+      "declarations": [
+        {
+          "kind": "class",
+          "name": "SlChip",
+          "tagName": "sl-chip",
+          "description": "语义 chip(收编 .chip;文字走默认插槽,主题定制色由页面内联于 host)",
+          "attributes": [],
+          "slots": [],
+          "cssProperties": [
+            {
+              "name": "--sl-chip-bg",
+              "type": {
+                "text": "<color>"
+              },
+              "description": "底色(默认 var(--fill-input);恒深面 remap)"
+            },
+            {
+              "name": "--sl-chip-ink",
+              "type": {
+                "text": "<color>"
+              },
+              "description": "文字色(默认 var(--ink-2);恒深面 remap)"
+            }
+          ],
+          "cssParts": [],
+          "events": [],
+          "customElement": true
+        }
+      ],
+      "exports": [
+        {
+          "kind": "custom-element-definition",
+          "name": "sl-chip",
+          "declaration": {
+            "name": "SlChip",
+            "module": "components/sl-chip.js"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "javascript-module",
+      "path": "components/sl-icon.js",
+      "declarations": [
+        {
+          "kind": "class",
+          "name": "SlIcon",
+          "tagName": "sl-icon",
+          "description": "统一图标(注册表引用;24 网格圆头描边,currentColor 随主题)",
+          "attributes": [
+            {
+              "name": "name",
+              "type": {
+                "text": "string"
+              },
+              "description": "注册表符号名(见 assets/src/icons/registry.js)"
+            },
+            {
+              "name": "size",
+              "type": {
+                "text": "number"
+              },
+              "description": "像素边长;小于 14 自动细描边 1.6",
+              "default": "20"
+            }
+          ],
+          "slots": [],
+          "cssProperties": [],
+          "cssParts": [],
+          "events": [],
+          "customElement": true
+        }
+      ],
+      "exports": [
+        {
+          "kind": "custom-element-definition",
+          "name": "sl-icon",
+          "declaration": {
+            "name": "SlIcon",
+            "module": "components/sl-icon.js"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "javascript-module",
+      "path": "components/sl-iconbtn.js",
+      "declarations": [
+        {
+          "kind": "class",
+          "name": "SlIconbtn",
+          "tagName": "sl-iconbtn",
+          "description": "小图标按钮(32×32 方形热区,图标内容;无文字形态)",
+          "attributes": [
+            {
+              "name": "icon",
+              "type": {
+                "text": "string"
+              },
+              "description": "注册表符号名"
+            },
+            {
+              "name": "size",
+              "type": {
+                "text": "number"
+              },
+              "description": "图标像素边长",
+              "default": "17"
+            }
+          ],
+          "slots": [
+            {
+              "name": "",
+              "description": "无 icon 属性时的内容回退"
+            }
+          ],
+          "cssProperties": [],
+          "cssParts": [],
+          "events": [],
+          "customElement": true
+        }
+      ],
+      "exports": [
+        {
+          "kind": "custom-element-definition",
+          "name": "sl-iconbtn",
+          "declaration": {
+            "name": "SlIconbtn",
+            "module": "components/sl-iconbtn.js"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "javascript-module",
+      "path": "components/sl-inputzone.js",
+      "declarations": [
+        {
+          "kind": "class",
+          "name": "SlInputzone",
+          "tagName": "sl-inputzone",
+          "description": "输入区(NL 大字段 + 可选发送钮;前缀饰件走 prefix 插槽,字段内容走默认插槽)",
+          "attributes": [
+            {
+              "name": "ghost",
+              "type": {
+                "text": "string"
+              },
+              "description": "行内灰字建议(ghost 态;渲染于字段内容之后)"
+            },
+            {
+              "name": "send",
+              "type": {
+                "text": "boolean"
+              },
+              "description": "是否渲染发送钮(↑;尺寸定制经 ::part(send))"
+            }
+          ],
+          "slots": [
+            {
+              "name": "",
+              "description": "字段内容(提示文字/光标 .cursor)"
+            },
+            {
+              "name": "prefix",
+              "description": "字段前饰件(如 NL 徽章)"
+            },
+            {
+              "name": "suffix",
+              "description": "字段后饰件(send 钮之前;如状态 chip)"
+            }
+          ],
+          "cssProperties": [],
+          "cssParts": [
+            {
+              "name": "field",
+              "description": "大字段"
+            },
+            {
+              "name": "ghost",
+              "description": "行内建议文字"
+            },
+            {
+              "name": "send",
+              "description": "发送钮"
+            }
+          ],
+          "events": [],
+          "customElement": true
+        }
+      ],
+      "exports": [
+        {
+          "kind": "custom-element-definition",
+          "name": "sl-inputzone",
+          "declaration": {
+            "name": "SlInputzone",
+            "module": "components/sl-inputzone.js"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "javascript-module",
+      "path": "components/sl-notes.js",
+      "declarations": [
+        {
+          "kind": "class",
+          "name": "SlNotes",
+          "tagName": "sl-notes",
+          "description": "编号说明面板(标题 + 自动编号条目;条目为默认插槽中的 li 纯文本)",
+          "attributes": [
+            {
+              "name": "title",
+              "type": {
+                "text": "string"
+              },
+              "description": "面板标题"
+            },
+            {
+              "name": "wide",
+              "type": {
+                "text": "boolean"
+              },
+              "description": "宽幅(1240px;桌面页面用)"
+            }
+          ],
+          "slots": [
+            {
+              "name": "",
+              "description": "li 条目(纯文本;编号自动,不手写 ①)"
+            }
+          ],
+          "cssProperties": [],
+          "cssParts": [],
+          "events": [],
+          "customElement": true
+        }
+      ],
+      "exports": [
+        {
+          "kind": "custom-element-definition",
+          "name": "sl-notes",
+          "declaration": {
+            "name": "SlNotes",
+            "module": "components/sl-notes.js"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "javascript-module",
+      "path": "components/sl-pin.js",
+      "declarations": [
+        {
+          "kind": "class",
+          "name": "SlPin",
+          "tagName": "sl-pin",
+          "description": "编号圆钉(22px 圆,编号自动;定位内联样式)",
+          "attributes": [
+            {
+              "name": "n",
+              "type": {
+                "text": "number"
+              },
+              "description": "编号(与 sl-notes 条目一一对应)"
+            }
+          ],
+          "slots": [],
+          "cssProperties": [],
+          "cssParts": [],
+          "events": [],
+          "customElement": true
+        }
+      ],
+      "exports": [
+        {
+          "kind": "custom-element-definition",
+          "name": "sl-pin",
+          "declaration": {
+            "name": "SlPin",
+            "module": "components/sl-pin.js"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "javascript-module",
+      "path": "components/sl-rail.js",
+      "declarations": [
+        {
+          "kind": "class",
+          "name": "SlRail",
+          "tagName": "sl-rail",
+          "description": "分组导航栏(双栏页左栏;条目为 sl-railrow 子元素)",
+          "attributes": [],
+          "slots": [
+            {
+              "name": "",
+              "description": "sl-railrow 条目"
+            }
+          ],
+          "cssProperties": [],
+          "cssParts": [],
+          "events": [],
+          "customElement": true
+        },
+        {
+          "kind": "class",
+          "name": "SlRailrow",
+          "tagName": "sl-railrow",
+          "description": "分组导航条目(sl-rail 的子元素)",
+          "attributes": [
+            {
+              "name": "icon",
+              "type": {
+                "text": "string"
+              },
+              "description": "图标名(16px)"
+            },
+            {
+              "name": "active",
+              "type": {
+                "text": "boolean"
+              },
+              "description": "激活态(主色弱底 + 主色文字)"
+            }
+          ],
+          "slots": [
+            {
+              "name": "",
+              "description": "条目文字"
+            }
+          ],
+          "cssProperties": [],
+          "cssParts": [],
+          "events": [],
+          "customElement": true
+        }
+      ],
+      "exports": [
+        {
+          "kind": "custom-element-definition",
+          "name": "sl-rail",
+          "declaration": {
+            "name": "SlRail",
+            "module": "components/sl-rail.js"
+          }
+        },
+        {
+          "kind": "custom-element-definition",
+          "name": "sl-railrow",
+          "declaration": {
+            "name": "SlRailrow",
+            "module": "components/sl-rail.js"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "javascript-module",
+      "path": "components/sl-statusbar.js",
+      "declarations": [
+        {
+          "kind": "class",
+          "name": "SlStatusbar",
+          "tagName": "sl-statusbar",
+          "description": "窗口状态栏(内容走默认插槽;grow 占位用页面 .grow)",
+          "attributes": [],
+          "slots": [
+            {
+              "name": "",
+              "description": "状态栏内容(文本 span / .grow 占位)"
+            }
+          ],
+          "cssProperties": [],
+          "cssParts": [],
+          "events": [],
+          "customElement": true
+        }
+      ],
+      "exports": [
+        {
+          "kind": "custom-element-definition",
+          "name": "sl-statusbar",
+          "declaration": {
+            "name": "SlStatusbar",
+            "module": "components/sl-statusbar.js"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "javascript-module",
+      "path": "components/sl-tabstrip.js",
+      "declarations": [
+        {
+          "kind": "class",
+          "name": "SlTabstrip",
+          "tagName": "sl-tabstrip",
+          "description": "窗口标签条(条目为 sl-wtab 子元素;其余工具钮/chip 也走默认插槽)",
+          "attributes": [],
+          "slots": [
+            {
+              "name": "",
+              "description": "sl-wtab 条目与工具钮(sl-iconbtn/sl-chip)"
+            }
+          ],
+          "cssProperties": [],
+          "cssParts": [
+            {
+              "name": "tab",
+              "description": "单个标签条目(供页面微调)"
+            }
+          ],
+          "events": [],
+          "customElement": true
+        },
+        {
+          "kind": "class",
+          "name": "SlWtab",
+          "tagName": "sl-wtab",
+          "description": "窗口标签条目(sl-tabstrip 的子元素)",
+          "attributes": [
+            {
+              "name": "active",
+              "type": {
+                "text": "boolean"
+              },
+              "description": "激活态(卡底 + 边框 + 阴影)"
+            },
+            {
+              "name": "dot",
+              "type": {
+                "text": "boolean"
+              },
+              "description": "品牌绿点前缀(会话型标签)"
+            },
+            {
+              "name": "icon",
+              "type": {
+                "text": "string"
+              },
+              "description": "图标前缀(视图型标签,13px)"
+            }
+          ],
+          "slots": [
+            {
+              "name": "",
+              "description": "标签文字"
+            }
+          ],
+          "cssProperties": [
+            {
+              "name": "--sl-wtab-dot",
+              "type": {
+                "text": "<color>"
+              },
+              "description": "会话点颜色(默认品牌绿;断线等状态转黄经此重映射)"
+            }
+          ],
+          "cssParts": [],
+          "events": [],
+          "customElement": true
+        }
+      ],
+      "exports": [
+        {
+          "kind": "custom-element-definition",
+          "name": "sl-tabstrip",
+          "declaration": {
+            "name": "SlTabstrip",
+            "module": "components/sl-tabstrip.js"
+          }
+        },
+        {
+          "kind": "custom-element-definition",
+          "name": "sl-wtab",
+          "declaration": {
+            "name": "SlWtab",
+            "module": "components/sl-tabstrip.js"
+          }
+        }
+      ]
+    }
+  ]
+}

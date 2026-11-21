@@ -5,10 +5,8 @@
 <title>命令面板(Ctrl+K)— HTML 轨</title>
 <link rel="stylesheet" href="assets/tokens.css">
 <link rel="stylesheet" href="assets/components.css">
-<style>/* 仅本页样式:面板浮层 + 底层终端视图几何 */
-.tabstrip{left:48px}
-.inputzone{top:74px;left:48px;right:0}
-.stream{top:140px;left:48px;right:0}
+<style>/* 仅本页样式:面板浮层 + 底层块流几何 */
+.stream{top:146px;left:48px;right:0}
 .popal{position:absolute;top:88px;left:50%;transform:translateX(-50%);width:640px;
   background:var(--bg-elevated);border:1px solid var(--sep);border-radius:14px;z-index:8;
   box-shadow:0 24px 64px color-mix(in srgb,var(--shadow-color) 50%,transparent);overflow:hidden}
@@ -24,63 +22,47 @@
 .pop-nl{display:flex;gap:10px;padding:10px;font-size:13px;color:var(--ink-2);align-items:flex-start}
 </style>
 <script src="assets/theme.js"></script>
-<script src="assets/icons.js"></script>
+<script src="assets/components.js"></script>
 </head>
 <body>
 
 <div class="stagewin">
 
-  <div class="captionbar">
-    <span class="cap-glyph">❯</span>
-    <span class="cap-name">Scanline</span>
-    <span class="capbtns">
-      <span class="capbtn">─</span><span class="capbtn">□</span><span class="capbtn">✕</span>
-    </span>
-  </div>
+  <sl-captionbar title="Scanline"></sl-captionbar>
 
-  <div class="actbar">
-    <span class="ab on"><svg data-symbol="terminal" data-size="20"></svg></span>
-    <span class="ab"><svg data-symbol="archivebox" data-size="20"></svg></span>
-    <span class="ab"><svg data-symbol="sliders" data-size="20"></svg></span>
-  </div>
+  <sl-actbar active="terminal"></sl-actbar>
 
-  <div class="tabstrip">
-    <span class="wtab on"><span class="sdot"></span>dev</span>
-    <span class="sbtn"><svg data-symbol="plus" data-size="17"></svg></span>
+  <sl-tabstrip>
+    <sl-wtab active dot>dev</sl-wtab>
+    <sl-iconbtn icon="plus" size="17"></sl-iconbtn>
     <span class="grow"></span>
-    <span class="sbtn"><svg data-symbol="split" data-size="17"></svg></span>
-    <span class="chip">Ctrl + K</span>
-  </div>
+    <sl-iconbtn icon="split" size="17"></sl-iconbtn>
+    <sl-chip>Ctrl + K</sl-chip>
+  </sl-tabstrip>
 
-  <div class="inputzone">
-    <span class="bigfield" style="color:var(--ink-3)">等待面板关闭后回到终端…</span>
-  </div>
+  <sl-inputzone style="top:74px;left:48px;right:0"><span class="cursor"></span></sl-inputzone>
 
-  <div class="stream">
-    <div class="block">
-      <div class="blk-h"><span class="dot ok"></span><span>git pull</span><span class="grow"></span><span style="color:var(--ink-3);font-weight:400">0.8s</span></div>
-      <div class="blk-cmd">git pull --rebase</div>
-      <div class="blk-out">Already up to date.</div>
-    </div>
+  <div class="stream termsurface">
+    <sl-block status="ok" title="git pull" cmd="git pull --rebase"><span slot="meta" style="color:var(--term-ink-2);font-weight:400">0.8s</span>Already up to date.</sl-block>
   </div>
 
   <!-- 浮层:命令面板(全局,任何视图可唤起) -->
   <div class="dim"></div>
   <div class="popal">
     <div class="pop-in">
-      <svg data-symbol="sparkles" data-size="16" style="color:var(--c-brand)"></svg>
+      <sl-icon name="sparkles" size="16" style="color:var(--c-brand)"></sl-icon>
       输入命令、自然语言,或检索块…
       <span class="pop-esc">Esc 关闭</span>
     </div>
     <div class="pop-sec">
-      <div class="pop-h">NL · 自然语言 → 命令(生成后需确认执行)</div>
-      <div class="pop-nl"><svg data-symbol="sparkles" data-size="14" style="color:var(--c-brand);flex:none;margin-top:2px"></svg>「帮我看看哪个容器挂了,并把日志拉出来」 → 生成候选命令,预览后执行</div>
+      <div class="pop-h">NL · 自然语言 → 命令</div>
+      <div class="pop-nl"><sl-icon name="sparkles" size="14" style="color:var(--c-brand);flex:none;margin-top:2px"></sl-icon>「帮我看看哪个容器挂了,并把日志拉出来」 → 生成候选命令,预览后执行</div>
     </div>
     <div class="pop-sec">
-      <div class="pop-h">命令(由各插件注册 · 命令注册表)</div>
-      <div class="pop-r on"><svg data-symbol="plus" data-size="15"></svg>新建终端会话<span class="pop-k">Ctrl + T</span></div>
-      <div class="pop-r"><svg data-symbol="split" data-size="15"></svg>打开 agent 窗格<span class="pop-k">Ctrl + Shift + A</span></div>
-      <div class="pop-r"><svg data-symbol="palette" data-size="15"></svg>主题试穿<span class="pop-k">Ctrl + Shift + T</span></div>
+      <div class="pop-h">命令</div>
+      <div class="pop-r on"><sl-icon name="plus" size="15"></sl-icon>新建终端会话<span class="pop-k">Ctrl + T</span></div>
+      <div class="pop-r"><sl-icon name="split" size="15"></sl-icon>打开 agent 窗格<span class="pop-k">Ctrl + Shift + A</span></div>
+      <div class="pop-r"><sl-icon name="palette" size="15"></sl-icon>主题试穿<span class="pop-k">Ctrl + Shift + T</span></div>
     </div>
     <div class="pop-sec" style="border-bottom:none">
       <div class="pop-h">块检索</div>
@@ -88,28 +70,25 @@
     </div>
   </div>
 
-  <div class="statusbar">
+  <sl-statusbar>
     <span>~/dev</span>
     <span> main</span>
     <span class="grow"></span>
     <span>Phosphor CRT</span>
-  </div>
+  </sl-statusbar>
 
-  <span class="pin" style="top:96px;left:60px">1</span>
-  <span class="pin" style="top:150px;left:400px">2</span>
-  <span class="pin" style="top:250px;left:520px">3</span>
-  <span class="pin" style="top:560px;left:600px">4</span>
+  <sl-pin n="1" style="top:100px;left:700px"></sl-pin>
+  <sl-pin n="2" style="top:172px;left:790px"></sl-pin>
+  <sl-pin n="3" style="top:218px;left:700px"></sl-pin>
+  <sl-pin n="4" style="top:172px;left:880px"></sl-pin>
 </div>
 
-<div class="panel wide">
-  <h4>编号说明(与图内 pin 一一对应)—— 命令面板(全局浮层)</h4>
-  <ol>
-    <li><b>①</b><span>全局浮层:任何视图/会话可唤起(桌 Ctrl+K,手机悬浮球);dim 压暗底层但 Esc 一键关闭即回终端(铁律 8)</span></li>
-    <li><b>②</b><span>三合一输入,作用域显式分工:命令执行 / NL 生成(需确认) / 块检索——一个面板统一所有「调用」,避免多入口</span></li>
-    <li><b>③</b><span>命令列表来自命令注册表,由各插件注册(微内核:面板本身不内置任何具体命令)</span></li>
-    <li><b>④</b><span>NL 生成命令必须先预览确认再执行——与审批弹层同一信任模型;幻觉命令在此被拦截</span></li>
-  </ol>
-</div>
+<sl-notes wide title="编号说明(与图内 pin 一一对应)—— 命令面板(全局浮层)">
+  <li>全局浮层:任何视图/会话可唤起(桌 Ctrl+K,手机悬浮球);dim 压暗底层但 Esc 一键关闭即回终端(铁律 8)</li>
+  <li>三合一输入,作用域显式分工:命令执行 / NL 生成(需确认) / 块检索——一个面板统一所有「调用」,避免多入口</li>
+  <li>命令列表来自命令注册表,由各插件注册(微内核:面板本身不内置任何具体命令)</li>
+  <li>NL 生成命令必须先预览确认再执行——与审批弹层同一信任模型;幻觉命令在此被拦截</li>
+</sl-notes>
 
 </body>
 </html>

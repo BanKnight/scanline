@@ -15,9 +15,9 @@
 .dsec{margin:14px 0 0}
 .dsec-h{display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;color:var(--ink-2);margin-bottom:8px}
 .dcmd{padding:12px 14px;border:1px solid var(--sep);border-radius:var(--r-input);
-  background:var(--bg-term);font:13px/1.6 var(--font-mono);color:var(--ink-1)}
+  background:var(--bg-term);font:13px/1.6 var(--font-mono);color:var(--term-ink)}
 .dout{padding:12px 14px;border:1px solid var(--sep);border-radius:var(--r-input);
-  background:var(--bg-term);font:12.5px/1.6 var(--font-mono);color:var(--ink-2)}
+  background:var(--bg-term);font:12.5px/1.6 var(--font-mono);color:var(--term-ink-2);white-space:pre-wrap}
 .dout .err{color:var(--c-danger-text)}
 .dai{border:1px solid color-mix(in srgb,var(--c-brand) 35%,transparent);border-radius:var(--r-input);
   background:var(--c-brand-tint);padding:12px 14px;font-size:13px;color:var(--ink-1)}
@@ -26,25 +26,15 @@
 .tr-t{color:var(--ink-3);font:12px var(--font-mono)}
 </style>
 <script src="assets/theme.js"></script>
-<script src="assets/icons.js"></script>
+<script src="assets/components.js"></script>
 </head>
 <body>
 
 <div class="stagewin">
 
-  <div class="captionbar">
-    <span class="cap-glyph">❯</span>
-    <span class="cap-name">Scanline</span>
-    <span class="capbtns">
-      <span class="capbtn">─</span><span class="capbtn">□</span><span class="capbtn">✕</span>
-    </span>
-  </div>
+  <sl-captionbar title="Scanline"></sl-captionbar>
 
-  <div class="actbar">
-    <span class="ab"><svg data-symbol="terminal" data-size="20"></svg></span>
-    <span class="ab on"><svg data-symbol="archivebox" data-size="20"></svg></span>
-    <span class="ab"><svg data-symbol="sliders" data-size="20"></svg></span>
-  </div>
+  <sl-actbar active="history"></sl-actbar>
 
   <!-- 块详情视图(push 自块历史):返回 + 标题 + 对象菜单 -->
   <div class="dh">
@@ -56,12 +46,12 @@
 
   <div class="vbody">
   <div class="dmeta">
-    <span class="chip"><span class="dot err"></span> 失败 · 退出码 1</span>
-    <span class="chip">2 分前</span>
-    <span class="chip">耗时 1.2s</span>
-    <span class="chip">dev 会话</span>
-    <span class="chip">ssh home</span>
-    <span class="chip">/srv</span>
+    <sl-chip><span class="dot err"></span> 失败 · 退出码 1</sl-chip>
+    <sl-chip>2 分前</sl-chip>
+    <sl-chip>耗时 1.2s</sl-chip>
+    <sl-chip>dev 会话</sl-chip>
+    <sl-chip>ssh home</sl-chip>
+    <sl-chip>/srv</sl-chip>
   </div>
 
   <div class="dsec">
@@ -76,40 +66,37 @@
   </div>
 
   <div class="dsec">
-    <div class="dsec-h"><svg data-symbol="sparkles" data-size="14"></svg> AI 解释 <span class="chip">上下文 = 本块</span><span class="grow"></span><span class="chev">重新生成</span></div>
-    <div class="dai">命令失败原因:容器 <b>scanline-dev</b> 当前未运行。`docker logs` 只能查看运行中或已停止但未被清除的容器;可先执行 `docker ps -a` 确认容器状态,若已删除则需要重新启动服务。</div>
+    <div class="dsec-h"><sl-icon name="sparkles" size="14"></sl-icon> AI 解释 <sl-chip>上下文 = 本块</sl-chip><span class="grow"></span><span class="chev">重新生成</span></div>
+    <div class="dai">命令失败原因:容器 <b>scanline-dev</b> 当前未运行。docker logs 只能查看运行中或已停止但未被清除的容器;可先执行 docker ps -a 确认容器状态,若已删除则需要重新启动服务。</div>
   </div>
 
   <div class="dsec">
-    <div class="dsec-h">审计轨迹(信任基础设施)</div>
+    <div class="dsec-h">审计轨迹</div>
     <div class="dtrail">
       <div class="tr-r"><span class="tr-t">14:02:11</span><span>块创建 · dev 会话</span></div>
-      <div class="tr-r"><span class="tr-t">14:02:11</span><span>本地执行(未涉及审批类命令)</span></div>
+      <div class="tr-r"><span class="tr-t">14:02:11</span><span>本地执行 · 未涉及审批类命令</span></div>
       <div class="tr-r"><span class="tr-t">14:02:12</span><span>退出码 1 · 耗时 1.2s</span></div>
       <div class="tr-r"><span class="tr-t">14:03:40</span><span>AI 解释生成 · Ollama 本地</span></div>
     </div>
   </div>
   </div>
 
-  <div class="statusbar">
+  <sl-statusbar>
     <span>块历史 / 块详情</span>
-  </div>
+  </sl-statusbar>
 
-  <span class="pin" style="top:46px;left:320px">1</span>
-  <span class="pin" style="top:78px;left:400px">2</span>
-  <span class="pin" style="top:404px;left:400px">3</span>
-  <span class="pin" style="top:560px;left:400px">4</span>
+  <sl-pin n="1" style="top:46px;left:320px"></sl-pin>
+  <sl-pin n="2" style="top:100px;left:700px"></sl-pin>
+  <sl-pin n="3" style="top:336px;left:700px"></sl-pin>
+  <sl-pin n="4" style="top:500px;left:1000px"></sl-pin>
 </div>
 
-<div class="panel wide">
-  <h4>编号说明(与图内 pin 一一对应)—— 块详情(push 自块历史)</h4>
-  <ol>
-    <li><b>①</b><span>push 导航:‹ 返回块历史;右端 ⋯ = 对象级菜单(收藏 / 复制命令 / 导出 / 删除)——与「导航 ⋯ 管对象」规则一致</span></li>
-    <li><b>②</b><span>元数据 chips:状态/退出码/耗时/来源会话/目录——块作为结构化对象的字段直观呈现</span></li>
-    <li><b>③</b><span>AI 解释:上下文严格标注「= 本块」(铁律 7);BYOK 配置后可用;未配模型时此区显示引导态入口</span></li>
-    <li><b>④</b><span>审计轨迹 = 信任基础设施的时间轴形态:创建/执行/审批/退出全程可回放——每条命令的一生都在这里</span></li>
-  </ol>
-</div>
+<sl-notes wide title="编号说明(与图内 pin 一一对应)—— 块详情(push 自块历史)">
+  <li>push 导航:‹ 返回块历史;右端 ⋯ = 对象级菜单(收藏 / 复制命令 / 导出 / 删除)——与「导航 ⋯ 管对象」规则一致</li>
+  <li>元数据 chips:状态/退出码/耗时/来源会话/目录——块作为结构化对象的字段直观呈现</li>
+  <li>AI 解释:上下文严格标注「= 本块」(铁律 7);BYOK 配置后可用;未配模型时此区显示引导态入口</li>
+  <li>审计轨迹 = 信任基础设施的时间轴形态:创建/执行/审批/退出全程可回放——每条命令的一生都在这里</li>
+</sl-notes>
 
 </body>
 </html>

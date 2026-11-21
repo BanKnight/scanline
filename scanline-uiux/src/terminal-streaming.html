@@ -5,49 +5,42 @@
 <title>状态矩阵 · 重输出流 — HTML 轨</title>
 <link rel="stylesheet" href="assets/tokens.css">
 <link rel="stylesheet" href="assets/components.css">
-<style>.tabstrip{left:48px}.inputzone{top:74px;left:48px;right:0}.stream{top:140px;left:48px;right:0}</style>
-<script src="assets/theme.js"></script><script src="assets/icons.js"></script>
+<style>/* 仅本页样式:块流几何;send 尺寸经 ::part 白名单定制 */
+.stream{top:146px;left:48px;right:0}
+sl-inputzone::part(send){width:36px;height:36px;font-size:16px}
+</style>
+<script src="assets/theme.js"></script><script src="assets/components.js"></script>
 </head>
 <body>
 <div class="stagewin">
-  <div class="captionbar"><span class="cap-glyph">❯</span><span class="cap-name">Scanline</span>
-    <span class="capbtns"><span class="capbtn">─</span><span class="capbtn">□</span><span class="capbtn">✕</span></span></div>
-  <div class="actbar">
-    <span class="ab on"><svg data-symbol="terminal" data-size="20"></svg></span>
-    <span class="ab"><svg data-symbol="archivebox" data-size="20"></svg></span>
-    <span class="ab"><svg data-symbol="sliders" data-size="20"></svg></span></div>
-  <div class="tabstrip">
-    <span class="wtab on"><span class="sdot"></span>dev</span>
-    <span class="sbtn"><svg data-symbol="plus" data-size="17"></svg></span>
-    <span class="grow"></span><span class="sbtn"><svg data-symbol="split" data-size="17"></svg></span>
-    <span class="chip">Ctrl + K</span></div>
-  <div class="inputzone">
-    <span class="chip" style="background:var(--c-brand-tint);color:var(--c-brand)">NL</span>
-    <span class="bigfield" style="color:var(--ink-3)">重输出进行中——输入仍可命中缓冲…</span>
-    <span class="send" style="width:36px;height:36px;font-size:16px">↑</span></div>
-  <div class="stream">
-    <div class="block">
-      <div class="blk-h"><span class="dot run"></span><span>cargo build</span><span class="grow"></span><span style="color:var(--ink-3);font-weight:400">运行中 · 8s</span></div>
-      <div class="blk-cmd">cargo build --release</div>
-      <div class="blk-out">Compiling scanline-core v0.1.0
+  <sl-captionbar title="Scanline"></sl-captionbar>
+  <sl-actbar active="terminal"></sl-actbar>
+  <sl-tabstrip>
+    <sl-wtab active dot>dev</sl-wtab>
+    <sl-iconbtn icon="plus" size="17"></sl-iconbtn>
+    <span class="grow"></span>
+    <sl-iconbtn icon="split" size="17"></sl-iconbtn>
+    <sl-chip>Ctrl + K</sl-chip>
+  </sl-tabstrip>
+  <sl-inputzone send style="top:74px;left:48px;right:0">
+    <span slot="prefix"><sl-chip style="background:var(--c-brand-tint);color:var(--c-brand)">NL</sl-chip></span>
+    <span style="color:var(--ink-3)">输出进行中 · 输入将排队执行</span>
+  </sl-inputzone>
+  <div class="stream termsurface">
+    <sl-block status="run" title="cargo build" cmd="cargo build --release" clamp="4"><span slot="meta" style="color:var(--term-ink-2);font-weight:400">运行中 · 8s</span>Compiling scanline-core v0.1.0
 Compiling scanline-terminal v0.1.0
 Compiling scanline-plugins v0.1.0
-Compiling scanline-ai v0.1.0
-Linking scanline.exe</div>
-    </div>
+Compiling scanline-ai v0.1.0</sl-block>
   </div>
-  <div class="statusbar"><span>~/dev</span><span> main</span><span>输入延迟 12ms</span><span class="grow"></span><span>Phosphor CRT</span></div>
-  <span class="pin" style="top:260px;left:400px">1</span>
-  <span class="pin" style="top:92px;left:600px">2</span>
-  <span class="pin" style="top:420px;left:400px">3</span>
+  <sl-statusbar><span>~/dev</span><span> main</span><span>输入延迟 12ms</span><span class="grow"></span><span>Phosphor CRT</span></sl-statusbar>
+  <sl-pin n="1" style="top:260px;left:400px"></sl-pin>
+  <sl-pin n="2" style="top:92px;left:600px"></sl-pin>
+  <sl-pin n="3" style="top:420px;left:400px"></sl-pin>
 </div>
-<div class="panel wide">
-  <h4>状态 · 重输出流(streaming)—— 终端视图状态矩阵</h4>
-  <ol>
-    <li><b>①</b><span>运行块:黄点 + 实时输出流入,自动跟随底部;用户上滚时暂停跟随并浮出「回到底部」</span></li>
-    <li><b>②</b><span>重输出期间输入区仍可命中(输入进缓冲,回车排队)——不锁输入</span></li>
-    <li><b>③</b><span>性能红线:流式渲染走内核热路径(VT 解析/网格),不过插件边界;此态是 M0 延迟基准的载荷</span></li>
-  </ol>
-</div>
+<sl-notes wide title="状态 · 重输出流(streaming)—— 终端视图状态矩阵">
+  <li>运行块:黄点 + 实时输出流入,自动跟随底部;用户上滚时暂停跟随并浮出「回到底部」</li>
+  <li>重输出期间输入区仍可命中(输入进缓冲,回车排队)——不锁输入</li>
+  <li>性能红线:流式渲染走内核热路径(VT 解析/网格),不过插件边界;此态是 M0 延迟基准的载荷</li>
+</sl-notes>
 </body>
 </html>
