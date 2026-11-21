@@ -1,10 +1,11 @@
-/* sl-actbar —— 应用级活动栏(封闭 chrome;铁律 5:同名同图标同序 terminal/archivebox/sliders,
-   序列由组件结构保证,页面只剩 active 属性 —— 图标序列漂移此根治) */
+/* sl-actbar —— 应用级活动栏(封闭 chrome;铁律 5:同名同图标同序 terminal/clock/sliders,
+   序列由组件结构保证,页面只剩 active 属性 —— 图标序列漂移此根治。
+   注意:块历史图标 = clock(经典表盘,历史/时间线语义);archivebox 是「插件」语义,勿混淆) */
 import { LitElement, html, css } from 'lit';
 
 const ITEMS = [
   { id: 'terminal', icon: 'terminal' },
-  { id: 'history', icon: 'archivebox' },
+  { id: 'history', icon: 'clock' },
   { id: 'settings', icon: 'sliders' },
 ];
 

@@ -6,7 +6,7 @@
 export const ICONS = {
   /* SF Symbols: terminal —— 圆角方框 + prompt(>_) */
   'terminal':'<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7.5,9.5 l3,2.5 -3,2.5"/><path d="M12.5,15 H16.5"/>',
-  /* SF Symbols: archivebox —— 块历史 */
+  /* SF Symbols: archivebox —— 插件管理(箱体意象;注意:块历史图标 = clock 经典表盘,勿混淆) */
   'archivebox':'<rect x="4" y="4" width="16" height="5" rx="1.5"/><path d="M5.5,9 V17.5 a1.8,1.8 0 0 0 1.8,1.8 h9.4 a1.8,1.8 0 0 0 1.8,-1.8 V9"/><path d="M10,13.5 h4"/>',
   /* SF Symbols: gearshape —— 设置(旧版辐射线易误读为亮度;actbar 已改用 sliders) */
   'gearshape':'<circle cx="12" cy="12" r="3.2"/><path d="M12,3.5 v2.5 M12,18 v2.5 M3.5,12 H6 M18,12 h2.5 M6.1,6.1 l1.8,1.8 M16.1,16.1 l1.8,1.8 M17.9,6.1 l-1.8,1.8 M7.9,16.1 l-1.8,1.8"/>',

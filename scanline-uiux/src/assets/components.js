@@ -18,7 +18,7 @@
     .name{margin-left:8px;font-size:12.5px;color:var(--ink-2)}
     .btns{margin-left:auto;display:flex;height:36px}
     .btn{width:44px;display:flex;align-items:center;justify-content:center;color:var(--ink-2);font-size:12px}
-  `);customElements.define("sl-captionbar",V);var Yt=[{id:"terminal",icon:"terminal"},{id:"history",icon:"archivebox"},{id:"settings",icon:"sliders"}],B=class extends c{constructor(){super(),this.active=""}render(){return a`${Yt.map(t=>a`
+  `);customElements.define("sl-captionbar",V);var Yt=[{id:"terminal",icon:"terminal"},{id:"history",icon:"clock"},{id:"settings",icon:"sliders"}],B=class extends c{constructor(){super(),this.active=""}render(){return a`${Yt.map(t=>a`
       <span class="item ${this.active===t.id?"on":""}"><sl-icon name="${t.icon}" size="20"></sl-icon></span>`)}
     `}};l(B,"properties",{active:{type:String,reflect:!0}}),l(B,"styles",p`
     :host{position:absolute;left:0;top:36px;bottom:28px;width:48px;background:var(--bg-elevated);
