@@ -5,12 +5,9 @@
 <title>主机库 · 密钥段(本地加密 vault)— HTML 轨</title>
 <link rel="stylesheet" href="assets/tokens.css">
 <link rel="stylesheet" href="assets/components.css">
-<style>/* 仅本页样式:密钥段与主机段同骨架,仅分段激活态与行内容不同 */
+<style>/* 仅本页样式:密钥段与主机段同骨架,仅分段激活态与行内容不同(分段控件已收编 sl-seg/sl-segt) */
 .viewarea{position:absolute;top:36px;left:48px;right:0;bottom:28px}
 .hbar{display:flex;align-items:center;gap:10px;padding:12px 16px 0}
-.seg{display:inline-flex;background:var(--fill-input);border-radius:var(--r-seg);padding:2px}
-.segt{padding:5px 16px;border-radius:calc(var(--r-seg) - 2px);font-size:12.5px;font-weight:600;color:var(--ink-3)}
-.segt.on{background:var(--bg-elevated-2);color:var(--ink-1)}
 .hn{font-size:13.5px;font-weight:600;color:var(--ink-title)}
 .ha{font-size:12px;font-family:var(--font-mono);color:var(--ink-3)}
 .hl{font-size:11.5px;color:var(--ink-3);white-space:nowrap}
@@ -31,7 +28,7 @@
 
   <div class="viewarea">
     <div class="hbar">
-      <span class="seg"><span class="segt">主机</span><span class="segt on">密钥</span></span>
+      <sl-seg><sl-segt>主机</sl-segt><sl-segt active>密钥</sl-segt></sl-seg>
       <span class="grow"></span>
       <sl-chip>本地加密 · 不出机器</sl-chip>
       <sl-iconbtn icon="plus" size="17"></sl-iconbtn>
@@ -72,7 +69,7 @@
 </div>
 
 <sl-notes wide title="编号说明(与图内 pin 一一对应)—— 主机库 · 密钥段(本地加密 vault)">
-  <li>活动栏(第二项 = 主机库):连接类会话的共享地址簿;密钥段 = 同一目的地的第二作用域,与主机段同一骨架、仅内容域不同</li>
+  <li>活动栏 = 应用级导航(会话之外,四项连排,主机库为其第二项):连接类会话的共享地址簿;密钥段 = 同一目的地的第二作用域,与主机段同一骨架、仅内容域不同</li>
   <li>分段「主机 | 密钥」:作用域切换;两段共用搜索与「＋」,不另设顶部导航</li>
   <li>本地加密声明常驻:私钥不出机器、vault 不绑云——特性 26 对 Termius 云锁定(P12)的直接回答</li>
   <li>密钥行:名称 + 算法 + 指纹(SHA256 截断展示)+ 引用主机数 + 导入时间;点行 → 指纹核对 / 删除(引用中不可删);主机编辑页「认证方式 = 密钥」时在此选择引用;导入 = 本地文件拾取或 agent 转发引用(＋)</li>

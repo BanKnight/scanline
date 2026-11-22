@@ -26,7 +26,7 @@
 4. 目的地 = 平级,目的地内不放内容展开;详情一律 push
 5. **同名同图标同序,只换容器**:手机底部 Tab Bar ↔ 桌面活动栏 ↔ (预留)TUI 菜单;Android=手机容器,Web=桌面容器
 6. 常驻工具 ≤5 组(新建会话/分屏/agent/命令面板/设置),低频进 ⋯
-7. AI 上下文来源必须标注(=本块/=本会话);未配模型时 AI 入口显示**引导态**而非报错
+7. AI 上下文来源必须显式标注(如「只依据本块」「只依据本会话」);未配模型时 AI 入口显示**引导态**而非报错
 8. 浮层不抢终端焦点:审批阻塞执行但输出可见;面板 Esc 关闭即回终端
 
 ## 2. 信息架构总览
@@ -66,6 +66,12 @@ Scanline 窗口
 **结构**:双栏——左分组导航(200px:外观 / 终端行为 / AI 模型 / 插件 / 快捷键 / 关于)+ 右内容;**内容页 = HIG 行式分组**(分组卡片内 label + 次级描述 + 状态 chip + chevron 行,点行 push 配置子页;开关类用 switch)——禁止营销卡布局;分组随插件注册动态增减(微内核:各插件可注册设置分区)。
 **AI 模型页**(BYOK):引导态横幅(未配模型不报错)+ 「模型提供方」组(Ollama 本地[推荐·零云依赖]/ OpenAI 兼容 / Anthropic,点行 push 配置)+ 「AI 行为」组(幽灵补全 / 命令解释 switch——AI-optional 的最小粒度)。
 **三端同构**:桌面 = 活动栏第四项 + 双栏视图;手机 = Tab 4 → 组列表 push → 组内容页——**分组、顺序、内容一一对应**,仅容器不同。
+
+### 3.2 设置 › 外观页(主题/质感/字体)
+
+**结构**:与 AI 模型页同构(组内容页,外观组 active):「CRT 主题族」组(磷光[默认]/琥珀/冰蓝三行,色样 = mini 终端条、强调色经 `--pv` 注入演示皮肤层)+「界面外观」(深|浅|跟随系统 分段;终端面恒深不受影响)+「质感」(扫描线 switch)+「终端字体」(字号档位/连字 switch)。光标样式随主题族提供,不单设。
+**动线**:主题行 / Ctrl+Shift+T / 终端 ⋯ → 主题试穿 cover(→ §6.3)——试穿确认后才写配置,不裸切。
+**文件**:`settings-appearance.html`。
 **文件**:`settings.html`;间距遵守 4/8 节奏(容器 20/24)。
 
 ## 4. 终端视图(默认;会话之内采用 C 方案块流)
@@ -89,7 +95,7 @@ Scanline 窗口
 ## 5. 块历史视图 + 块详情
 
 **块历史**(`blocks-history.html`):搜索(命令/输出/目录)+ 筛选 chips(全部/成功/失败/收藏 + 会话筛选)+ 管理卡片(元数据:退出码/来源会话/耗时/收藏)。作用域 = 跨会话全库——与终端视图的会话内输出是**两个作用域**,分工写明。
-**块详情**(`block-detail.html`,push):‹ 返回 + 标题 + 对象 ⋯(收藏/复制命令/导出/删除)→ 元数据 chips → 命令 → 输出全文 → AI 解释(上下文=本块)→ 审计轨迹(创建/审批/执行/退出/AI 生成,时间轴)。
+**块详情**(`block-detail.html`,push):‹ 返回 + 标题 + 对象 ⋯(收藏/复制命令/导出/删除)→ 元数据 chips → 命令 → 输出全文 → AI 解释(只依据本块)→ 审计轨迹(创建/审批/执行/退出/AI 生成,时间轴)。
 **设计理由**:铁律 3 的两种呈现;审计轨迹是信任基础设施的回放面。
 
 ## 6. 全局浮层
@@ -118,6 +124,14 @@ Scanline 窗口
 **主机编辑**(push,铁律 4):连接组(协议/地址/端口)→ 认证组(方式三选:密码/密钥/agent;密钥行引用密钥库条目,指纹就地核对)→ 会话类型组(该主机开放的类型开关,与「＋」类型菜单**联动**——关闭的类型不出现在新建菜单);⋯ = 连接/复制/删除(删除仅断开引用中的会话,不删其历史块)。
 **文件**:`sessions-hosts.html` / `sessions-hosts-keys.html` / `sessions-host-detail.html`。
 
+### 6.3 主题试穿(全屏 cover;L3 沉浸层)
+
+**定位**:CRT 主题族的试穿面——入口 = 设置›外观主题行 / 终端 ⋯ / Ctrl+Shift+T(§10.3)。
+**结构**:沉浸页头三要素(‹ 完成 + 居中「主题试穿」+ ⋯ 对象菜单:应用当前试穿/恢复默认/导出配置)+ 三主题并排预览卡(预览 = 完整终端表面,强调色/光标/扫描线随主题重映射)+「当前/应用」标记——**应用才写 scanline.toml(特性 7),试穿不生效**(与执行审批同一信任范式:预览随便看,生效须显式确认)。
+**chrome 常驻**:cover 只换内容层,活动栏/状态栏保留;整窗接管语义归远程桌面会话独享(§6.1)。
+**主题族**:磷光 CRT(默认)/ 琥珀 CRT / 冰蓝 CRT = 语义 token 之上的皮肤层(§7.3),≥3 套满足特性 19。
+**文件**:`themes-tryon.html`。
+
 ## 7. 设计语言与 Token
 
 ### 7.0 设计语言基线与平台风格映射
@@ -137,7 +151,7 @@ Scanline 窗口
 ### 7.2 Token 摘要
 全量见 `tokens.json`(深色为 `$value`,浅色 `$light`,换值不换名);品牌双轨:`c-primary`(交互,HIG 蓝)+ `c-brand`(磷光绿,CRT 身份,CRT 皮肤层可重映射)。
 ### 7.3 主题
-深色优先;终端内容面**恒深**:`bg-term` + 恒定 token 组(`term-ink/term-card/term-elev/term-sep`,两主题同值),终端视图的流区域套 `.termsurface` 作用域类——浅色 chrome + 深色内容面并存;CRT 主题族 = 语义 token 之上的皮肤层(配色/光标/扫描线),主题试穿 = 全屏 cover(后续批次)。
+深色优先;终端内容面**恒深**:`bg-term` + 恒定 token 组(`term-ink/term-card/term-elev/term-sep`,两主题同值),终端视图的流区域套 `.termsurface` 作用域类——浅色 chrome + 深色内容面并存;CRT 主题族 = 语义 token 之上的皮肤层(配色/光标/扫描线),主题试穿 = 全屏 cover(§6.3)。
 ### 7.4 图标
 单色矢量(24 网格/圆头/`currentColor`),SF Symbols 对照注释;禁 emoji;`components.js` 的 ICONS 段注册表统一供体。
 ### 7.5 多端字体
@@ -157,6 +171,7 @@ Plugin  { id, version, permissions[], commands[], views[], settings_sections[] }
 Host    { id, group, name, proto: ssh|sftp|tunnel|rdp, host, port,
           auth: password|key|agent, key_ref, services[], last_used }
 KeyEntry{ id, name, algo, fingerprint, ref(文件|agent), created_at, used_by[] }
+Theme   { id, name, accent_ref, scanlines, cursor_anim }   // 皮肤层 = 语义 token 重映射,不改结构
 ```
 
 关键规则:
@@ -190,7 +205,7 @@ KeyEntry{ id, name, algo, fingerprint, ref(文件|agent), created_at, used_by[] 
 
 ### 10.2 资产索引(域词表登记)
 域词表(8):`terminal / blocks / palette / trust / agent / settings / themes / sessions`。
-当前资产:`01-ia-flow.svg`(§2)· `rail-terminal-view.html`(§4 基准)· `blocks-history.html`(§5)· `block-detail.html`(§5)· `sessions-hosts.html` / `sessions-hosts-keys.html` / `sessions-host-detail.html`(§6.2)· `settings.html`(§3/§5)· `palette.html`(§6)· `trust-approval.html`(§6)· `sessions-file.html` / `sessions-tunnel.html` / `sessions-rdp.html` / `agent-pane.html`(§6.1)· `terminal-{idle,streaming,ghost,block-fail,ai-explain,disconnect,takeover}.html`(§4 矩阵)。
+当前资产:`01-ia-flow.svg`(§2)· `rail-terminal-view.html`(§4 基准)· `blocks-history.html`(§5)· `block-detail.html`(§5)· `sessions-hosts.html` / `sessions-hosts-keys.html` / `sessions-host-detail.html`(§6.2)· `settings.html`(§3/§5)· `settings-appearance.html`(§3.2)· `themes-tryon.html`(§6.3)· `palette.html`(§6)· `trust-approval.html`(§6)· `sessions-file.html` / `sessions-tunnel.html` / `sessions-rdp.html` / `agent-pane.html`(§6.1)· `terminal-{idle,streaming,ghost,block-fail,ai-explain,disconnect,takeover}.html`(§4 矩阵)。
 命名法:`{域}-{语义名}[-{状态}][-{端}]`;基准端 = Windows 桌面(偏离技能默认 iPhone 的理由:开发/验收主平台 + 终端主力形态;手机容器为 Android 派生)。
 
 ### 10.3 快捷键总表(桌面;已查重)
@@ -205,5 +220,5 @@ KeyEntry{ id, name, algo, fingerprint, ref(文件|agent), created_at, used_by[] 
 | Esc | 关闭浮层 / 退出全屏接管 |
 
 ### 10.4 待办批次(确认第一批后)
-主题试穿 cover · 设置›外观页 · 插件管理页 · 块历史空态细化 · Android 派生容器 · Web 同形核验
-(已完成:v1.0 波的类型选择菜单 / SFTP / 隧道 / RDP 视图;2026-11-22 增补主机库三页,见 §6.2)
+插件管理页 · 块历史空态细化 · Android 派生容器 · Web 同形核验
+(已完成:v1.0 波的类型选择菜单 / SFTP / 隧道 / RDP 视图;2026-11-22 增补主机库三页(§6.2)与主题试穿批次——外观页(§3.2)+ 试穿 cover(§6.3))

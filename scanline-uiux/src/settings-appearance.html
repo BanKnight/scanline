@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<title>设置 › 外观 — HTML 轨</title>
+<link rel="stylesheet" href="assets/tokens.css">
+<link rel="stylesheet" href="assets/components.css">
+<style>/* 仅本页样式:外观内容页(scontent 几何自 settings 基准整块复制;开关同) */
+.scontent{position:absolute;left:248px;right:0;top:36px;bottom:28px;overflow:hidden;padding:20px 24px}
+.sc-h{font-size:17px;font-weight:700;color:var(--ink-title);margin-bottom:4px}
+.sc-sub{font-size:12.5px;color:var(--ink-3);margin-bottom:10px}
+.sc-h2{font-size:12.5px;font-weight:600;color:var(--ink-3);margin:12px 0 8px}
+.sw{width:42px;height:26px;border-radius:13px;background:var(--ink-dis);position:relative;flex:none}
+.sw i{position:absolute;top:2px;left:2px;width:22px;height:22px;border-radius:50%;background:var(--c-on-accent)}
+.sw.on{background:var(--c-success)}
+.sw.on i{left:auto;right:2px}
+/* 主题色样:mini 终端条,强调色经 --pv 注入(皮肤层=语义 token 重映射,无散值) */
+.samp{width:72px;height:34px;border-radius:8px;background:var(--bg-term);display:inline-flex;
+  align-items:center;gap:5px;padding:0 10px;flex:none;font:600 12px var(--font-mono);color:var(--pv);
+  --sl-cursor:var(--pv)}
+.samp i{font-style:normal;font-weight:400;color:var(--term-ink-2)}
+.samp .cursor{opacity:.7}
+</style>
+<script src="assets/theme.js"></script>
+<script src="assets/vendor/vue.global.prod.js"></script>
+<script src="assets/vendor/tailwind.browser.js"></script>
+</head>
+<body>
+
+<div id="app">
+
+<div class="stagewin">
+
+  <sl-captionbar title="Scanline"></sl-captionbar>
+
+  <!-- 活动栏:设置 active;分组导航 = 外观组 active -->
+  <sl-actbar active="settings"></sl-actbar>
+
+  <sl-rail>
+    <sl-railrow icon="palette" active>外观</sl-railrow>
+    <sl-railrow icon="terminal">终端行为</sl-railrow>
+    <sl-railrow icon="sparkles">AI 模型</sl-railrow>
+    <sl-railrow icon="archivebox">插件</sl-railrow>
+    <sl-railrow icon="keyboard">快捷键</sl-railrow>
+    <sl-railrow icon="info">关于</sl-railrow>
+  </sl-rail>
+
+  <div class="scontent">
+    <div class="sc-h">外观</div>
+    <div class="sc-sub">主题、质感与终端字体——全部写入本地 TOML 配置,即时生效,不绑云</div>
+
+    <div class="sc-h2">CRT 主题族</div>
+    <div class="rows">
+      <div class="row"><span class="samp" style="--pv:var(--c-brand)"><b>❯</b><i>ls</i><span class="cursor"></span></span>
+        <span class="grow"><span class="rt">磷光 CRT</span><br><span class="rs">默认主题 · 磷光绿荧光 + 扫描线,CRT 品牌锚点</span></span>
+        <sl-chip>当前</sl-chip><span class="chev">›</span></div>
+      <div class="rsep"></div>
+      <div class="row"><span class="samp" style="--pv:var(--c-warning)"><b>❯</b><i>ls</i><span class="cursor"></span></span>
+        <span class="grow"><span class="rt">琥珀 CRT</span><br><span class="rs">琥珀单色荧光 · 复古终端质感</span></span>
+        <span class="chev">›</span></div>
+      <div class="rsep"></div>
+      <div class="row"><span class="samp" style="--pv:var(--c-primary)"><b>❯</b><i>ls</i><span class="cursor"></span></span>
+        <span class="grow"><span class="rt">冰蓝 CRT</span><br><span class="rs">冷色荧光 · 长时间阅读友好</span></span>
+        <span class="chev">›</span></div>
+    </div>
+
+    <div class="sc-h2">界面外观</div>
+    <div class="rows">
+      <div class="row"><span class="grow"><span class="rt">界面外观</span><br><span class="rs">深色优先;跟随系统按 OS 深浅自动切换,终端面恒深不受影响</span></span>
+        <sl-seg><sl-segt active>深色</sl-segt><sl-segt>浅色</sl-segt><sl-segt>跟随系统</sl-segt></sl-seg></div>
+    </div>
+
+    <div class="sc-h2">质感</div>
+    <div class="rows">
+      <div class="row"><span class="grow"><span class="rt">扫描线</span><br><span class="rs">CRT 荧光质感叠层;关闭 = 纯净渲染</span></span><span class="sw on"><i></i></span></div>
+    </div>
+
+    <div class="sc-h2">终端字体</div>
+    <div class="rows">
+      <div class="row"><span class="grow"><span class="rt">终端字号</span><br><span class="rs">等宽栈,平台回退;改动即时重排网格</span></span><sl-chip>13 ▾</sl-chip></div>
+      <div class="rsep"></div>
+      <div class="row"><span class="grow"><span class="rt">连字</span><br><span class="rs">等宽连字(=> !==);受平台文字引擎能力约束</span></span><span class="sw on"><i></i></span></div>
+    </div>
+  </div>
+
+  <sl-statusbar>
+    <span>设置 / 外观</span>
+    <span class="grow"></span>
+    <span>Phosphor CRT</span>
+  </sl-statusbar>
+
+  <sl-pin n="1" style="top:500px;left:100px"></sl-pin>
+  <sl-pin n="2" style="top:150px;left:1050px"></sl-pin>
+  <sl-pin n="3" style="top:162px;left:700px"></sl-pin>
+  <sl-pin n="4" style="top:378px;left:920px"></sl-pin>
+  <sl-pin n="5" style="top:490px;left:1100px"></sl-pin>
+</div>
+
+<sl-notes wide title="编号说明(与图内 pin 一一对应)—— 设置 › 外观(应用层第四视图的组内容页)">
+  <li>双栏设置与 AI 模型页同构:左分组导航(外观 active)/ 右内容;分组随插件注册动态增减</li>
+  <li>主题行点行 = 进主题试穿 cover(→ themes-tryon.html;Ctrl+Shift+T 同效)——试穿确认后才写配置,不裸切</li>
+  <li>CRT 主题族 = 语义 token 之上的皮肤层:配色/光标/扫描线重映射,结构与布局零改动;色样强调色经 --pv 注入演示三族</li>
+  <li>界面外观三段:深|浅|跟随系统——深色优先;终端内容面恒深,浅色只换 chrome 不换终端面</li>
+  <li>质感与字体组:扫描线(特性 23)/ 字号 / 连字(特性 18)——开关与档位全部落 TOML 单文件(特性 7);光标样式随主题族提供,不单设</li>
+</sl-notes>
+
+</div>
+<script src="assets/components.js"></script>
+</body>
+</html>

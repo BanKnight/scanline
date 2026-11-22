@@ -13,6 +13,8 @@
     { "name": "sl-railrow", "description": "导航条目", "attributes": [{ "name": "icon", "description": "图标名(16px)" }, { "name": "active", "description": "激活态" }], "slots": [{ "name": "", "description": "条目文字" }] },
     { "name": "sl-icon", "description": "统一图标(注册表引用)", "attributes": [{ "name": "name", "description": "注册表符号名" }, { "name": "size", "description": "像素边长,默认 20;<14 自动细描边 1.6" }], "slots": [] },
     { "name": "sl-chip", "description": "语义 chip", "attributes": [], "slots": [{ "name": "", "description": "文字/图标" }] },
+    { "name": "sl-seg", "description": "分段控件容器", "attributes": [], "slots": [{ "name": "", "description": "sl-segt 条目" }] },
+    { "name": "sl-segt", "description": "分段条目", "attributes": [{ "name": "active", "description": "激活段" }], "slots": [{ "name": "", "description": "段文字" }] },
     { "name": "sl-iconbtn", "description": "小图标按钮(32 方形热区)", "attributes": [{ "name": "icon", "description": "符号名" }, { "name": "size", "description": "图标边长,默认 17" }], "slots": [{ "name": "", "description": "无 icon 时回退" }] },
     { "name": "sl-pin", "description": "编号圆钉(定位 = 页面内联 style)", "attributes": [{ "name": "n", "description": "编号" }], "slots": [] },
     { "name": "sl-notes", "description": "编号说明面板(条目 li 纯文本,编号自动 ①②③)", "attributes": [{ "name": "title", "description": "面板标题" }, { "name": "wide", "description": "宽幅 1240px" }], "slots": [{ "name": "", "description": "li 条目(纯文本)" }] }

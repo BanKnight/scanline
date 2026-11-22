@@ -44,6 +44,11 @@
       template: '<svg viewBox="0 0 24 24" :width="size" :height="size" fill="none" stroke="currentColor" :stroke-width="sw" stroke-linecap="round" stroke-linejoin="round" v-html="svg"></svg>'
     },
     'sl-chip': { template: '<span class="chip"><slot></slot></span>' },
+    'sl-seg': { template: '<span class="seg"><slot></slot></span>' },
+    'sl-segt': {
+      props: { active: Boolean },
+      template: '<span class="segt" :class="{ on: active }"><slot></slot></span>'
+    },
     'sl-iconbtn': {
       props: { icon: String, size: { type: Number, default: 17 } },
       template: '<span class="sbtn"><sl-icon v-if="icon" :name="icon" :size="size"></sl-icon><slot v-else></slot></span>'

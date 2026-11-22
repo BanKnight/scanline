@@ -5,12 +5,9 @@
 <title>主机库 · 主机段(连接类会话的共享地址簿)— HTML 轨</title>
 <link rel="stylesheet" href="assets/tokens.css">
 <link rel="stylesheet" href="assets/components.css">
-<style>/* 仅本页样式:主机库视图几何 + 分段控件(密钥段页同款,暂页私有) */
+<style>/* 仅本页样式:主机库视图几何(分段控件已收编 sl-seg/sl-segt) */
 .viewarea{position:absolute;top:36px;left:48px;right:0;bottom:28px}
 .hbar{display:flex;align-items:center;gap:10px;padding:12px 16px 0}
-.seg{display:inline-flex;background:var(--fill-input);border-radius:var(--r-seg);padding:2px}
-.segt{padding:5px 16px;border-radius:calc(var(--r-seg) - 2px);font-size:12.5px;font-weight:600;color:var(--ink-3)}
-.segt.on{background:var(--bg-elevated-2);color:var(--ink-1)}
 .grp-h{font-size:12.5px;font-weight:600;color:var(--ink-3);padding:14px 30px 8px}
 .hn{font-size:13.5px;font-weight:600;color:var(--ink-title)}
 .ha{font-size:12px;font-family:var(--font-mono);color:var(--ink-3)}
@@ -33,7 +30,7 @@
 
   <div class="viewarea">
     <div class="hbar">
-      <span class="seg"><span class="segt on">主机</span><span class="segt">密钥</span></span>
+      <sl-seg><sl-segt active>主机</sl-segt><sl-segt>密钥</sl-segt></sl-seg>
       <span class="grow"></span>
       <sl-iconbtn icon="plus" size="17"></sl-iconbtn>
     </div>
@@ -61,7 +58,7 @@
       <div class="rsep"></div>
       <div class="row"><sl-icon name="tunnel" size="16" style="color:var(--ink-3)"></sl-icon>
         <span class="grow"><span class="hn">home-router</span><br><span class="ha">192.168.1.1:22</span></span>
-        <sl-chip>SSH</sl-chip><span class="hl">3 天前</span>
+        <sl-chip>SSH</sl-chip><sl-chip>隧道</sl-chip><span class="hl">3 天前</span>
         <sl-chip style="background:var(--c-tint);color:var(--c-primary)">连接</sl-chip></div>
     </div>
 
@@ -88,13 +85,13 @@
 
   <sl-pin n="1" style="top:204px;left:12px"></sl-pin>
   <sl-pin n="2" style="top:56px;left:290px"></sl-pin>
-  <sl-pin n="3" style="top:56px;left:1160px"></sl-pin>
+  <sl-pin n="3" style="top:186px;left:640px"></sl-pin>
   <sl-pin n="4" style="top:142px;left:420px"></sl-pin>
-  <sl-pin n="5" style="top:186px;left:640px"></sl-pin>
+  <sl-pin n="5" style="top:56px;left:1160px"></sl-pin>
 </div>
 
 <sl-notes wide title="编号说明(与图内 pin 一一对应)—— 主机库 · 主机段(应用层,会话之外)">
-  <li>活动栏(第二项 = 主机库):连接类会话(终端 SSH / 文件 SFTP / 隧道 / 远程桌面)的共享地址簿;应用层目的地,与块历史同范式(管理面)</li>
+  <li>活动栏 = 应用级导航(会话之外,四项连排,主机库为其第二项):连接类会话(终端 SSH / 文件 SFTP / 隧道 / 远程桌面)的共享地址簿;与块历史同范式(管理面)</li>
   <li>分段「主机 | 密钥」:同一目的地的两个作用域;密钥段 = 本地加密 vault(→ sessions-hosts-keys.html)</li>
   <li>主机行:名称 + 地址:端口 + 开放服务 chips + 最近连接;「连接」= 以该主机建立对应类型的会话(Xshell 式动线);点行 → push 编辑(→ sessions-host-detail.html)</li>
   <li>分组卡片:本地分组不绑云;行首图标 = 主机的首要服务类型(终端/文件/隧道/远程桌面,与会话类型图标同源)</li>

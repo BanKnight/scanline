@@ -128,7 +128,7 @@
   <rect x="740" y="766" width="300" height="110" rx="12" fill="#1C1C1F" stroke="#38383C"/>
   <text x="760" y="792" font-size="14" font-weight="600" fill="#E8E8EA">AI 解释 popover</text>
   <text x="760" y="816" font-size="12" fill="#A8A8AE">块级锚定 · 就地展示</text>
-  <text x="760" y="838" font-size="12" fill="#A8A8AE">上下文 = 当前块(铁律 7)</text>
+  <text x="760" y="838" font-size="12" fill="#A8A8AE">只依据本块(铁律 7)</text>
 
   <!-- overlay: ghost completion (inline state, dashed = not an overlay) -->
   <rect x="1080" y="766" width="300" height="110" rx="12" fill="#1C1C1F" stroke="#48484C" stroke-dasharray="6 4"/>

@@ -56,7 +56,7 @@
   </sl-inputzone>
 
   <div class="stream termsurface">
-    <sl-block status="run" title="cargo test" cmd="cargo test --release"><template v-slot:meta><span style="color:var(--term-ink-2);font-weight:400">运行中 · 12s</span></template>running 12 tests
+    <sl-block status="run" title="cargo test" cmd="cargo test --release" clamp="3"><template v-slot:meta><span style="color:var(--term-ink-2);font-weight:400">运行中 · 12s</span></template>running 12 tests
 test core::block_store ... ok
 test core::pty_bridge ... ok</sl-block>
     <sl-block status="ok" title="cargo build" cmd="cargo build --release"><template v-slot:meta><span style="color:var(--term-ink-2);font-weight:400">3.8s</span></template>Compiling scanline-core v0.1.0 — Finished `release` in 3.79s</sl-block>
