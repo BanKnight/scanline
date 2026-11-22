@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<title>主机库 · 主机段(连接类会话的共享地址簿)— HTML 轨</title>
+<link rel="stylesheet" href="assets/tokens.css">
+<link rel="stylesheet" href="assets/components.css">
+<style>/* 仅本页样式:主机库视图几何 + 分段控件(密钥段页同款,暂页私有) */
+.viewarea{position:absolute;top:36px;left:48px;right:0;bottom:28px}
+.hbar{display:flex;align-items:center;gap:10px;padding:12px 16px 0}
+.seg{display:inline-flex;background:var(--fill-input);border-radius:var(--r-seg);padding:2px}
+.segt{padding:5px 16px;border-radius:calc(var(--r-seg) - 2px);font-size:12.5px;font-weight:600;color:var(--ink-3)}
+.segt.on{background:var(--bg-elevated-2);color:var(--ink-1)}
+.grp-h{font-size:12.5px;font-weight:600;color:var(--ink-3);padding:14px 30px 8px}
+.hn{font-size:13.5px;font-weight:600;color:var(--ink-title)}
+.ha{font-size:12px;font-family:var(--font-mono);color:var(--ink-3)}
+.hl{font-size:11.5px;color:var(--ink-3);white-space:nowrap}
+</style>
+<script src="assets/theme.js"></script>
+<script src="assets/vendor/vue.global.prod.js"></script>
+<script src="assets/vendor/tailwind.browser.js"></script>
+</head>
+<body>
+
+<div id="app">
+
+<div class="stagewin">
+
+  <sl-captionbar title="Scanline"></sl-captionbar>
+
+  <!-- 活动栏:主机库 active(第四项;连接类会话的地址簿,应用层目的地) -->
+  <sl-actbar active="hosts"></sl-actbar>
+
+  <div class="viewarea">
+    <div class="hbar">
+      <span class="seg"><span class="segt on">主机</span><span class="segt">密钥</span></span>
+      <span class="grow"></span>
+      <sl-iconbtn icon="plus" size="17"></sl-iconbtn>
+    </div>
+    <div class="search"><sl-icon name="search" size="15"></sl-icon>检索主机名 / 地址 / 标签…</div>
+
+    <div class="grp-h">生产环境</div>
+    <div class="rows">
+      <div class="row"><sl-icon name="terminal" size="16" style="color:var(--ink-3)"></sl-icon>
+        <span class="grow"><span class="hn">web-prod-01</span><br><span class="ha">203.0.113.10:22</span></span>
+        <sl-chip>SSH</sl-chip><span class="hl">昨天 18:22</span>
+        <sl-chip style="background:var(--c-tint);color:var(--c-primary)">连接</sl-chip></div>
+      <div class="rsep"></div>
+      <div class="row"><sl-icon name="terminal" size="16" style="color:var(--ink-3)"></sl-icon>
+        <span class="grow"><span class="hn">db-primary</span><br><span class="ha">10.44.0.7:22</span></span>
+        <sl-chip>SSH</sl-chip><span class="hl">昨天 18:20</span>
+        <sl-chip style="background:var(--c-tint);color:var(--c-primary)">连接</sl-chip></div>
+    </div>
+
+    <div class="grp-h">家庭实验室</div>
+    <div class="rows">
+      <div class="row"><sl-icon name="folder" size="16" style="color:var(--ink-3)"></sl-icon>
+        <span class="grow"><span class="hn">home-nas</span><br><span class="ha">192.168.1.20:22</span></span>
+        <sl-chip>SSH</sl-chip><sl-chip>SFTP</sl-chip><span class="hl">今早 09:14</span>
+        <sl-chip style="background:var(--c-tint);color:var(--c-primary)">连接</sl-chip></div>
+      <div class="rsep"></div>
+      <div class="row"><sl-icon name="tunnel" size="16" style="color:var(--ink-3)"></sl-icon>
+        <span class="grow"><span class="hn">home-router</span><br><span class="ha">192.168.1.1:22</span></span>
+        <sl-chip>SSH</sl-chip><span class="hl">3 天前</span>
+        <sl-chip style="background:var(--c-tint);color:var(--c-primary)">连接</sl-chip></div>
+    </div>
+
+    <div class="grp-h">开发机</div>
+    <div class="rows">
+      <div class="row"><sl-icon name="terminal" size="16" style="color:var(--ink-3)"></sl-icon>
+        <span class="grow"><span class="hn">dev-box</span><br><span class="ha">10.0.0.42:22</span></span>
+        <sl-chip>SSH</sl-chip><span class="hl">今早 08:30</span>
+        <sl-chip style="background:var(--c-tint);color:var(--c-primary)">连接</sl-chip></div>
+      <div class="rsep"></div>
+      <div class="row"><sl-icon name="monitor" size="16" style="color:var(--ink-3)"></sl-icon>
+        <span class="grow"><span class="hn">win-workstation</span><br><span class="ha">10.0.0.51:3389</span></span>
+        <sl-chip>RDP</sl-chip><span class="hl">昨天 21:05</span>
+        <sl-chip style="background:var(--c-tint);color:var(--c-primary)">连接</sl-chip></div>
+    </div>
+  </div>
+
+  <sl-statusbar>
+    <span>主机库</span>
+    <span>6 台主机 · 3 组</span>
+    <span class="grow"></span>
+    <span>密钥 3 把 · 本地加密</span>
+  </sl-statusbar>
+
+  <sl-pin n="1" style="top:204px;left:12px"></sl-pin>
+  <sl-pin n="2" style="top:56px;left:290px"></sl-pin>
+  <sl-pin n="3" style="top:56px;left:1160px"></sl-pin>
+  <sl-pin n="4" style="top:142px;left:420px"></sl-pin>
+  <sl-pin n="5" style="top:186px;left:640px"></sl-pin>
+</div>
+
+<sl-notes wide title="编号说明(与图内 pin 一一对应)—— 主机库 · 主机段(应用层,会话之外)">
+  <li>活动栏(第二项 = 主机库):连接类会话(终端 SSH / 文件 SFTP / 隧道 / 远程桌面)的共享地址簿;应用层目的地,与块历史同范式(管理面)</li>
+  <li>分段「主机 | 密钥」:同一目的地的两个作用域;密钥段 = 本地加密 vault(→ sessions-hosts-keys.html)</li>
+  <li>主机行:名称 + 地址:端口 + 开放服务 chips + 最近连接;「连接」= 以该主机建立对应类型的会话(Xshell 式动线);点行 → push 编辑(→ sessions-host-detail.html)</li>
+  <li>分组卡片:本地分组不绑云;行首图标 = 主机的首要服务类型(终端/文件/隧道/远程桌面,与会话类型图标同源)</li>
+  <li>＋ 新建主机:push 空表单进编辑页;类型菜单的新建动线同样经此选主机</li>
+</sl-notes>
+
+</div>
+<script src="assets/components.js"></script>
+</body>
+</html>

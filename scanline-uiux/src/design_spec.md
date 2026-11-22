@@ -3,7 +3,7 @@
 > 版本:v1.0(2026-11-09,第一批确认版)｜ 取代:无(首版)
 > 交付对象:实现 AI / 开发
 > 设计语言:Apple Human Interface Guidelines 基线(SF Pro/苹方、SF Symbols、原生控件)——**按平台落地各自风格**(见 §7.0 平台风格映射),结构唯一、不强制外观统一
-> 配套资产:`index.html`(图集,含深浅主题联动)+ 13 个 HTML 轨页面原型 + `01-ia-flow.svg`(SVG 轨)+ `tokens.json`
+> 配套资产:`index.html`(图集,含深浅主题联动)+ 16 个 HTML 轨页面原型 + `01-ia-flow.svg`(SVG 轨)+ `tokens.json`
 > 冲突时以本文件文字为准;本文未覆盖处遵循 nsh 官方《设计指南》(platform-first 原则)
 
 ## 0. 如何使用本规格
@@ -41,6 +41,8 @@ Scanline 窗口
 │   │   └─ 状态矩阵 7 态 ………………………… terminal-*.html
 │   ├─ 块历史视图(搜索/筛选/卡片)…………… blocks-history.html
 │   │   └─ push:块详情 ………………………… block-detail.html
+│   ├─ 主机库视图(连接资产地址簿;分段 主机|密钥)… sessions-hosts.html / sessions-hosts-keys.html
+│   │   └─ push:主机编辑 ……………………… sessions-host-detail.html
 │   └─ 设置视图(分组导航 + 内容)……………… settings.html
 ├─ 全局浮层(非层)………………………………… palette.html / trust-approval.html
 │   ├─ 命令面板(Ctrl+K;命令/NL/块检索)
@@ -52,18 +54,18 @@ Scanline 窗口
 
 ## 3. 活动栏(应用级导航)
 
-**结构**:全高(标题栏→状态栏)、48px、图标三项连排:终端 / 块历史 / 设置——与移动端底部 Tab Bar 同名同图标同序(铁律 5 同构映射)。
+**结构**:全高(标题栏→状态栏)、48px、图标四项连排:终端 / 主机库 / 块历史 / 设置——与移动端底部 Tab Bar 同名同图标同序(铁律 5 同构映射)。
 **交互**:点击切换整个视图;PTY 与工作状态永不销毁。
 **状态**:激活 = `c-tint` 底 + 主色图标;未激活 = `ink-4`。
 **设计理由**:入口显性化且与应用层/会话层解耦;宽侧栏 220px(图标+文字)为可选形态,默认窄栏。
-**文件**:`rail-terminal-view.html`(终端 active)、`blocks-history.html`(块历史 active)、`settings.html`(设置 active)。
+**文件**:`rail-terminal-view.html`(终端 active)、`sessions-hosts.html`(主机库 active)、`blocks-history.html`(块历史 active)、`settings.html`(设置 active)。
 **可选形态**:宽侧栏见 `_drafts/terminal-rail-sidebar.html`(探索稿,不作交付)。
 
-### 3.1 设置视图(应用层第三视图)
+### 3.1 设置视图(应用层第四视图)
 
 **结构**:双栏——左分组导航(200px:外观 / 终端行为 / AI 模型 / 插件 / 快捷键 / 关于)+ 右内容;**内容页 = HIG 行式分组**(分组卡片内 label + 次级描述 + 状态 chip + chevron 行,点行 push 配置子页;开关类用 switch)——禁止营销卡布局;分组随插件注册动态增减(微内核:各插件可注册设置分区)。
 **AI 模型页**(BYOK):引导态横幅(未配模型不报错)+ 「模型提供方」组(Ollama 本地[推荐·零云依赖]/ OpenAI 兼容 / Anthropic,点行 push 配置)+ 「AI 行为」组(幽灵补全 / 命令解释 switch——AI-optional 的最小粒度)。
-**三端同构**:桌面 = 活动栏第三项 + 双栏视图;手机 = Tab 3 → 组列表 push → 组内容页——**分组、顺序、内容一一对应**,仅容器不同。
+**三端同构**:桌面 = 活动栏第四项 + 双栏视图;手机 = Tab 4 → 组列表 push → 组内容页——**分组、顺序、内容一一对应**,仅容器不同。
 **文件**:`settings.html`;间距遵守 4/8 节奏(容器 20/24)。
 
 ## 4. 终端视图(默认;会话之内采用 C 方案块流)
@@ -107,6 +109,15 @@ Scanline 窗口
 
 共同约束:均为**会话类型**(住标签条,带类型图标,特性 29);应用层 chrome 常驻;块模型目前仅终端作用域,文件/隧道产生各自记录类型(活动库泛化议题,v1.0 设计再议)。
 
+### 6.2 主机库与密钥库(应用层目的地 · 活动栏第 2 项;特性 26)
+
+**定位**:连接类会话(终端 SSH / 文件 SFTP / 隧道 / 远程桌面)的共享地址簿——会话之外持久存在的连接资产,与块历史同范式(管理面目的地);本地 vault:私钥不出机器、不绑云(对 P12 云锁定的回答)。
+**结构**:顶部分段「主机 | 密钥」(同一目的地的两个作用域,同骨架仅内容域不同,各画一张)+ 搜索 + 分组卡片行列表;「＋」= 新建主机 / 导入密钥。
+**主机行**:名称 + 地址:端口 + 开放服务 chips + 最近连接 +「连接」钮(Xshell 式动线:连接 = 以该主机建立对应类型会话);分组本地维护不绑云;行首图标 = 首要服务类型(与会话类型图标同源)。
+**密钥行**:名称 + 算法 + 指纹(SHA256 截断展示)+ 引用主机数 + 导入时间;**引用中不可删**;agent 转发组承载第三种认证方式(引用本机 ssh-agent,私钥不落盘)。
+**主机编辑**(push,铁律 4):连接组(协议/地址/端口)→ 认证组(方式三选:密码/密钥/agent;密钥行引用密钥库条目,指纹就地核对)→ 会话类型组(该主机开放的类型开关,与「＋」类型菜单**联动**——关闭的类型不出现在新建菜单);⋯ = 连接/复制/删除(删除仅断开引用中的会话,不删其历史块)。
+**文件**:`sessions-hosts.html` / `sessions-hosts-keys.html` / `sessions-host-detail.html`。
+
 ## 7. 设计语言与 Token
 
 ### 7.0 设计语言基线与平台风格映射
@@ -128,7 +139,7 @@ Scanline 窗口
 ### 7.3 主题
 深色优先;终端内容面**恒深**:`bg-term` + 恒定 token 组(`term-ink/term-card/term-elev/term-sep`,两主题同值),终端视图的流区域套 `.termsurface` 作用域类——浅色 chrome + 深色内容面并存;CRT 主题族 = 语义 token 之上的皮肤层(配色/光标/扫描线),主题试穿 = 全屏 cover(后续批次)。
 ### 7.4 图标
-单色矢量(24 网格/圆头/`currentColor`),SF Symbols 对照注释;禁 emoji;`icons.js` 注册表统一供体。
+单色矢量(24 网格/圆头/`currentColor`),SF Symbols 对照注释;禁 emoji;`components.js` 的 ICONS 段注册表统一供体。
 ### 7.5 多端字体
 不捆绑字体;system-ui 栈按端回退(Apple→SF Pro/苹方,Android→Roboto/思源黑体,Windows→Segoe UI/雅黑);不加载 CJK webfont;一致性 = 字阶/字重/行高/间距,不比像素级字体一致。
 
@@ -143,6 +154,9 @@ Block   { id, session_id, seq, cmd, output, exit_code, duration_ms, created_at,
           ai_explain: null | { provider_id, model, text, created_at } }
 Provider{ id, kind: openai_compat|anthropic|ollama, endpoint, key_ref(本机钥匙串), model }
 Plugin  { id, version, permissions[], commands[], views[], settings_sections[] }
+Host    { id, group, name, proto: ssh|sftp|tunnel|rdp, host, port,
+          auth: password|key|agent, key_ref, services[], last_used }
+KeyEntry{ id, name, algo, fingerprint, ref(文件|agent), created_at, used_by[] }
 ```
 
 关键规则:
@@ -150,12 +164,14 @@ Plugin  { id, version, permissions[], commands[], views[], settings_sections[] }
 2. **AI 上下文组装顺序**:当前块 → 当前会话最近 N 块摘要 → 无任何全局隐式上下文;每次调用在 UI 标注来源。
 3. **审批链路**:插件请求执行 → 影响预览 → 三选 → 写审计 → allowlist 存本地可撤销。
 4. **全屏程序(网格接管)**:VT 全屏序列 → 会话表面切换为传统网格;应用级 chrome(活动栏/标签条/状态栏)常驻不隐藏;程序退出或 Esc 退出回块流。**整窗接管**(含活动栏隐藏)预留给远程桌面类会话(v1.0 波,session type = rdp)。
+5. **主机库 = 连接资产单源**:四类连接类会话的连接对象一律引用 Host;删除主机仅断开引用中的会话、不删其历史块;密钥(KeyEntry)本地加密存储,引用中不可删;会话类型开关(services)驱动类型菜单选项。
 5. 边界:超长输出(块内全文可滚动,流视图截断+「查看详情」);断线(内容保留/输入闸门/自动重连);多会话并发(块按 session_id 归档,块历史聚合);插件关闭(AI 插件组可整体关闭 = AI-optional)。
 
 ## 9. 验收清单
 
 - [ ] 架构:层级 ≤3;切视图 PTY 存活;回终端 ≤1 步
-- [ ] 活动栏:三项连排,与移动 Tab 同名同图标同序;激活态 `c-tint`
+- [ ] 活动栏:四项连排,与移动 Tab 同名同图标同序;激活态 `c-tint`
+- [ ] 主机库:四类连接类会话共用地址簿;密钥本地加密、引用中不可删;会话类型开关与类型菜单联动
 - [ ] 终端视图:7 态齐备(文件名逐一对上);全屏接管隐藏活动栏/输入区/块流
 - [ ] 块模型:inline 与管理视图数据同源;审计轨迹 4 类事件齐全
 - [ ] 浮层:面板三区作用域不重叠;审批三选 + 影响预览 + 审计落档
@@ -163,7 +179,7 @@ Plugin  { id, version, permissions[], commands[], views[], settings_sections[] }
 - [ ] HTML 轨:引四资产;无业务 script;无散落 HEX;stage 固定尺寸;pin 连续且与面板一一对应
 - [ ] Token:全包无 HEX(tokens.json/tokens.css 之外);深浅两主题渲染通过
 - [ ] **正式 UI 零解释性文本**:开发/设计说明只存在于 pin + 面板与图集 caption;示例内容为真实感内容(grep 无「示意」「此处截断」等字样)——let the layout explain
-- [ ] 图标:全部矢量(icons.js 注册表),无 emoji
+- [ ] 图标:全部矢量(components.js ICONS 注册表),无 emoji
 - [ ] 快捷键全表唯一(见 §10.3)
 - [ ] 基准端 = Windows 桌面;风格随平台(§7.0 映射表)
 
@@ -174,7 +190,7 @@ Plugin  { id, version, permissions[], commands[], views[], settings_sections[] }
 
 ### 10.2 资产索引(域词表登记)
 域词表(8):`terminal / blocks / palette / trust / agent / settings / themes / sessions`。
-当前资产:`01-ia-flow.svg`(§2)· `rail-terminal-view.html`(§4 基准)· `blocks-history.html`(§5)· `block-detail.html`(§5)· `settings.html`(§3/§5)· `palette.html`(§6)· `trust-approval.html`(§6)· `sessions-file.html` / `sessions-tunnel.html` / `sessions-rdp.html` / `agent-pane.html`(§6.1)· `terminal-{idle,streaming,ghost,block-fail,ai-explain,disconnect,takeover}.html`(§4 矩阵)。
+当前资产:`01-ia-flow.svg`(§2)· `rail-terminal-view.html`(§4 基准)· `blocks-history.html`(§5)· `block-detail.html`(§5)· `sessions-hosts.html` / `sessions-hosts-keys.html` / `sessions-host-detail.html`(§6.2)· `settings.html`(§3/§5)· `palette.html`(§6)· `trust-approval.html`(§6)· `sessions-file.html` / `sessions-tunnel.html` / `sessions-rdp.html` / `agent-pane.html`(§6.1)· `terminal-{idle,streaming,ghost,block-fail,ai-explain,disconnect,takeover}.html`(§4 矩阵)。
 命名法:`{域}-{语义名}[-{状态}][-{端}]`;基准端 = Windows 桌面(偏离技能默认 iPhone 的理由:开发/验收主平台 + 终端主力形态;手机容器为 Android 派生)。
 
 ### 10.3 快捷键总表(桌面;已查重)
@@ -189,4 +205,5 @@ Plugin  { id, version, permissions[], commands[], views[], settings_sections[] }
 | Esc | 关闭浮层 / 退出全屏接管 |
 
 ### 10.4 待办批次(确认第一批后)
-主题试穿 cover · 设置›外观页 · 块历史空态细化 · Android 派生容器 · Web 同形核验 · v1.0 波(类型选择菜单/SFTP/隧道/RDP 视图/插件管理页)
+主题试穿 cover · 设置›外观页 · 插件管理页 · 块历史空态细化 · Android 派生容器 · Web 同形核验
+(已完成:v1.0 波的类型选择菜单 / SFTP / 隧道 / RDP 视图;2026-11-22 增补主机库三页,见 §6.2)

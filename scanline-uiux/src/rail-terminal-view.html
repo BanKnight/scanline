@@ -8,7 +8,7 @@
 <style>/* 仅本页样式:终端视图的几何 + 类型菜单(页内浮层) */
 .stream{top:146px;left:48px;right:0}
 .inputzone .send{width:36px;height:36px;font-size:16px}
-.tmenu{position:absolute;top:74px;left:150px;width:210px;background:var(--bg-elevated);
+.tmenu{position:absolute;top:74px;left:406px;width:210px;background:var(--bg-elevated);
   border:1px solid var(--sep);border-radius:10px;z-index:8;
   box-shadow:0 16px 48px color-mix(in srgb,var(--shadow-color) 45%,transparent);overflow:hidden}
 .tmr{display:flex;align-items:center;gap:9px;padding:9px 12px;font-size:13px;color:var(--ink-1)}
@@ -72,15 +72,15 @@ test core::pty_bridge ... ok</sl-block>
     <span>Phosphor CRT</span>
   </sl-statusbar>
 
-  <sl-pin n="1" style="top:168px;left:12px"></sl-pin>
+  <sl-pin n="1" style="top:204px;left:12px"></sl-pin>
   <sl-pin n="2" style="top:46px;left:620px"></sl-pin>
-  <sl-pin n="3" style="top:112px;left:290px"></sl-pin>
-  <sl-pin n="4" style="top:92px;left:400px"></sl-pin>
+  <sl-pin n="3" style="top:79px;left:512px"></sl-pin>
+  <sl-pin n="4" style="top:92px;left:640px"></sl-pin>
   <sl-pin n="5" style="top:420px;left:700px"></sl-pin>
 </div>
 
 <sl-notes wide title="编号说明(与图内 pin 一一对应)—— 应用层活动栏 + 终端视图(块流)">
-  <li>活动栏 = 应用级导航(会话之外):全高、三项连排,切换整个视图;与移动端底部 Tab Bar 同名同图标同序(铁律 5 同构映射);切视图不销毁 PTY</li>
+  <li>活动栏 = 应用级导航(会话之外):全高、四项连排(终端/主机库/块历史/设置),切换整个视图;与移动端底部 Tab Bar 同名同图标同序(铁律 5 同构映射);切视图不销毁 PTY</li>
   <li>会话标签条只属于终端视图;每个标签带类型图标(终端 ❯ / 文件夹 = SFTP / 交换箭头 = 隧道)——会话类型是一等属性(特性 29);MVP 起终端类型,其余随 v1.0 强制清单补齐</li>
   <li>类型菜单(+ 唤起):新建时选型——终端 / 文件(SFTP)/ 隧道 / 远程桌面 / agent 窗格;终端与 agent = MVP 即有,其余标 v1.0</li>
   <li>输入区置顶常驻:NL 直接可用;Enter 执行、⇧Enter 换行;幽灵补全灰字内联</li>

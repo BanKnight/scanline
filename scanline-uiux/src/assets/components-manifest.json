@@ -3,7 +3,7 @@
   "schemaVersion": "1.0.0-scanline",
   "components": [
     { "name": "sl-captionbar", "description": "窗口标题栏(封闭 chrome)", "attributes": [{ "name": "title", "description": "应用名(居左)" }], "slots": [] },
-    { "name": "sl-actbar", "description": "应用级活动栏(封闭 chrome;铁律 5:terminal/clock/sliders)", "attributes": [{ "name": "active", "description": "terminal|history|settings" }], "slots": [] },
+    { "name": "sl-actbar", "description": "应用级活动栏(封闭 chrome;铁律 5:terminal/server/clock/sliders)", "attributes": [{ "name": "active", "description": "terminal|hosts|history|settings" }], "slots": [] },
     { "name": "sl-statusbar", "description": "窗口状态栏", "attributes": [], "slots": [{ "name": "", "description": "内容(grow 占位用 .grow)" }] },
     { "name": "sl-tabstrip", "description": "窗口标签条", "attributes": [], "slots": [{ "name": "", "description": "sl-wtab 条目 + sl-iconbtn/sl-chip 工具钮" }] },
     { "name": "sl-wtab", "description": "标签条目", "attributes": [{ "name": "active", "description": "激活态" }, { "name": "dot", "description": "品牌绿点前缀(会话标签)" }, { "name": "icon", "description": "图标前缀(视图标签,13px)" }], "slots": [{ "name": "", "description": "标签文字" }], "cssProps": [{ "name": "--sl-wtab-dot", "description": "会话点颜色(断线转黄等)" }] },

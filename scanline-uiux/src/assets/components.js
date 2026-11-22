@@ -27,7 +27,13 @@
     'info':'<circle cx="12" cy="12" r="8.5"/><path d="M12,11 v5"/><circle fill="currentColor" stroke="none" cx="12" cy="8" r="1.1"/>',
     'folder':'<path d="M3,17.5 v-10.5 a1.5,1.5 0 0 1 1.5,-1.5 h4.2 l2,2.4 h8.8 a1.5,1.5 0 0 1 1.5,1.5 v8 a1.5,1.5 0 0 1 -1.5,1.5 H4.5 a1.5,1.5 0 0 1 -1.5,-1.5 Z"/>',
     'tunnel':'<path d="M4,8.5 h9 M4,8.5 l3,-3 M4,8.5 l3,3"/><path d="M20,15.5 h-9 M20,15.5 l-3,-3 M20,15.5 l-3,3"/>',
-    'monitor':'<rect x="3" y="4.5" width="18" height="12.5" rx="2"/><path d="M9,20.5 h6 M12,17 v3.5"/>'
+    'monitor':'<rect x="3" y="4.5" width="18" height="12.5" rx="2"/><path d="M9,20.5 h6 M12,17 v3.5"/>',
+    /* SF Symbols: server.rack —— 主机库(连接资产地址簿:四类连接类会话共用,单元双排各带状态点) */
+    'server':'<rect x="3.5" y="4" width="17" height="6.5" rx="2"/><rect x="3.5" y="13.5" width="17" height="6.5" rx="2"/><path d="M7,7.25 h0.01 M7,16.75 h0.01"/>',
+    /* SF Symbols: key —— 密钥库(弓柄齿三件套;仅密钥语义,勿挪用) */
+    'key':'<circle cx="8" cy="8" r="4.5"/><path d="M11.4,11.4 L20,20"/><path d="M16,16 l2,-2 M18.8,18.8 l2,-2"/>',
+    /* SF Symbols: pause —— 隧道规则暂停(两竖杠;Unicode ⏸ 不在文字符号白名单,走注册表) */
+    'pause':'<path d="M9.2,6.5 V17.5 M14.8,6.5 V17.5"/>'
   };
 
   var COMPS = {
@@ -54,7 +60,7 @@
     },
     'sl-actbar': {
       props: { active: String },
-      data: function () { return { items: [ { id: 'terminal', icon: 'terminal' }, { id: 'history', icon: 'clock' }, { id: 'settings', icon: 'sliders' } ] }; },
+      data: function () { return { items: [ { id: 'terminal', icon: 'terminal' }, { id: 'hosts', icon: 'server' }, { id: 'history', icon: 'clock' }, { id: 'settings', icon: 'sliders' } ] }; },
       template: '<div class="actbar"><span v-for="it in items" :key="it.id" class="ab" :class="{ on: active === it.id }">' +
         '<sl-icon :name="it.icon" size="20"></sl-icon></span></div>'
     },
@@ -72,7 +78,7 @@
         '<div class="blk-h"><span class="dot" :class="status" v-if="status"></span><span>{{ title }}</span><span class="grow"></span><slot name="meta"></slot></div>' +
         '<div class="blk-cmd" v-if="cmd">{{ cmd }}</div>' +
         '<div class="blk-out" :style="{ WebkitLineClamp: clamp }"><slot></slot></div>' +
-        '<slot name="actions"></slot>' +
+        '<div class="blk-actions" v-if="$slots.actions"><slot name="actions"></slot></div>' +
         '</div>'
     },
     'sl-inputzone': {

@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<title>主机编辑(push 自主机库)— HTML 轨</title>
+<link rel="stylesheet" href="assets/tokens.css">
+<link rel="stylesheet" href="assets/components.css">
+<style>/* 仅本页样式:主机编辑页几何 + 行式表单 + 开关(开关样式自 settings 整块复制) */
+.dh{position:absolute;top:36px;left:48px;right:0;height:44px;display:flex;align-items:center;gap:10px;
+  padding:0 16px;border-bottom:1px solid var(--sep);z-index:4}
+.vbody{position:absolute;top:80px;left:48px;right:0;bottom:28px;overflow:auto;padding:0 16px 16px}
+.dback{color:var(--c-primary);font-size:14px;font-weight:600}
+.dt{font-size:15px;font-weight:700;color:var(--ink-title)}
+.g-h{font-size:12.5px;font-weight:600;color:var(--ink-3);margin:16px 16px 8px}
+.rl{font-size:13px;color:var(--ink-2)}
+.rv{font-size:13px;color:var(--ink-1)}
+.sw{width:42px;height:26px;border-radius:13px;background:var(--ink-dis);position:relative;flex:none}
+.sw i{position:absolute;top:2px;left:2px;width:22px;height:22px;border-radius:50%;background:var(--c-on-accent)}
+.sw.on{background:var(--c-success)}
+.sw.on i{left:auto;right:2px}
+</style>
+<script src="assets/theme.js"></script>
+<script src="assets/vendor/vue.global.prod.js"></script>
+<script src="assets/vendor/tailwind.browser.js"></script>
+</head>
+<body>
+
+<div id="app">
+
+<div class="stagewin">
+
+  <sl-captionbar title="Scanline"></sl-captionbar>
+
+  <sl-actbar active="hosts"></sl-actbar>
+
+  <!-- 主机编辑(push 自主机库):返回 + 标题 + 对象菜单 -->
+  <div class="dh">
+    <span class="dback">‹ 主机库</span>
+    <span class="dt">主机 · home-nas</span>
+    <span class="grow"></span>
+    <span class="chev" style="font-size:18px;color:var(--ink-1)">⋯</span>
+  </div>
+
+  <div class="vbody">
+  <div class="g-h" style="margin-top:14px">连接</div>
+  <div class="rows">
+    <div class="row"><span class="rl grow">协议</span><span class="rv">SSH</span><span class="chev">›</span></div>
+    <div class="rsep"></div>
+    <div class="row"><span class="rl grow">地址</span><span class="rv" style="font-family:var(--font-mono)">192.168.1.20</span><span class="chev">›</span></div>
+    <div class="rsep"></div>
+    <div class="row"><span class="rl grow">端口</span><span class="rv" style="font-family:var(--font-mono)">22</span><span class="chev">›</span></div>
+  </div>
+
+  <div class="g-h">认证</div>
+  <div class="rows">
+    <div class="row"><span class="rl grow">方式</span><span class="rv">密钥</span><span class="chev">›</span></div>
+    <div class="rsep"></div>
+    <div class="row"><sl-icon name="key" size="15" style="color:var(--ink-3)"></sl-icon>
+      <span class="rl grow">密钥</span><span class="rv" style="font-family:var(--font-mono)">SHA256:kR7wX2nV…</span><span class="chev">›</span></div>
+  </div>
+
+  <div class="g-h">会话类型</div>
+  <div class="rows">
+    <div class="row"><sl-icon name="terminal" size="15" style="color:var(--ink-3)"></sl-icon>
+      <span class="grow"><span class="rv">终端(SSH)</span><br><span class="rs">块流 + 审批闸</span></span><span class="sw on"><i></i></span></div>
+    <div class="rsep"></div>
+    <div class="row"><sl-icon name="folder" size="15" style="color:var(--ink-3)"></sl-icon>
+      <span class="grow"><span class="rv">文件(SFTP)</span><br><span class="rs">传输队列 + 拖拽</span></span><span class="sw on"><i></i></span></div>
+    <div class="rsep"></div>
+    <div class="row"><sl-icon name="tunnel" size="15" style="color:var(--ink-3)"></sl-icon>
+      <span class="grow"><span class="rv">隧道</span><br><span class="rs">端口映射规则</span></span><span class="sw"><i></i></span></div>
+    <div class="rsep"></div>
+    <div class="row"><sl-icon name="monitor" size="15" style="color:var(--ink-3)"></sl-icon>
+      <span class="grow"><span class="rv">远程桌面</span><br><span class="rs">IronRDP 整窗接管</span></span><span class="sw"><i></i></span></div>
+  </div>
+  </div>
+
+  <sl-statusbar>
+    <span>主机库 / 编辑</span>
+    <span>home-nas</span>
+    <span class="grow"></span>
+    <span>本地 vault</span>
+  </sl-statusbar>
+
+  <sl-pin n="1" style="top:46px;left:260px"></sl-pin>
+  <sl-pin n="2" style="top:180px;left:700px"></sl-pin>
+  <sl-pin n="3" style="top:330px;left:700px"></sl-pin>
+  <sl-pin n="4" style="top:480px;left:700px"></sl-pin>
+  <sl-pin n="5" style="top:46px;left:1160px"></sl-pin>
+</div>
+
+<sl-notes wide title="编号说明(与图内 pin 一一对应)—— 主机编辑(push 自主机库)">
+  <li>push 导航:‹ 返回主机库(铁律 4 详情一律 push);标题 = 对象名,不放长路径式标题</li>
+  <li>连接组:协议 / 地址 / 端口;点行弹行内编辑(原型为静态展示);地址:端口与主机段列表行同源</li>
+  <li>认证组:方式三选(密码 / 密钥 / agent);「密钥」行引用密钥库条目(→ 密钥段),指纹就地核对,私钥不落盘时走 agent 转发</li>
+  <li>会话类型组 = 该主机开放的会话类型(特性 29):开关与「＋」类型菜单联动——关闭的类型不出现在新建菜单</li>
+  <li>⋯ = 对象级菜单(连接 / 复制 / 删除)——删除需确认,仅断开引用中的会话,不删其历史块;主机记录存本地 vault,不绑云</li>
+</sl-notes>
+
+</div>
+<script src="assets/components.js"></script>
+</body>
+</html>
