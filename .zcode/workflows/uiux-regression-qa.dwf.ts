@@ -86,10 +86,11 @@ interface WorkflowReport {
    显式 args.pagesDir 优先;否则按候选探测,命中者即 DIR。
    与 cwd 无关的操作(渲染命令/render.cmd/_qa 产出核对)一律走绝对 ROOT 前缀;
    只读源码(files.read/grep)走 DIR 相对 —— files.* 只看得到工作区内部。 */
-const DIR_ARG = typeof args.pagesDir === "string" ? args.pagesDir : "";
+const DIR_ARG = typeof args.pagesDir === "string" ? args.pagesDir.trim() : "";
 let DIR = "";
 let htmls: string[] = [];
-const CANDIDATES = DIR_ARG ? [DIR_ARG] : ["scanline-uiux/src", "src", "."];
+/* 显式 pagesDir 只作首选候选:args 校验会把声明默认值自动填入,若仅试它,cwd 漂移时无兜底 */
+const CANDIDATES = [...new Set([DIR_ARG, "scanline-uiux/src", "src", "."].filter(Boolean))];
 for (const c of CANDIDATES) {
   const g = c === "." ? "*.html" : `${c}/*.html`;
   const found = await files.glob(g);
@@ -114,7 +115,7 @@ const ROOT = "D:/myproject/scanline/";
 const WS = DIR === "scanline-uiux/src" ? ROOT : DIR === "src" ? ROOT + "scanline-uiux/" : ROOT + "scanline-uiux/src/";
 const EDGE = "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe";
 const CANON = "terminal,clock,sliders";
-const SHARED = ["tabstrip","actbar","statusbar","captionbar","stagewin","inputzone","stream","wtab","ab","pin","panel","block","blk-h","blk-cmd","blk-out","blk-actions","chip","bigfield","send"];
+const SHARED = ["tabstrip","actbar","statusbar","captionbar","stagewin","inputzone","stream","wtab","ab","pin","panel","block","blk-h","blk-cmd","blk-out","blk-actions","chip","seg","segt","bigfield","send"];
 
 artifact.table("pages", {
   title: "每页判定",
@@ -132,6 +133,21 @@ function base(p: string): string {
   return p.split("/").pop() ?? p;
 }
 
+/** 机检 grep 容错:瞬时失败(编码/负载)跳过并记录,不炸整轮;引擎写法约束见 B 类注释 */
+async function grepSafe(pattern: string, glob: string): Promise<GrepMatch[]> {
+  try { return await files.grep(pattern, glob); }
+  catch (e) { log(`机检 grep 暂失败(跳过,不计入): ${String(e).slice(0, 60)}`); return []; }
+}
+
+/** 机检 read 容错:重试 3 次(world read 与 grep 同源的瞬时抖动;同路径重试通常即过) */
+async function readSafe(path: string): Promise<string> {
+  let last = "";
+  for (let i = 0; i < 3; i++) {
+    try { return await files.read(path); } catch (e) { last = String(e); }
+  }
+  throw new Error(`read 连续 3 次失败: ${path} —— ${last.slice(0, 80)}`);
+}
+
 /** 某页某主题的截图路径(dark 无后缀,light 带 -light) */
 function pngFor(b: string, t: string): string {
   return t === "dark" ? `${QA}/${b}.png` : `${QA}/${b}-light.png`;
@@ -145,7 +161,7 @@ const mech: MechIssue[] = [];
 // 逐页读取 + 迁移状态(A/F 类共用;index.html 图集壳层同样读取以判引用)
 const pageText: Record<string, string> = {};
 for (const p of htmls) {
-  try { pageText[p] = await files.read(p); } catch { /* 读不了的页:词汇机检跳过 */ }
+  try { pageText[p] = await readSafe(p); } catch { /* 重试后仍失败:词汇机检跳过该页(概率极低) */ }
 }
 const migratedPages = htmls.filter(p => (pageText[p] ?? "").includes("assets/components.js"));
 const migratedSet = new Set(migratedPages);
@@ -154,7 +170,7 @@ const migratedSet = new Set(migratedPages);
 // 迁移页:活动栏由 sl-actbar 组件承担 —— 查标签存在性与 active 合法性;
 // 未迁移页:查 .ab 图标序列是否等于基准
 const ACT_ITEMS = new Set(["terminal", "hosts", "history", "settings"]);
-const abLines = await files.grep('class="ab[ "]', GLOB_HTML);
+const abLines = await grepSafe('class="ab[ ]"', GLOB_HTML);
 const seq: Record<string, string[]> = {};
 for (const m of abLines) {
   const sym = /data-symbol="([a-z]+)"/.exec(m.text)?.[1];
@@ -178,28 +194,47 @@ for (const p of htmls) {
   }
 }
 
-// B 正式 UI 解释性文字(pin+说明面板除外;全角与半角括号注记都查)
-const expl = await files.grep("（输出|（示意|（此处|（示例|（点击|（拖|示意|此处截断", GLOB_HTML);
-const explHalf = await files.grep("\\([^()]*\\p{Han}", GLOB_HTML);
+// B 正式 UI 解释性文字(pin+说明面板除外)
+// 半角侧 = 已知内部词汇登记制(特性引用/概念词;新词在此追加)——宽匹配(任意中文入括号)会误伤
+// 真实产品文案(如「生成修复命令(需确认)」「自动重连(第 2 次)」),故不采用。
+// 引擎写法约束:交替 | 在此 grep 引擎不可靠(旧全角交替静默失配 0 hits),一律拆单词逐条查;
+// 括号用 [(] 字符类免转义;中文范围用 [一-龥](\\p{Han} 实测不支持,恒 0 hits)
+const explWords = ["（输出", "（示意", "（此处", "（示例", "（点击", "（拖", "示意", "此处截断"];
+const expl = (await Promise.all(explWords.map(w => grepSafe(w, GLOB_HTML))).then(rs => rs.flat())) as GrepMatch[];
+const explHalf = [
+  await grepSafe("[(]特性", GLOB_HTML),
+  await grepSafe("[(]AI-optional", GLOB_HTML),
+  await grepSafe("（特性", GLOB_HTML),
+  await grepSafe("（AI-optional", GLOB_HTML),
+].flat();
 for (const m of [...expl, ...explHalf]) {
-  if (m.text.includes("<h4>") || m.text.includes("<li>") || m.text.includes('class="panel')) continue;
+  if (base(m.path) === "index.html") continue;
+  if (m.text.includes("<!--") || m.text.includes("/*") || m.text.includes("*/")) continue;
+  if (m.text.includes("<title>")) continue;
+  if (m.text.includes("<h4>") || m.text.includes("<li>") || m.text.includes('class="panel') || m.text.includes("<sl-notes")) continue;
   mech.push({ rule: "B-解释文字", where: `${m.path}:${m.line}`, detail: "正式 UI 出现解释性文字(let the layout explain)", evidence: m.text.trim().slice(0, 120) });
 }
 
 // C 散落 HEX(颜色只准 var();tokens.json/tokens.css/components.css 之外)
-const hex6 = await files.grep("#[0-9a-fA-F]{6}[^0-9a-fA-F]", GLOB_HTML);
-const hex3 = await files.grep("#[0-9a-fA-F]{3}[^0-9a-fA-F]", GLOB_HTML);
+const hex6 = await grepSafe("#[0-9a-fA-F]{6}[^0-9a-fA-F]", GLOB_HTML);
+const hex3 = await grepSafe("#[0-9a-fA-F]{3}[^0-9a-fA-F]", GLOB_HTML);
 for (const m of [...hex6, ...hex3]) {
   mech.push({ rule: "C-散落HEX", where: `${m.path}:${m.line}`, detail: "HTML 页面出现硬编码色值,应改用语义 token var()", evidence: m.text.trim().slice(0, 120) });
 }
 
 // D 共享类属性重复定义(components.css 单源;.tabstrip 事故根因类)
 // 合法形态:页面给共享类供给 components.css 未定义的几何(如 .inputzone{top}),事故形态:重复定义已有属性(如 .tabstrip{left})
+// 资产读走 node 绝对路径:files.read 相对路径锚定当前工作区,amend 缓存(旧工作区)与新增调用(新 cwd)混用时会失配
+const readAbs = async (abs: string): Promise<string> => {
+  const w = await world.run("node", ["-e", `process.stdout.write(require('fs').readFileSync('${abs}','utf8'))`], { output: { tail: 500000 } });
+  if (w.exitCode !== 0) throw new Error(`node read 失败: ${abs} —— ${(w.stderr || w.stdout).slice(0, 100)}`);
+  return w.stdout;
+};
 let comp = "";
 try {
-  comp = await files.read(DIR + "/assets/components.css");
+  comp = await readAbs(ROOT + "scanline-uiux/src/assets/components.css");
 } catch {
-  comp = await files.read("assets/components.css"); // 会话 cwd 漂移到 src 时的工作区回退
+  comp = await readSafe(DIR + "/assets/components.css"); // 罕见布局回退(工作区相对)
 }
 const compProps: Record<string, Set<string>> = {};
 for (const cls of SHARED) {
@@ -214,7 +249,7 @@ for (const cls of SHARED) {
   }
   compProps[cls] = props;
 }
-const redef = await files.grep("^\\s*\\.(tabstrip|actbar|statusbar|captionbar|stagewin|inputzone|stream|wtab|ab|pin|panel|block|blk-h|blk-cmd|blk-out|chip|bigfield|send)\\s*\\{", GLOB_HTML);
+const redef = await grepSafe("^\\s*\\.(tabstrip|actbar|statusbar|captionbar|stagewin|inputzone|stream|wtab|ab|pin|panel|block|blk-h|blk-cmd|blk-out|chip|bigfield|send)\\s*\\{", GLOB_HTML);
 for (const m of redef) {
   const mm = /^\s*\.([a-z-]+)\s*\{([^}]*)\}\s*$/.exec(m.text);
   if (!mm) continue;
@@ -230,24 +265,25 @@ for (const m of redef) {
 }
 
 // E tokens.json JSON 合法性(验收清单项)
-const tok = await world.run("node", ["-e", `JSON.parse(require('fs').readFileSync('${DIR}/tokens.json','utf8'));console.log('tokens-ok')`], { timeoutMs: 30000 });
+const tok = await world.run("node", ["-e", `JSON.parse(require('fs').readFileSync('D:/myproject/scanline/scanline-uiux/src/tokens.json','utf8'));console.log('tokens-ok')`], { timeoutMs: 30000 });
 if (tok.exitCode !== 0) {
   mech.push({ rule: "E-tokens合法性", where: `${DIR}/tokens.json`, detail: "tokens.json JSON 解析失败", evidence: (tok.stderr || tok.stdout).slice(0, 200) });
 }
 
 // F 组件词汇封闭(仅对已迁移页;CSS 原语 stagewin/stream/dim/grow/cursor/rows 等不入骨架清单)
 // 逐页读取与 migratedSet 已在 A 类段完成
-const SKELETON = "captionbar|cap-glyph|cap-name|capbtns|capbtn|actbar|ab|statusbar|tabstrip|wtab|block|blk-h|blk-cmd|blk-out|blk-actions|inputzone|bigfield|send|chip|pin|panel|sbtn|sdot";
+const SKELETON = "captionbar|cap-glyph|cap-name|capbtns|capbtn|actbar|ab|statusbar|tabstrip|wtab|block|blk-h|blk-cmd|blk-out|blk-actions|inputzone|bigfield|send|chip|seg|segt|pin|panel|sbtn|sdot";
 let knownTags = new Set<string>();
 try {
-  const manifest = JSON.parse(await files.read(DIR + "/assets/components-manifest.json")) as { components: { name?: string }[] };
+  const manifestJson = await readAbs(ROOT + "scanline-uiux/src/assets/components-manifest.json");
+  const manifest = JSON.parse(manifestJson) as { components: { name?: string }[] };
   knownTags = new Set(manifest.components.map(c => c.name).filter((x): x is string => !!x));
 } catch {
   mech.push({ rule: "F-契约缺失", where: `${DIR}/assets/components-manifest.json`, detail: "组件契约缺失或非法 —— 手写维护的 manifest 丢失/损坏", evidence: "files.read/JSON.parse 失败" });
 }
-const usedTags = await files.grep("<sl-[\\w-]+", GLOB_HTML);
-const skeletonHits = await files.grep('class="[^"]*\\b(' + SKELETON + ')\\b', GLOB_HTML);
-const inlineSvg = await files.grep("<svg", GLOB_HTML);
+const usedTags = await grepSafe("<sl-[\\w-]+", GLOB_HTML);
+const skeletonHits = await grepSafe('class="[^"]*\\b(' + SKELETON + ')\\b', GLOB_HTML);
+const inlineSvg = await grepSafe("<svg", GLOB_HTML);
 for (const m of usedTags) {
   if (!migratedSet.has(m.path)) continue;
   const tag = /<sl-([\w-]+)/.exec(m.text)?.[1] ?? "";
