@@ -72,6 +72,10 @@ Scanline 窗口
 **结构**:与 AI 模型页同构(组内容页,外观组 active):「CRT 主题族」组(磷光[默认]/琥珀/冰蓝三行,色样 = mini 终端条、强调色经 `--pv` 注入演示皮肤层)+「界面外观」(深|浅|跟随系统 分段;终端面恒深不受影响)+「质感」(扫描线 switch)+「终端字体」(字号档位/连字 switch)。光标样式随主题族提供,不单设。
 **动线**:主题行 / Ctrl+Shift+T / 终端 ⋯ → 主题试穿 cover(→ §6.3)——试穿确认后才写配置,不裸切。
 **文件**:`settings-appearance.html`。
+
+### 3.3 设置 › 插件管理页(微内核的管理面;**探索稿阶段**)
+
+**状态**:插件功能设计未定型,管理页以探索稿暂存 `_drafts/settings-plugins.html`,不作交付;插件功能设计确认后收编(骨架/组件已验证可用)。
 **文件**:`settings.html`;间距遵守 4/8 节奏(容器 20/24)。
 
 ## 4. 终端视图(默认;会话之内采用 C 方案块流)
@@ -205,7 +209,7 @@ Theme   { id, name, accent_ref, scanlines, cursor_anim }   // 皮肤层 = 语义
 
 ### 10.2 资产索引(域词表登记)
 域词表(8):`terminal / blocks / palette / trust / agent / settings / themes / sessions`。
-当前资产:`01-ia-flow.svg`(§2)· `rail-terminal-view.html`(§4 基准)· `blocks-history.html`(§5)· `block-detail.html`(§5)· `sessions-hosts.html` / `sessions-hosts-keys.html` / `sessions-host-detail.html`(§6.2)· `settings.html`(§3/§5)· `settings-appearance.html`(§3.2)· `themes-tryon.html`(§6.3)· `palette.html`(§6)· `trust-approval.html`(§6)· `sessions-file.html` / `sessions-tunnel.html` / `sessions-rdp.html` / `agent-pane.html`(§6.1)· `terminal-{idle,streaming,ghost,block-fail,ai-explain,disconnect,takeover}.html`(§4 矩阵)。
+当前资产:`01-ia-flow.svg`(§2)· `rail-terminal-view.html`(§4 基准)· `blocks-history.html`(§5)· `block-detail.html`(§5)· `sessions-hosts.html` / `sessions-hosts-keys.html` / `sessions-host-detail.html`(§6.2)· `settings.html`(§3/§5)· `settings-appearance.html`(§3.2)· `themes-tryon.html`(§6.3)· `palette.html`(§6)· `trust-approval.html`(§6)· `sessions-file.html` / `sessions-tunnel.html` / `sessions-rdp.html` / `agent-pane.html`(§6.1)· `terminal-{idle,streaming,ghost,block-fail,ai-explain,disconnect,takeover}.html`(§4 矩阵)。探索稿(不作交付):`_drafts/settings-plugins.html`(§3.3)。
 命名法:`{域}-{语义名}[-{状态}][-{端}]`;基准端 = Windows 桌面(偏离技能默认 iPhone 的理由:开发/验收主平台 + 终端主力形态;手机容器为 Android 派生)。
 
 ### 10.3 快捷键总表(桌面;已查重)
@@ -220,5 +224,5 @@ Theme   { id, name, accent_ref, scanlines, cursor_anim }   // 皮肤层 = 语义
 | Esc | 关闭浮层 / 退出全屏接管 |
 
 ### 10.4 待办批次(确认第一批后)
-插件管理页 · 块历史空态细化 · Android 派生容器 · Web 同形核验
-(已完成:v1.0 波的类型选择菜单 / SFTP / 隧道 / RDP 视图;2026-11-22 增补主机库三页(§6.2)与主题试穿批次——外观页(§3.2)+ 试穿 cover(§6.3))
+块历史空态细化 · Android 派生容器 · Web 同形核验
+(已完成:v1.0 波的类型选择菜单 / SFTP / 隧道 / RDP 视图;2026-11-22 增补主机库三页(§6.2)与主题试穿批次——外观页(§3.2)+ 试穿 cover(§6.3);2026-11-23 增补插件管理页(§3.3))
