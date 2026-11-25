@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<title>块详情 · Android 派生容器(push)— HTML 轨</title>
+<link rel="stylesheet" href="assets/tokens.css">
+<link rel="stylesheet" href="assets/components.css">
+<style>/* 仅本页样式:手机块详情(push 自块历史;内容结构自桌面 block-detail 整块复制窄列化) */
+.dback{color:var(--c-primary);font-size:14px;font-weight:600}
+.mbody{position:absolute;top:56px;left:0;right:0;bottom:64px;overflow:hidden;padding:12px 14px}
+.dsec{margin:12px 0 0}
+.dsec-h{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600;color:var(--ink-2);margin-bottom:6px}
+.dcmd{padding:10px 12px;border:1px solid var(--sep);border-radius:var(--r-input);
+  background:var(--bg-term);font:12px/1.6 var(--font-mono);color:var(--term-ink);word-break:keep-all;overflow-wrap:break-word}
+.dout{padding:10px 12px;border:1px solid var(--sep);border-radius:var(--r-input);
+  background:var(--bg-term);font:11.5px/1.6 var(--font-mono);color:var(--term-ink-2);white-space:pre-wrap;word-break:keep-all;overflow-wrap:break-word}
+.dout .err{color:var(--c-danger-text)}
+.dai{border:1px solid color-mix(in srgb,var(--c-brand) 35%,transparent);border-radius:var(--r-input);
+  background:var(--c-brand-tint);padding:10px 12px;font-size:12.5px;color:var(--ink-1)}
+.dtrail{border:1px solid var(--sep);border-radius:var(--r-input);padding:2px 0;font-size:12.5px}
+.tr-r{display:flex;align-items:center;gap:10px;padding:6px 12px}
+.tr-t{color:var(--ink-3);font:12px var(--font-mono)}
+</style>
+<script src="assets/theme.js"></script>
+<script src="assets/vendor/vue.global.prod.js"></script>
+<script src="assets/vendor/tailwind.browser.js"></script>
+</head>
+<body>
+
+<div id="app">
+
+
+
+<div class="mstage">
+
+    <!-- push 导航:‹ 返回(Material 前导位)+ 标题 + 对象 ⋯(铁律 4) -->
+    <sl-appbar title="块详情"><template v-slot:leading><span class="dback">‹ 返回</span></template><span class="chev" style="font-size:18px;color:var(--ink-1)">⋯</span></sl-appbar>
+
+    <div class="mbody">
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <sl-chip><span class="dot err"></span> 退出码 1</sl-chip>
+        <sl-chip>2 分前</sl-chip>
+        <sl-chip>dev 会话</sl-chip>
+        <sl-chip>ssh home</sl-chip>
+      </div>
+
+      <div class="dsec">
+        <div class="dsec-h">命令</div>
+        <div class="dcmd">docker logs -f scanline‑dev</div>
+      </div>
+
+      <div class="dsec">
+        <div class="dsec-h">输出全文</div>
+        <div class="dout">Error response from daemon: container scanline‑dev is not running
+<span class="err">exit status: 1</span></div>
+      </div>
+
+      <div class="dsec">
+        <div class="dsec-h"><sl-icon name="sparkles" size="13"></sl-icon> AI 解释 <sl-chip>只依据本块</sl-chip></div>
+        <div class="dai">容器 <b>scanline‑dev</b> 未运行。可先执行 docker ps -a 确认状态,再决定是否 docker start。</div>
+      </div>
+
+      <div class="dsec">
+        <div class="dsec-h">审计轨迹</div>
+        <div class="dtrail">
+          <div class="tr-r"><span class="tr-t">14:02:11</span><span>块创建 · dev 会话</span></div>
+          <div class="tr-r"><span class="tr-t">14:02:11</span><span>本地执行 · 未涉及审批类命令</span></div>
+          <div class="tr-r"><span class="tr-t">14:02:12</span><span>退出码 1 · 耗时 1.2s</span></div>
+          <div class="tr-r"><span class="tr-t">14:03:40</span><span>AI 解释生成 · Ollama 本地</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- push 不销毁 Tab Bar:块历史 Tab 内的 Navigation Stack(铁律 1:回终端 ≤1 步 = 点 Tab 终端) -->
+    <sl-tabbar active="history"></sl-tabbar>
+
+  <sl-pin n="1" style="top:26px;left:300px"></sl-pin>
+  <sl-pin n="2" style="top:303px;left:330px"></sl-pin>
+  <sl-pin n="3" style="top:390px;left:330px"></sl-pin>
+  <sl-pin n="4" style="top:740px;left:60px"></sl-pin>
+  </div>
+
+<sl-notes wide title="编号说明(与图内 pin 一一对应)—— 块详情 · Android 派生容器(push 自块历史)">
+  <li>push 导航:‹ 返回块历史 + 对象 ⋯(收藏 / 复制命令 / 导出 / 删除)——铁律 4 详情一律 push,手机 = Navigation Stack 容器</li>
+  <li>AI 解释「只依据本块」标注与桌面逐字节一致(铁律 7);内容结构自桌面块详情整块复制窄列化,零新增词汇</li>
+  <li>审计轨迹 = 信任基础设施的回放面:创建/执行/退出/AI 全程时间轴,手机端只读呈现</li>
+  <li>push 保留 Tab Bar:块历史 Tab 内推入详情;「回终端 ≤1 步」= 直接点终端 Tab(铁律 1),不弹栈</li>
+</sl-notes>
+
+</div>
+<script src="assets/components.js"></script>
+</body>
+</html>

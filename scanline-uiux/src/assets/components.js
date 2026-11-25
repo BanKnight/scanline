@@ -36,6 +36,14 @@
     'pause':'<path d="M9.2,6.5 V17.5 M14.8,6.5 V17.5"/>'
   };
 
+  /* —— 应用级导航单源(铁律 5:桌面活动栏与手机 Tab Bar 同名同图标同序,只换容器)—— */
+  var NAV_ITEMS = [
+    { id: 'terminal', icon: 'terminal', label: '终端' },
+    { id: 'hosts', icon: 'server', label: '主机库' },
+    { id: 'history', icon: 'clock', label: '块历史' },
+    { id: 'settings', icon: 'sliders', label: '设置' }
+  ];
+
   var COMPS = {
     /* —— 叶子件 —— */
     'sl-icon': {
@@ -65,9 +73,19 @@
     },
     'sl-actbar': {
       props: { active: String },
-      data: function () { return { items: [ { id: 'terminal', icon: 'terminal' }, { id: 'hosts', icon: 'server' }, { id: 'history', icon: 'clock' }, { id: 'settings', icon: 'sliders' } ] }; },
+      data: function () { return { items: NAV_ITEMS }; },
       template: '<div class="actbar"><span v-for="it in items" :key="it.id" class="ab" :class="{ on: active === it.id }">' +
         '<sl-icon :name="it.icon" size="20"></sl-icon></span></div>'
+    },
+    'sl-tabbar': {
+      props: { active: String },
+      data: function () { return { items: NAV_ITEMS }; },
+      template: '<div class="tabbar"><span v-for="it in items" :key="it.id" class="tbb" :class="{ on: active === it.id }">' +
+        '<sl-icon :name="it.icon" size="22"></sl-icon><span class="tbb-l">{{ it.label }}</span></span></div>'
+    },
+    'sl-appbar': {
+      props: { title: String },
+      template: '<div class="appbar"><slot name="leading"></slot><span class="ab-title">{{ title }}</span><span class="grow"></span><slot></slot></div>'
     },
     'sl-statusbar': { template: '<div class="statusbar"><slot></slot></div>' },
     /* —— 组合件 —— */

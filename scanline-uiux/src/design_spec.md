@@ -38,7 +38,8 @@ Scanline 窗口
 │   ├─ 终端视图(默认)
 │   │   ├─ 会话标签条(只属于本视图)……… rail-terminal-view.html
 │   │   ├─ 输入区(NL 常驻)+ 块流
-│   │   └─ 状态矩阵 7 态 ………………………… terminal-*.html
+│   │   ├─ 状态矩阵 7 态 ………………………… terminal-*.html
+│   │   └─ 会话内工具浮层:回滚搜索 ……… terminal-search.html
 │   ├─ 块历史视图(搜索/筛选/卡片)…………… blocks-history.html
 │   │   └─ push:块详情 ………………………… block-detail.html
 │   ├─ 主机库视图(连接资产地址簿;分段 主机|密钥)… sessions-hosts.html / sessions-hosts-keys.html
@@ -95,6 +96,13 @@ Scanline 窗口
 | 全屏程序(网格接管) | `terminal-takeover.html` | 会话表面切换为传统网格(vim/htop 100%);活动栏/标签条/状态栏常驻;Esc 退出回块流 |
 
 **设计理由**:块流吸收 C 方案的 AI-native 优势;「全屏接管」守住 TUI 兼容红线;两者由 VT 序列自动切换(应用不可配置)。
+
+### 4.1 会话内工具浮层:回滚搜索(特性 11)
+
+**触发**:Ctrl + F(§10.3);手机 = 应用栏搜索图标。
+**结构**:浮层锚定流区右上(不遮当前块头部):输入框 + 实时计数(n/N)+ Aa(区分大小写)/.*(正则)档位 + ↑↓ 导航 + ✕;命中高亮即时——当前项强调描边、其余弱化;块内全文与回滚缓冲区一并检索。
+**铁律 8**:浮层获得键入焦点但输出持续流入可见;Enter = 下一处、⇧Enter = 上一处、Esc = 关闭并回提示符(焦点无缝归还终端);状态栏同步计数。
+**文件**:`terminal-search.html`。
 
 ## 5. 块历史视图 + 块详情
 
@@ -161,6 +169,14 @@ Scanline 窗口
 ### 7.5 多端字体
 不捆绑字体;system-ui 栈按端回退(Apple→SF Pro/苹方,Android→Roboto/思源黑体,Windows→Segoe UI/雅黑);不加载 CJK webfont;一致性 = 字阶/字重/行高/间距,不比像素级字体一致。
 
+### 7.6 Android 派生容器(390×844;手机 = Tab Bar 容器)
+
+**铁律 5 代码化**:桌面 `sl-actbar` 与手机 `sl-tabbar` 组件层共用 `NAV_ITEMS` 单源(终端/主机库/块历史/设置)——同名同图标同序,只换容器;新增目的地改一处全端生效。
+**容器映射**:窗口 chrome → `sl-appbar`(Material:leading 前导位 = 返回/导航件 + 左对齐标题 + 右侧动作);活动栏 → 底部 Tab Bar(图标 + 文字标签);桌面会话标签条 → 收敛为应用栏当前会话名(切换/新建走 ⋯);工具条「＋」→ FAB;push 保留 Tab Bar(Navigation Stack,铁律 1 回终端 = 直接点终端 Tab)。
+**画布**:`.mstage` 390×844(组件 css 布局原语);风格 = Material 3 表面(§7.0 映射),结构唯一。
+**触控纪律**:行/钮触控目标 ≥44px;块内快捷动作与桌面逐项一致,不因端裁功能。
+**页面**:`terminal-mobile.html`(Tab 1 终端)· `sessions-hosts-mobile.html`(Tab 2 主机库,列表 + FAB)· `block-detail-mobile.html`(块历史 Tab 内 push,审计轨迹只读回放)。
+
 ## 8. 数据模型与实现要点
 
 ```
@@ -191,7 +207,7 @@ Theme   { id, name, accent_ref, scanlines, cursor_anim }   // 皮肤层 = 语义
 - [ ] 架构:层级 ≤3;切视图 PTY 存活;回终端 ≤1 步
 - [ ] 活动栏:四项连排,与移动 Tab 同名同图标同序;激活态 `c-tint`
 - [ ] 主机库:四类连接类会话共用地址簿;密钥本地加密、引用中不可删;会话类型开关与类型菜单联动
-- [ ] 终端视图:7 态齐备(文件名逐一对上);全屏接管隐藏活动栏/输入区/块流
+- [ ] 终端视图:7 态齐备(文件名逐一对上)+ 回滚搜索浮层(§4.1);全屏接管隐藏活动栏/输入区/块流
 - [ ] 块模型:inline 与管理视图数据同源;审计轨迹 4 类事件齐全
 - [ ] 浮层:面板三区作用域不重叠;审批三选 + 影响预览 + 审计落档
 - [ ] BYOK:未配模型全 AI 入口 = 引导态;Ollama 路径离线可用
@@ -209,7 +225,7 @@ Theme   { id, name, accent_ref, scanlines, cursor_anim }   // 皮肤层 = 语义
 
 ### 10.2 资产索引(域词表登记)
 域词表(8):`terminal / blocks / palette / trust / agent / settings / themes / sessions`。
-当前资产:`01-ia-flow.svg`(§2)· `rail-terminal-view.html`(§4 基准)· `blocks-history.html`(§5)· `block-detail.html`(§5)· `sessions-hosts.html` / `sessions-hosts-keys.html` / `sessions-host-detail.html`(§6.2)· `settings.html`(§3/§5)· `settings-appearance.html`(§3.2)· `themes-tryon.html`(§6.3)· `palette.html`(§6)· `trust-approval.html`(§6)· `sessions-file.html` / `sessions-tunnel.html` / `sessions-rdp.html` / `agent-pane.html`(§6.1)· `terminal-{idle,streaming,ghost,block-fail,ai-explain,disconnect,takeover}.html`(§4 矩阵)。探索稿(不作交付):`_drafts/settings-plugins.html`(§3.3)。
+当前资产:`01-ia-flow.svg`(§2)· `rail-terminal-view.html`(§4 基准)· `blocks-history.html`(§5)· `block-detail.html`(§5)· `sessions-hosts.html` / `sessions-hosts-keys.html` / `sessions-host-detail.html`(§6.2)· `settings.html`(§3/§5)· `settings-appearance.html`(§3.2)· `themes-tryon.html`(§6.3)· `palette.html`(§6)· `trust-approval.html`(§6)· `sessions-file.html` / `sessions-tunnel.html` / `sessions-rdp.html` / `agent-pane.html`(§6.1)· `terminal-{idle,streaming,ghost,block-fail,ai-explain,disconnect,takeover}.html`(§4 矩阵)· `terminal-search.html`(§4.1)· `terminal-mobile.html` / `sessions-hosts-mobile.html` / `block-detail-mobile.html`(§7.6 Android 派生容器)。探索稿(不作交付):`_drafts/settings-plugins.html`(§3.3)。
 命名法:`{域}-{语义名}[-{状态}][-{端}]`;基准端 = Windows 桌面(偏离技能默认 iPhone 的理由:开发/验收主平台 + 终端主力形态;手机容器为 Android 派生)。
 
 ### 10.3 快捷键总表(桌面;已查重)
@@ -217,6 +233,7 @@ Theme   { id, name, accent_ref, scanlines, cursor_anim }   // 皮肤层 = 语义
 | 快捷键 | 动作 |
 |---|---|
 | Ctrl + K | 命令面板 |
+| Ctrl + F | 回滚搜索(§4.1) |
 | Ctrl + T | 新建终端会话 |
 | Ctrl + Shift + A | 打开 agent 窗格 |
 | Ctrl + Shift + T | 主题试穿 cover |
@@ -224,5 +241,5 @@ Theme   { id, name, accent_ref, scanlines, cursor_anim }   // 皮肤层 = 语义
 | Esc | 关闭浮层 / 退出全屏接管 |
 
 ### 10.4 待办批次(确认第一批后)
-块历史空态细化 · Android 派生容器 · Web 同形核验
-(已完成:v1.0 波的类型选择菜单 / SFTP / 隧道 / RDP 视图;2026-11-22 增补主机库三页(§6.2)与主题试穿批次——外观页(§3.2)+ 试穿 cover(§6.3);2026-11-23 增补插件管理页(§3.3))
+块历史空态细化 · Web 同形核验 · 插件管理页(探索稿已绘 `_drafts/`,待插件功能设计定型后收编,§3.3)
+(已完成:v1.0 波的类型选择菜单 / SFTP / 隧道 / RDP 视图;2026-11-22 增补主机库三页(§6.2)与主题试穿批次(§3.2/§6.3);2026-11-23 增补回滚搜索(§4.1)与 Android 派生容器三页(§7.6))

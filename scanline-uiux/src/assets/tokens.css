@@ -72,3 +72,8 @@
   --ink-dis:#B8B8BC; --chevron:#C7C7CC;
   --fill-search:#E9E9EB; --fill-input:#ECECF0;
 }
+
+/* —— 基础画布兜底(单源;防 tailwind 运行时偶发剥除 components.css 首规则——palette/blocks-history 门禁实测)——
+   声明与 components.css body 规则逐值一致;本文件先于运行时加载,剥除不波及 */
+body{margin:0;background:var(--bg-base);display:flex;flex-direction:column;align-items:center;
+  padding:24px 0;font-family:var(--font-ui)}

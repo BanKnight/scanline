@@ -65,7 +65,7 @@ code{font:12px var(--font-mono);color:var(--ink-3)}
   <h1>Scanline · UI/UX 设计图集<span>v1.0 · 第一批确认版</span>
     <span class="segc"><span data-v="dark" class="on">深色</span><span data-v="light">浅色</span></span></h1>
   <p class="sub">AI-native 终端 · Windows 桌面基准(结构唯一,风格随平台)· 配套 <code>design_spec.md</code> + <code>tokens.json</code></p>
-  <span class="badge">23 页(结构总图 1 + 应用视图 9 + 会话类型 4 + 全局浮层 2 + 状态矩阵 7)· 第一批确认版</span>
+  <span class="badge">27 页(结构总图 1 + 应用视图 9 + 会话类型 4 + 全局浮层 2 + 状态矩阵 7 + 工具浮层 1 + 多端适配 3)· 第一批确认版</span>
 
   <h2>一、结构总览</h2>
   <p class="flow">阅读动线:应用层活动栏(会话之外)→ 终端视图 / 块历史视图 / 设置视图 → 全局浮层;箭头颜色区分 push / cover / sheet / popover</p>
@@ -134,9 +134,22 @@ code{font:12px var(--font-mono);color:var(--ink-3)}
       <figcaption><span class="tag">状态 · 断线重连</span>黄横幅 + 自动重连;内容保留不销毁<br><code>terminal-disconnect.html · HTML 轨</code></figcaption></figure>
     <figure><iframe loading="lazy" style="height:960px" src="terminal-takeover.html"></iframe>
       <figcaption><span class="tag">状态 · 全屏接管</span>vim/htop 传统网格全宽;Esc 退出回块流<br><code>terminal-takeover.html · HTML 轨</code></figcaption></figure>
+    <figure><iframe loading="lazy" style="height:960px" src="terminal-search.html"></iframe>
+      <figcaption><span class="tag">工具浮层 · 回滚搜索</span>Ctrl+F:实时计数 + 当前项强调;铁律 8——输出持续流入可见<br><code>terminal-search.html · HTML 轨</code></figcaption></figure>
   </div>
 
-  <h2>六、方法论 / Token</h2>
+  <h2>六、多端适配(Android 派生容器)</h2>
+  <p class="flow">阅读动线:铁律 5 同构验收——底部 Tab Bar 与桌面活动栏同名同图标同序(NAV_ITEMS 单源)→ ① 终端 → ② 主机库(列表 + FAB)→ ③ 块详情(push 保留 Tab Bar)</p>
+  <div class="col">
+    <figure><iframe loading="lazy" style="height:1080px" src="terminal-mobile.html"></iframe>
+      <figcaption><span class="tag t-multi">Android · 终端(Tab 1)</span>应用栏会话名 + 全宽块流 + NL 输入贴 Tab Bar<br><code>terminal-mobile.html · HTML 轨</code></figcaption></figure>
+    <figure><iframe loading="lazy" style="height:1080px" src="sessions-hosts-mobile.html"></iframe>
+      <figcaption><span class="tag t-multi">Android · 主机库(Tab 2)</span>分段同源 + 分组窄列卡 + FAB 新建<br><code>sessions-hosts-mobile.html · HTML 轨</code></figcaption></figure>
+    <figure><iframe loading="lazy" style="height:1080px" src="block-detail-mobile.html"></iframe>
+      <figcaption><span class="tag t-multi">Android · 块详情(push)</span>‹ 返回前导位 + push 保留 Tab Bar;审计轨迹只读回放<br><code>block-detail-mobile.html · HTML 轨</code></figcaption></figure>
+  </div>
+
+  <h2>七、方法论 / Token</h2>
   <p class="flow">阅读动线:设计原则 → Token 全量在 tokens.json(此处仅摘要)</p>
   <div class="tok">铁律:① 层级 ≤3 ② PTY 常驻,回终端 ≤1 步 ③ 块单例两呈现,数据唯一 ④ 目的地平级不内展 ⑤ 同名同图标换容器(手机 Tab ↔ 桌面活动栏) ⑥ 常驻工具 ≤5 ⑦ AI 上下文来源透明,未配模型=引导态 ⑧ 浮层不抢终端焦点</div>
   <div class="tok">主题:深色优先(<code>:root</code>);语义 token 换值不换名;终端面 <code>bg-term</code> 恒深;CRT 主题族为 token 之上的皮肤层</div>

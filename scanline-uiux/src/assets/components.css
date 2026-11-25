@@ -141,6 +141,19 @@ body{margin:0;background:var(--bg-base);display:flex;flex-direction:column;align
   color:var(--ink-4)}
 .ab.on{background:var(--c-tint);color:var(--c-primary)}
 
+/* 手机派生容器(Android;铁律 5 同构:sl-tabbar 与桌面 sl-actbar 共用 NAV_ITEMS 单源) */
+.mstage{position:relative;width:390px;height:844px;background:var(--bg-base);color:var(--ink-1);
+  border:1px solid var(--sep);border-radius:28px;overflow:hidden;box-sizing:border-box}
+.appbar{position:absolute;top:0;left:0;right:0;height:56px;display:flex;align-items:center;gap:10px;
+  padding:0 16px;background:var(--bg-elevated);border-bottom:1px solid var(--sep);z-index:4}
+.ab-title{font-size:16px;font-weight:700;color:var(--ink-title)}
+.tabbar{position:absolute;left:0;right:0;bottom:0;height:64px;background:var(--bg-elevated);
+  border-top:1px solid var(--sep);display:flex;align-items:stretch;z-index:4}
+.tbb{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+  font-size:10px;color:var(--ink-4)}
+.tbb.on{color:var(--c-primary)}
+.tbb-l{line-height:1}
+
 /* 块流主表面(C 方案骨架;全屏程序触发「全屏接管」态临时恢复传统网格) */
 .inputzone{position:absolute;padding:12px 14px;background:var(--bg-card);
   border-bottom:1px solid var(--sep);display:flex;align-items:flex-start;gap:10px;z-index:3}
