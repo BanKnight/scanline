@@ -111,6 +111,13 @@ Scanline 窗口
 **铁律 8**:浮层获得键入焦点但输出持续流入可见;Enter = 下一处、⇧Enter = 上一处、Esc = 关闭并回提示符(焦点无缝归还终端);状态栏同步计数。
 **文件**:`terminal-search.html`。
 
+### 4.2 会话内工具浮层:性能 HUD(特性 27)
+
+**触发**:状态栏「输入延迟」段点开展开,再点收起——无新增快捷键;锚定状态栏上方右角,不遮块流内容。
+**结构**:六项指标——输入延迟 p50/p99(「快是特性」的可量化承诺)/ 渲染帧率与单元格绘制 / PTY 吞吐 / 网格与渲染器(平台原生文字引擎)/ 内存;展开源高亮(状态栏延迟段变品牌底色带 ▲)——浮层与状态的因果可见。
+**定位**:面向极客的透明度,也是我们自己的回归测试工具;铁律 8——悬浮可见不抢输入焦点。
+**文件**:`terminal-hud.html`。
+
 ## 5. 块历史视图 + 块详情
 
 **块历史**(`blocks-history.html`):搜索(命令/输出/目录)+ 筛选 chips(全部/成功/失败/收藏 + 会话筛选)+ 管理卡片(元数据:退出码/来源会话/耗时/收藏)。作用域 = 跨会话全库——与终端视图的会话内输出是**两个作用域**,分工写明。
@@ -120,7 +127,7 @@ Scanline 窗口
 
 ## 6. 全局浮层
 
-**命令面板**(`palette.html`):Ctrl+K(手机=悬浮球)唤起,任何视图可用;三合一输入,作用域显式分工:命令执行 / NL 生成(**必须预览确认**) / 块检索。命令列表来自命令注册表——由各插件注册,面板不内置具体命令。
+**命令面板**(`palette.html`):Ctrl+K(手机=悬浮球,→ `palette-mobile.html` §7.6 容器)唤起,任何视图可用;三合一输入,作用域显式分工:命令执行 / NL 生成(**必须预览确认**) / 块检索。命令列表来自命令注册表——由各插件注册,面板不内置具体命令。
 **执行审批**(`trust-approval.html`):触发 = agent/插件请求执行需审批命令。结构:红头(来源+会话+任务依据)→ 命令 → 影响预览(自然语言+事实)→ 三选(本次允许/加入白名单(可撤销)/拒绝)→ 审计落档。阻塞执行但输出可见(铁律 8)。
 **设计理由**:对抗 agent 幻觉/谎报(P11;行业空位 G5)——解释可以随便给,执行必须过闸。
 
@@ -185,7 +192,7 @@ Scanline 窗口
 **容器映射**:窗口 chrome → `sl-appbar`(Material:leading 前导位 = 返回/导航件 + 左对齐标题 + 右侧动作);活动栏 → 底部 Tab Bar(图标 + 文字标签);桌面会话标签条 → 收敛为应用栏当前会话名(切换/新建走 ⋯);工具条「＋」→ FAB;push 保留 Tab Bar(Navigation Stack,铁律 1 回终端 = 直接点终端 Tab)。
 **画布**:`.mstage` 390×844(组件 css 布局原语);风格 = Material 3 表面(§7.0 映射),结构唯一。
 **触控纪律**:行/钮触控目标 ≥44px;块内快捷动作与桌面逐项一致,不因端裁功能。
-**页面**:`terminal-mobile.html`(Tab 1 终端)· `sessions-hosts-mobile.html`(Tab 2 主机库,列表 + FAB)· `block-detail-mobile.html`(块历史 Tab 内 push,审计轨迹只读回放)。
+**页面**:`terminal-mobile.html`(Tab 1 终端)· `sessions-hosts-mobile.html`(Tab 2 主机库,列表 + FAB)· `block-detail-mobile.html`(块历史 Tab 内 push,审计轨迹只读回放)· `palette-mobile.html`(命令面板悬浮球展开态:全屏 dim + 底部 sheet,三合一输入与桌面同源)。
 
 ## 8. 数据模型与实现要点
 
@@ -235,7 +242,7 @@ Theme   { id, name, accent_ref, scanlines, cursor_anim }   // 皮肤层 = 语义
 
 ### 10.2 资产索引(域词表登记)
 域词表(8):`terminal / blocks / palette / trust / agent / settings / themes / sessions`。
-当前资产:`01-ia-flow.svg`(§2)· `rail-terminal-view.html`(§4 基准)· `blocks-history.html`(§5)· `block-detail.html`(§5)· `blocks-history-empty.html` / `blocks-history-noresult.html`(§5 空态)· `sessions-hosts.html` / `sessions-hosts-keys.html` / `sessions-host-detail.html`(§6.2)· `settings.html`(§3/§5)· `settings-appearance.html`(§3.2)· `settings-behavior.html` / `settings-keys.html` / `settings-about.html`(§3.3)· `themes-tryon.html`(§6.3)· `palette.html`(§6)· `trust-approval.html`(§6)· `sessions-file.html` / `sessions-tunnel.html` / `sessions-rdp.html` / `agent-pane.html`(§6.1)· `terminal-{idle,streaming,ghost,block-fail,ai-explain,disconnect,takeover}.html`(§4 矩阵)· `terminal-search.html`(§4.1)· `terminal-mobile.html` / `sessions-hosts-mobile.html` / `block-detail-mobile.html`(§7.6 Android 派生容器)。探索稿(不作交付):`_drafts/settings-plugins.html`(§3.4)。
+当前资产:`01-ia-flow.svg`(§2)· `rail-terminal-view.html`(§4 基准)· `blocks-history.html`(§5)· `block-detail.html`(§5)· `blocks-history-empty.html` / `blocks-history-noresult.html`(§5 空态)· `sessions-hosts.html` / `sessions-hosts-keys.html` / `sessions-host-detail.html`(§6.2)· `settings.html`(§3/§5)· `settings-appearance.html`(§3.2)· `settings-behavior.html` / `settings-keys.html` / `settings-about.html`(§3.3)· `themes-tryon.html`(§6.3)· `palette.html`(§6)· `trust-approval.html`(§6)· `sessions-file.html` / `sessions-tunnel.html` / `sessions-rdp.html` / `agent-pane.html`(§6.1)· `terminal-{idle,streaming,ghost,block-fail,ai-explain,disconnect,takeover}.html`(§4 矩阵)· `terminal-search.html`(§4.1)· `terminal-hud.html`(§4.2)· `terminal-mobile.html` / `sessions-hosts-mobile.html` / `block-detail-mobile.html` / `palette-mobile.html`(§7.6 Android 派生容器)。探索稿(不作交付):`_drafts/settings-plugins.html`(§3.4)。
 命名法:`{域}-{语义名}[-{状态}][-{端}]`;基准端 = Windows 桌面(偏离技能默认 iPhone 的理由:开发/验收主平台 + 终端主力形态;手机容器为 Android 派生)。
 
 ### 10.3 快捷键总表(桌面;已查重)
