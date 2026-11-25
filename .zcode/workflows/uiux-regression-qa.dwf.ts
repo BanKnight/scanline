@@ -186,9 +186,12 @@ for (const [p, s] of Object.entries(seq)) {
 for (const p of htmls) {
   if (base(p) === "index.html") continue;
   if (migratedSet.has(p)) {
-    const m = /<sl-actbar[^>]*active="([\w-]+)"/.exec(pageText[p] ?? "");
-    if (!m) mech.push({ rule: "A-图标序列", where: `${p}`, detail: "页面缺 sl-actbar(应用级 chrome 常驻要求;组件化后活动栏由组件承担)", evidence: "源码无 <sl-actbar 标签" });
-    else if (!ACT_ITEMS.has(m[1] ?? "")) mech.push({ rule: "A-图标序列", where: `${p}`, detail: `sl-actbar active="${m[1]}" 非法(允许值:terminal/hosts/history/settings)`, evidence: "" });
+    // 铁律 5 双容器:桌面 = sl-actbar,Android 派生容器 = sl-tabbar(同一 NAV_ITEMS 单源)——二者居一即可
+    const m = /<sl-actbar[^>]*active="([\w-]+)"/.exec(pageText[p] ?? "")
+      ?? /<sl-tabbar[^>]*active="([\w-]+)"/.exec(pageText[p] ?? "");
+    const which = /<sl-actbar[^>]*active=/.test(pageText[p] ?? "") ? "sl-actbar" : "sl-tabbar";
+    if (!m) mech.push({ rule: "A-图标序列", where: `${p}`, detail: "页面缺 sl-actbar/sl-tabbar(应用级 chrome 常驻要求;铁律 5 双容器)", evidence: "源码无 <sl-actbar/<sl-tabbar 标签" });
+    else if (!ACT_ITEMS.has(m[1] ?? "")) mech.push({ rule: "A-图标序列", where: `${p}`, detail: `${which} active="${m[1]}" 非法(允许值:terminal/hosts/history/settings)`, evidence: "" });
   } else if (!seq[p]) {
     mech.push({ rule: "A-图标序列", where: `${p}`, detail: "页面缺活动栏(应用级 chrome 常驻要求)", evidence: "grep class=\"ab 无命中" });
   }
@@ -322,11 +325,12 @@ phase("渲染全部页面截图");
 const jobs: { page: string; theme: string; pngRel: string; cmd: string }[] = [];
 for (const p of renderPages) {
   const b = base(p);
+  // 视口高按页型:手机页(mstage 844 + 面板)需 1320;桌面页与 index 壳层统一 920(不渲染超长巨图)
+  const vh = /-mobile\.html$/.test(p) ? 1320 : 920;
   for (const t of THEMES) {
     const rel = pngFor(b, t);
     const url = `file://${WS}${p}` + (t === "light" ? "?theme=light" : "");
-    // 全部页面统一 1300×920 视口:index.html 是 iframe 图集壳层,内嵌页已各自单独截图,不渲染超长巨图
-    const cmd = `"${EDGE}" --headless=new --disable-gpu --hide-scrollbars --window-size=1300,920 --virtual-time-budget=5000 --screenshot="${ROOT}${rel}" "${url}"`;
+    const cmd = `"${EDGE}" --headless=new --disable-gpu --hide-scrollbars --window-size=1300,${vh} --virtual-time-budget=5000 --screenshot="${ROOT}${rel}" "${url}"`;
     jobs.push({ page: b, theme: t, pngRel: rel, cmd });
   }
 }
@@ -484,6 +488,7 @@ return {
   notCovered: [
     ...(SUBSET.length ? [`子集模式:其余 ${htmls.length - renderPages.length} 页本轮未渲染未审(子页面先行阶段;全量门禁另行运行)`] : []),
     "SVG 轨(01-ia-flow.svg)不在渲染审查范围(仅 HTML 轨)",
+    "index.html 整页 30000px 级深滚动渲染存在无头 Edge 栅格化丢块伪影(2026-11-24 门禁复核判定为仪器伪影;真实视口与 920 门禁截图均正常),不作为页面缺陷",
     "index.html 图集内 iframe 的主题联动 postMessage 未做端到端验证(仅图集自身静态布局,窗口高度固定)",
     "渲染经由渲染子代理的 Bash 执行——world.run 沙箱无法启动 GUI 子系统进程,已实测两个命令变体均静默退出",
     "像素级字体渲染差异不做判定(多端字体策略:一致性看字阶/字重/行高)",
