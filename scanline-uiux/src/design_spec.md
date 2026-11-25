@@ -74,7 +74,14 @@ Scanline 窗口
 **动线**:主题行 / Ctrl+Shift+T / 终端 ⋯ → 主题试穿 cover(→ §6.3)——试穿确认后才写配置,不裸切。
 **文件**:`settings-appearance.html`。
 
-### 3.3 设置 › 插件管理页(微内核的管理面;**探索稿阶段**)
+### 3.3 设置 › 其余组页(终端行为 / 快捷键 / 关于)
+
+与外观页同构(组内容页,各自组 active):
+**终端行为**(`settings-behavior.html`):「光标与滚动」(光标样式三段覆盖层[主题族给默认,闪烁随样式]/ 回滚缓冲区档位 / 跟随输出——上滚即暂停跟随、出现回到底部浮标)+「鼠标」(选中即复制 / 右键粘贴)+「会话启动」(默认 shell / 启动目录 / 恢复上次会话)。
+**快捷键**(`settings-keys.html`):§10.3 总表的 UI 化——全局/会话内两组行列表,每行动作 + kbd 键帽 + 改键 chev;点行进录制态,冲突保存即提示,全表唯一由设置层保证;Esc 一键两义按上下文分派不改键。
+**关于**(`settings-about.html`):品牌块(提示符字形 + 定位三句「免订阅/无遥测」立场常驻)+ 版本组(nightly 通道,检查更新不自动安装)+ 开源组(仓库 / MIT / 组件致谢:nsh·portable-pty·IronRDP·CRT 主题族)+ 诊断组(日志导出声明「不含命令输出内容」/ 配置目录直通 TOML)。
+
+### 3.4 设置 › 插件管理页(微内核的管理面;**探索稿阶段**)
 
 **状态**:插件功能设计未定型,管理页以探索稿暂存 `_drafts/settings-plugins.html`,不作交付;插件功能设计确认后收编(骨架/组件已验证可用)。
 **文件**:`settings.html`;间距遵守 4/8 节奏(容器 20/24)。
@@ -228,7 +235,7 @@ Theme   { id, name, accent_ref, scanlines, cursor_anim }   // 皮肤层 = 语义
 
 ### 10.2 资产索引(域词表登记)
 域词表(8):`terminal / blocks / palette / trust / agent / settings / themes / sessions`。
-当前资产:`01-ia-flow.svg`(§2)· `rail-terminal-view.html`(§4 基准)· `blocks-history.html`(§5)· `block-detail.html`(§5)· `blocks-history-empty.html` / `blocks-history-noresult.html`(§5 空态)· `sessions-hosts.html` / `sessions-hosts-keys.html` / `sessions-host-detail.html`(§6.2)· `settings.html`(§3/§5)· `settings-appearance.html`(§3.2)· `themes-tryon.html`(§6.3)· `palette.html`(§6)· `trust-approval.html`(§6)· `sessions-file.html` / `sessions-tunnel.html` / `sessions-rdp.html` / `agent-pane.html`(§6.1)· `terminal-{idle,streaming,ghost,block-fail,ai-explain,disconnect,takeover}.html`(§4 矩阵)· `terminal-search.html`(§4.1)· `terminal-mobile.html` / `sessions-hosts-mobile.html` / `block-detail-mobile.html`(§7.6 Android 派生容器)。探索稿(不作交付):`_drafts/settings-plugins.html`(§3.3)。
+当前资产:`01-ia-flow.svg`(§2)· `rail-terminal-view.html`(§4 基准)· `blocks-history.html`(§5)· `block-detail.html`(§5)· `blocks-history-empty.html` / `blocks-history-noresult.html`(§5 空态)· `sessions-hosts.html` / `sessions-hosts-keys.html` / `sessions-host-detail.html`(§6.2)· `settings.html`(§3/§5)· `settings-appearance.html`(§3.2)· `settings-behavior.html` / `settings-keys.html` / `settings-about.html`(§3.3)· `themes-tryon.html`(§6.3)· `palette.html`(§6)· `trust-approval.html`(§6)· `sessions-file.html` / `sessions-tunnel.html` / `sessions-rdp.html` / `agent-pane.html`(§6.1)· `terminal-{idle,streaming,ghost,block-fail,ai-explain,disconnect,takeover}.html`(§4 矩阵)· `terminal-search.html`(§4.1)· `terminal-mobile.html` / `sessions-hosts-mobile.html` / `block-detail-mobile.html`(§7.6 Android 派生容器)。探索稿(不作交付):`_drafts/settings-plugins.html`(§3.4)。
 命名法:`{域}-{语义名}[-{状态}][-{端}]`;基准端 = Windows 桌面(偏离技能默认 iPhone 的理由:开发/验收主平台 + 终端主力形态;手机容器为 Android 派生)。
 
 ### 10.3 快捷键总表(桌面;已查重)
