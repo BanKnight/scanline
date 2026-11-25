@@ -65,7 +65,7 @@ code{font:12px var(--font-mono);color:var(--ink-3)}
   <h1>Scanline · UI/UX 设计图集<span>v1.0 · 第一批确认版</span>
     <span class="segc"><span data-v="dark" class="on">深色</span><span data-v="light">浅色</span></span></h1>
   <p class="sub">AI-native 终端 · Windows 桌面基准(结构唯一,风格随平台)· 配套 <code>design_spec.md</code> + <code>tokens.json</code></p>
-  <span class="badge">27 页(结构总图 1 + 应用视图 9 + 会话类型 4 + 全局浮层 2 + 状态矩阵 7 + 工具浮层 1 + 多端适配 3)· 第一批确认版</span>
+  <span class="badge">29 页(结构总图 1 + 应用视图 11 + 会话类型 4 + 全局浮层 2 + 状态矩阵 7 + 工具浮层 1 + 多端适配 3)· 第一批确认版</span>
 
   <h2>一、结构总览</h2>
   <p class="flow">阅读动线:应用层活动栏(会话之外)→ 终端视图 / 块历史视图 / 设置视图 → 全局浮层;箭头颜色区分 push / cover / sheet / popover</p>
@@ -93,6 +93,10 @@ code{font:12px var(--font-mono);color:var(--ink-3)}
       <figcaption><span class="tag">⑧ 应用视图 · 设置›外观</span>CRT 主题族(色样强调色 = 皮肤层重映射)+ 深浅分段 + 扫描线/字体<br><code>settings-appearance.html · HTML 轨</code></figcaption></figure>
     <figure><iframe loading="lazy" style="height:960px" src="themes-tryon.html"></iframe>
       <figcaption><span class="tag">⑨ cover · 主题试穿</span>三主题并排预览(完整终端表面);应用才写 TOML——试穿不生效<br><code>themes-tryon.html · HTML 轨</code></figcaption></figure>
+    <figure><iframe loading="lazy" style="height:960px" src="blocks-history-empty.html"></iframe>
+      <figcaption><span class="tag">状态 · 块历史空库</span>引导而非报错:表意图标 + 价值说明 + 唯一 CTA「打开终端」<br><code>blocks-history-empty.html · HTML 轨</code></figcaption></figure>
+    <figure><iframe loading="lazy" style="height:960px" src="blocks-history-noresult.html"></iframe>
+      <figcaption><span class="tag">状态 · 检索无结果</span>检索词保留 + 状态栏区分「检索 0 / 全库 N」;唯一 CTA「清除筛选」<br><code>blocks-history-noresult.html · HTML 轨</code></figcaption></figure>
   </div>
 
   <h2>三、会话类型视图</h2>

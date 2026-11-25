@@ -1,9 +1,9 @@
 # Scanline · 导航架构与交互规格说明书
 
-> 版本:v1.0(2026-11-09,第一批确认版)｜ 取代:无(首版)
+> 版本:v1.5(2026-11-24,第五批增补版;v1.0=2026-11-09 第一批 13 页确认版,此后四批增补见 §10.4 台账)
 > 交付对象:实现 AI / 开发
 > 设计语言:Apple Human Interface Guidelines 基线(SF Pro/苹方、SF Symbols、原生控件)——**按平台落地各自风格**(见 §7.0 平台风格映射),结构唯一、不强制外观统一
-> 配套资产:`index.html`(图集,含深浅主题联动)+ 16 个 HTML 轨页面原型 + `01-ia-flow.svg`(SVG 轨)+ `tokens.json`
+> 配套资产:`index.html`(图集,含深浅主题联动)+ 29 个 HTML 轨页面原型(含 3 页 Android 派生容器)+ `01-ia-flow.svg` 双主题(SVG 轨)+ `tokens.json`;探索稿 `_drafts/` 不计入交付
 > 冲突时以本文件文字为准;本文未覆盖处遵循 nsh 官方《设计指南》(platform-first 原则)
 
 ## 0. 如何使用本规格
@@ -107,6 +107,7 @@ Scanline 窗口
 ## 5. 块历史视图 + 块详情
 
 **块历史**(`blocks-history.html`):搜索(命令/输出/目录)+ 筛选 chips(全部/成功/失败/收藏 + 会话筛选)+ 管理卡片(元数据:退出码/来源会话/耗时/收藏)。作用域 = 跨会话全库——与终端视图的会话内输出是**两个作用域**,分工写明。
+**空态两分**(状态细化,一态一页):**空库**(`blocks-history-empty.html`)= 引导而非报错(铁律 7 同范式)——表意图标 + 陈述 + 价值说明 + 唯一 CTA「打开终端」(一步回终端,铁律 2);**检索无结果**(`blocks-history-noresult.html`)= 检索词保留在框、状态栏区分「检索 0 / 全库 N」(子集为空 ≠ 库空),唯一 CTA「清除筛选」——两态共用一套空态词汇(图标 + 陈述 + 说明 + 单 CTA)。
 **块详情**(`block-detail.html`,push):‹ 返回 + 标题 + 对象 ⋯(收藏/复制命令/导出/删除)→ 元数据 chips → 命令 → 输出全文 → AI 解释(只依据本块)→ 审计轨迹(创建/审批/执行/退出/AI 生成,时间轴)。
 **设计理由**:铁律 3 的两种呈现;审计轨迹是信任基础设施的回放面。
 
@@ -156,6 +157,8 @@ Scanline 窗口
 | Linux | GTK 主题跟随 | GNOME HIG | nsh GTK4 原生 |
 | Android | Material 3 表面 | 触摸目标/安全区/返回手势 | nsh 原生视图 |
 | Web | CSS backdrop-filter(原型即此) | 指针/触摸自适应 | HTML/CSS |
+
+**Web 同形核验(2026-11-24 结论)**:本包 HTML 原型即 Web 端同形基准——全部页面浏览器 file:// 直开即 Web 形态,历轮门禁深浅双主题渲染通过;`theme.js` 主题运行时 + tokens.css 语义 token 即 Web 端换肤层,无需独立 Web 页面批次。
 | TUI(fast-follow) | 终端配色 | 整数 Cell、键盘优先 | ratatui 后端 |
 
 ### 7.1 字阶
@@ -225,7 +228,7 @@ Theme   { id, name, accent_ref, scanlines, cursor_anim }   // 皮肤层 = 语义
 
 ### 10.2 资产索引(域词表登记)
 域词表(8):`terminal / blocks / palette / trust / agent / settings / themes / sessions`。
-当前资产:`01-ia-flow.svg`(§2)· `rail-terminal-view.html`(§4 基准)· `blocks-history.html`(§5)· `block-detail.html`(§5)· `sessions-hosts.html` / `sessions-hosts-keys.html` / `sessions-host-detail.html`(§6.2)· `settings.html`(§3/§5)· `settings-appearance.html`(§3.2)· `themes-tryon.html`(§6.3)· `palette.html`(§6)· `trust-approval.html`(§6)· `sessions-file.html` / `sessions-tunnel.html` / `sessions-rdp.html` / `agent-pane.html`(§6.1)· `terminal-{idle,streaming,ghost,block-fail,ai-explain,disconnect,takeover}.html`(§4 矩阵)· `terminal-search.html`(§4.1)· `terminal-mobile.html` / `sessions-hosts-mobile.html` / `block-detail-mobile.html`(§7.6 Android 派生容器)。探索稿(不作交付):`_drafts/settings-plugins.html`(§3.3)。
+当前资产:`01-ia-flow.svg`(§2)· `rail-terminal-view.html`(§4 基准)· `blocks-history.html`(§5)· `block-detail.html`(§5)· `blocks-history-empty.html` / `blocks-history-noresult.html`(§5 空态)· `sessions-hosts.html` / `sessions-hosts-keys.html` / `sessions-host-detail.html`(§6.2)· `settings.html`(§3/§5)· `settings-appearance.html`(§3.2)· `themes-tryon.html`(§6.3)· `palette.html`(§6)· `trust-approval.html`(§6)· `sessions-file.html` / `sessions-tunnel.html` / `sessions-rdp.html` / `agent-pane.html`(§6.1)· `terminal-{idle,streaming,ghost,block-fail,ai-explain,disconnect,takeover}.html`(§4 矩阵)· `terminal-search.html`(§4.1)· `terminal-mobile.html` / `sessions-hosts-mobile.html` / `block-detail-mobile.html`(§7.6 Android 派生容器)。探索稿(不作交付):`_drafts/settings-plugins.html`(§3.3)。
 命名法:`{域}-{语义名}[-{状态}][-{端}]`;基准端 = Windows 桌面(偏离技能默认 iPhone 的理由:开发/验收主平台 + 终端主力形态;手机容器为 Android 派生)。
 
 ### 10.3 快捷键总表(桌面;已查重)
@@ -241,5 +244,5 @@ Theme   { id, name, accent_ref, scanlines, cursor_anim }   // 皮肤层 = 语义
 | Esc | 关闭浮层 / 退出全屏接管 |
 
 ### 10.4 待办批次(确认第一批后)
-块历史空态细化 · Web 同形核验 · 插件管理页(探索稿已绘 `_drafts/`,待插件功能设计定型后收编,§3.3)
-(已完成:v1.0 波的类型选择菜单 / SFTP / 隧道 / RDP 视图;2026-11-22 增补主机库三页(§6.2)与主题试穿批次(§3.2/§6.3);2026-11-23 增补回滚搜索(§4.1)与 Android 派生容器三页(§7.6))
+插件管理页(探索稿已绘 `_drafts/`,待插件功能设计定型后收编,§3.3)
+(已完成:v1.0 波的类型选择菜单 / SFTP / 隧道 / RDP 视图;2026-11-22 增补主机库三页(§6.2)与主题试穿批次(§3.2/§6.3);2026-11-23 增补回滚搜索(§4.1)与 Android 派生容器三页(§7.6);2026-11-24 增补块历史空态两页(§5)并完成 Web 同形核验(§7.0 结论:HTML 原型即 Web 同形基准,无需独立批次))

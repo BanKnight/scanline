@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<title>块历史 · 空库引导态 — HTML 轨</title>
+<link rel="stylesheet" href="assets/tokens.css">
+<link rel="stylesheet" href="assets/components.css">
+<style>/* 仅本页样式:空库引导态(检索/筛选骨架同基准页;空态卡居中) */
+.viewarea{position:absolute;top:36px;left:48px;right:0;bottom:28px}
+.chips{display:flex;gap:8px;padding:12px 16px 4px}
+.empty{position:absolute;top:190px;left:0;right:0;display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center}
+.empty sl-icon{color:var(--ink-dis)}
+.et{font-size:15px;font-weight:700;color:var(--ink-title)}
+.es{font-size:12.5px;color:var(--ink-3);max-width:420px;line-height:1.7}
+</style>
+<script src="assets/theme.js"></script>
+<script src="assets/vendor/vue.global.prod.js"></script>
+<script src="assets/vendor/tailwind.browser.js"></script>
+</head>
+<body>
+
+<div id="app">
+
+<div class="stagewin">
+
+  <sl-captionbar title="Scanline"></sl-captionbar>
+  <sl-actbar active="history"></sl-actbar>
+
+  <div class="viewarea">
+    <div class="search"><sl-icon name="search" size="15"></sl-icon>检索命令 / 输出 / 目录…</div>
+    <div class="chips">
+      <sl-chip style="background:var(--c-tint);color:var(--c-primary)">全部 0</sl-chip>
+      <sl-chip>成功 0</sl-chip>
+      <sl-chip>失败 0</sl-chip>
+      <sl-chip>收藏 0</sl-chip>
+      <span class="grow"></span>
+      <sl-chip>会话 ▾</sl-chip>
+    </div>
+
+    <!-- 空库引导态:不报错,指路(铁律 7 同范式) -->
+    <div class="empty">
+      <sl-icon name="clock" size="44"></sl-icon>
+      <div class="et">块历史还是空的</div>
+      <div class="es">在终端执行的每条命令都会自动归档为块——跨会话检索、重跑、追溯</div>
+      <sl-chip style="background:var(--c-tint);color:var(--c-primary)">打开终端</sl-chip>
+    </div>
+  </div>
+
+  <sl-statusbar>
+    <span>块历史</span>
+    <span>0 条</span>
+    <span class="grow"></span>
+    <span>Phosphor CRT</span>
+  </sl-statusbar>
+
+  <sl-pin n="1" style="top:204px;left:12px"></sl-pin>
+  <sl-pin n="2" style="top:255px;left:1000px"></sl-pin>
+  <sl-pin n="3" style="top:430px;left:700px"></sl-pin>
+</div>
+
+<sl-notes wide title="编号说明(与图内 pin 一一对应)—— 块历史 · 空库引导态(状态细化)">
+  <li>活动栏块历史 active——骨架与基准页逐字节一致(检索 + 筛选 chips + 计数),仅内容区切换为空态卡</li>
+  <li>空态 = 引导而非报错(铁律 7 同范式):表意图标 + 一句陈述 + 一句价值说明,不出现「错误/无数据」式冷文案</li>
+  <li>「打开终端」= 唯一 CTA:一步回终端(铁律 2),块产生后本页自动有数据——空态不设第二动作</li>
+</sl-notes>
+
+</div>
+<script src="assets/components.js"></script>
+</body>
+</html>
