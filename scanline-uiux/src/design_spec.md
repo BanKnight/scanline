@@ -3,7 +3,7 @@
 > 版本:v1.6(2026-11-27,范围修订版——移除 TUI 宿主形态预留,页面计数校正;v1.5=2026-11-24 第五批增补,v1.0=2026-11-09 第一批 13 页确认版,历轮见 §10.4 台账)
 > 交付对象:实现 AI / 开发
 > 设计语言:Apple Human Interface Guidelines 基线(SF Pro/苹方、SF Symbols、原生控件)——**按平台落地各自风格**(见 §7.0 平台风格映射),结构唯一、不强制外观统一
-> 配套资产:`index.html`(图集,含深浅主题联动)+ 37 个 HTML 轨页面原型(29 桌面 + 7 Android 派生容器 + 1 iOS HIG 对照稿)+ `01-ia-flow.svg` 双主题(SVG 轨)+ `tokens.json`;探索稿 `_drafts/` 不计入交付
+> 配套资产:`index.html`(图集,含深浅主题联动)+ 39 个 HTML 轨页面原型(29 桌面 + 9 Android 派生容器 + 1 iOS HIG 对照稿)+ `01-ia-flow.svg` 双主题(SVG 轨)+ `tokens.json`;探索稿 `_drafts/` 不计入交付
 > 冲突时以本文件文字为准;本文未覆盖处遵循 nsh 官方《设计指南》(platform-first 原则)
 
 ## 0. 如何使用本规格
@@ -222,7 +222,7 @@ Scanline 窗口
 **画布**:`.mstage` 390×844(组件 css 布局原语);风格 = Material 3 表面(§7.0 映射),结构唯一。
 **触控纪律**:行/钮触控目标 ≥44px;块内快捷动作与桌面逐项一致,不因端裁功能。
 **触控键位栏**(终端会话页;Termux 范式):NL 输入行之下、Tab Bar 之上常驻一条 34px 键位栏——Esc / Ctrl / Tab / ←↑↓→ / 常用符号(`-` `|` 等),补软键盘缺失的修饰与方向键;点按直发字节**不抢输入焦点**(铁律 8);Ctrl 为粘滞修饰键(点按武装高亮,下一键组合,Esc 或再点解除);物理键盘接入时自动隐藏;键位集随 TOML 可配置(特性 7),桌面 §10.3 总表不适用于触控端。iOS 同范式 → 输入附件视图(input accessory view,§7.0)。
-**页面**:`terminal-mobile.html`(Tab 1 终端)· `sessions-hosts-mobile.html`(Tab 2 主机库,列表 + FAB)· `blocks-history-mobile.html`(Tab 3 块历史,检索/筛选/块卡窄列)· `settings-mobile.html`(Tab 4 组列表,点组 push 组内容)· `block-detail-mobile.html`(块历史 Tab 内 push,审计轨迹只读回放)· `agent-pane-mobile.html`(agent 全屏 cover,‹ 关闭一步回终端)· `palette-mobile.html`(命令面板悬浮球展开态:全屏 dim + 底部 sheet,三合一输入与桌面同源)。
+**页面**:`terminal-mobile.html`(Tab 1 终端)· `sessions-file-mobile.html`(文件会话:路径条 + 单列文件表 + 队列收起单行 + 上传 FAB)· `sessions-tunnel-mobile.html`(隧道会话:横幅卡 + 规则卡栈 + 近期事件)· `sessions-hosts-mobile.html`(Tab 2 主机库,列表 + FAB)· `blocks-history-mobile.html`(Tab 3 块历史,检索/筛选/块卡窄列)· `settings-mobile.html`(Tab 4 组列表,点组 push 组内容)· `block-detail-mobile.html`(块历史 Tab 内 push,审计轨迹只读回放)· `agent-pane-mobile.html`(agent 全屏 cover,‹ 关闭一步回终端)· `palette-mobile.html`(命令面板悬浮球展开态:全屏 dim + 底部 sheet,三合一输入与桌面同源)。
 
 ## 8. 数据模型与实现要点
 
@@ -275,7 +275,7 @@ SyncCfg { endpoint, devices[], scope: { hosts, key_meta, settings_toml },
 
 ### 10.2 资产索引(域词表登记)
 域词表(8):`terminal / blocks / palette / trust / agent / settings / themes / sessions`。
-当前资产:`01-ia-flow.svg`(§2)· `rail-terminal-view.html`(§4 基准)· `blocks-history.html`(§5)· `block-detail.html`(§5)· `blocks-history-empty.html` / `blocks-history-noresult.html`(§5 空态)· `sessions-hosts.html` / `sessions-hosts-keys.html` / `sessions-keygen.html` / `host-import.html`(§6.2 迁移动线) / `sessions-host-detail.html`(§6.2)· `settings.html`(§3/§5)· `settings-appearance.html`(§3.2)· `settings-behavior.html` / `settings-keys.html` / `settings-about.html`(§3.3)· `settings-sync.html`(§3.5)· `themes-tryon.html`(§6.3)· `palette.html`(§6)· `trust-approval.html`(§6)· `trust-rules.html`(§6 信任规则管理)· `sessions-file.html` / `sessions-tunnel.html` / `sessions-rdp.html` / `agent-pane.html`(§6.1)· `terminal-{idle,streaming,ghost,block-fail,ai-explain,disconnect,takeover}.html`(§4 矩阵)· `terminal-image.html`(§4.3 图片输出)· `terminal-search.html`(§4.1)· `terminal-hud.html`(§4.2)· `terminal-mobile.html` / `sessions-hosts-mobile.html` / `blocks-history-mobile.html` / `settings-mobile.html` / `block-detail-mobile.html` / `agent-pane-mobile.html` / `palette-mobile.html`(§7.6 Android 派生容器)· `terminal-mobile-ios.html`(§7.0 iOS HIG 对照稿)。探索稿(不作交付):`_drafts/settings-plugins.html`(§3.4)。
+当前资产:`01-ia-flow.svg`(§2)· `rail-terminal-view.html`(§4 基准)· `blocks-history.html`(§5)· `block-detail.html`(§5)· `blocks-history-empty.html` / `blocks-history-noresult.html`(§5 空态)· `sessions-hosts.html` / `sessions-hosts-keys.html` / `sessions-keygen.html` / `host-import.html`(§6.2 迁移动线) / `sessions-host-detail.html`(§6.2)· `settings.html`(§3/§5)· `settings-appearance.html`(§3.2)· `settings-behavior.html` / `settings-keys.html` / `settings-about.html`(§3.3)· `settings-sync.html`(§3.5)· `themes-tryon.html`(§6.3)· `palette.html`(§6)· `trust-approval.html`(§6)· `trust-rules.html`(§6 信任规则管理)· `sessions-file.html` / `sessions-tunnel.html` / `sessions-rdp.html` / `agent-pane.html`(§6.1)· `terminal-{idle,streaming,ghost,block-fail,ai-explain,disconnect,takeover}.html`(§4 矩阵)· `terminal-image.html`(§4.3 图片输出)· `terminal-search.html`(§4.1)· `terminal-hud.html`(§4.2)· `terminal-mobile.html` / `sessions-file-mobile.html` / `sessions-tunnel-mobile.html` / `sessions-hosts-mobile.html` / `blocks-history-mobile.html` / `settings-mobile.html` / `block-detail-mobile.html` / `agent-pane-mobile.html` / `palette-mobile.html`(§7.6 Android 派生容器)· `terminal-mobile-ios.html`(§7.0 iOS HIG 对照稿)。探索稿(不作交付):`_drafts/settings-plugins.html`(§3.4)。
 命名法:`{域}-{语义名}[-{状态}][-{端}]`;基准端 = Windows 桌面(偏离技能默认 iPhone 的理由:开发/验收主平台 + 终端主力形态;手机容器为 Android 派生)。
 
 ### 10.3 快捷键总表(桌面;已查重)
