@@ -325,8 +325,8 @@ phase("渲染全部页面截图");
 const jobs: { page: string; theme: string; pngRel: string; cmd: string }[] = [];
 for (const p of renderPages) {
   const b = base(p);
-  // 视口高按页型:手机页(mstage 844 + 面板)需 1320;桌面页与 index 壳层统一 920(不渲染超长巨图)
-  const vh = /-mobile\.html$/.test(p) ? 1320 : 920;
+  // 视口高按页型:手机页(mstage 844 + 面板;含 -mobile-ios 对照稿)需 1320;桌面页与 index 壳层统一 920
+  const vh = /-mobile/.test(p) ? 1320 : 920;
   for (const t of THEMES) {
     const rel = pngFor(b, t);
     const url = `file://${WS}${p}` + (t === "light" ? "?theme=light" : "");
