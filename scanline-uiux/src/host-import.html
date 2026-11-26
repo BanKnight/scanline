@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<title>主机库 · 导入 — HTML 轨</title>
+<link rel="stylesheet" href="assets/tokens.css">
+<link rel="stylesheet" href="assets/components.css">
+<style>/* 仅本页样式:SSH 迁移动线(push 自主机库 import 钮;骨架自 block-detail 同构) */
+.dh{position:absolute;top:36px;left:48px;right:0;height:44px;display:flex;align-items:center;gap:10px;
+  padding:0 16px;border-bottom:1px solid var(--sep);z-index:4}
+.vbody{position:absolute;top:80px;left:48px;right:0;bottom:28px;overflow:auto;padding:0 16px 16px}
+.dback{color:var(--c-primary);font-size:14px;font-weight:600}
+.dt{font-size:15px;font-weight:700;color:var(--ink-title)}
+.dsec{margin:14px 0 0}
+.dsec-h{display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;color:var(--ink-2);margin-bottom:8px}
+.vbody .rows{margin:0}
+.src{font:600 13px var(--font-mono);color:var(--ink-1)}
+.hn{font-size:13.5px;font-weight:600;color:var(--ink-title)}
+.kgen{display:flex;align-items:center;justify-content:center;gap:10px;height:46px;margin-top:16px;
+  border-radius:var(--r-input);background:var(--c-primary);color:var(--c-on-accent);
+  font-size:14px;font-weight:700}
+</style>
+<script src="assets/theme.js"></script>
+<script src="assets/vendor/vue.global.prod.js"></script>
+<script src="assets/vendor/tailwind.browser.js"></script>
+</head>
+<body>
+
+<div id="app">
+
+<div class="stagewin">
+
+  <sl-captionbar title="Scanline"></sl-captionbar>
+
+  <sl-actbar active="hosts"></sl-actbar>
+
+  <!-- 导入(push 自主机库 import 钮):返回 + 标题 + 对象菜单 -->
+  <div class="dh">
+    <span class="dback">‹ 主机</span>
+    <span class="dt">导入连接</span>
+    <span class="grow"></span>
+    <span class="chev" style="font-size:18px;color:var(--ink-1)">⋯</span>
+  </div>
+
+  <div class="vbody">
+  <div class="dsec">
+    <div class="dsec-h">来源 <sl-chip>已扫描 3 处</sl-chip></div>
+    <div class="rows">
+      <div class="row"><sl-icon name="folder" size="15" style="color:var(--c-success)"></sl-icon>
+        <span class="grow"><span class="src">~/.ssh</span><br><span class="rs">ssh_config 12 主机 · known_hosts 31 条 · 私钥 3 把</span></span>
+        <sl-chip style="background:color-mix(in srgb,var(--c-success) 14%,transparent);color:var(--c-success-text)">已选</sl-chip></div>
+      <div class="rsep"></div>
+      <div class="row"><sl-icon name="server" size="15" style="color:var(--c-success)"></sl-icon>
+        <span class="grow"><span class="src">PuTTY(注册表)</span><br><span class="rs">8 个会话 · 其中 5 个与 ssh_config 重复</span></span>
+        <sl-chip style="background:color-mix(in srgb,var(--c-success) 14%,transparent);color:var(--c-success-text)">已选</sl-chip></div>
+      <div class="rsep"></div>
+      <div class="row"><sl-icon name="search" size="15" style="color:var(--ink-3)"></sl-icon>
+        <span class="grow"><span class="src">MobaXterm / SecureCRT</span><br><span class="rs">本机未检测到配置</span></span>
+        <sl-chip>未检测到</sl-chip></div>
+    </div>
+  </div>
+
+  <div class="dsec">
+    <div class="dsec-h">预览 <sl-chip>新增 12</sl-chip><sl-chip style="background:color-mix(in srgb,var(--c-warning) 16%,transparent);color:var(--c-warning-text)">冲突 3</sl-chip><span class="grow"></span><span class="chev">全选</span></div>
+    <div class="rows">
+      <div class="row"><sl-icon name="terminal" size="15" style="color:var(--ink-3)"></sl-icon>
+        <span class="grow"><span class="hn">web-prod</span><br><span class="rs">deploy@203.0.113.10:22 · 密钥 ed25519-build</span></span>
+        <sl-chip>新增</sl-chip></div>
+      <div class="rsep"></div>
+      <div class="row"><sl-icon name="terminal" size="15" style="color:var(--ink-3)"></sl-icon>
+        <span class="grow"><span class="hn">db-replica</span><br><span class="rs">readonly@10.0.4.51:22 · 引用 agent</span></span>
+        <sl-chip>新增</sl-chip></div>
+      <div class="rsep"></div>
+      <div class="row"><sl-icon name="terminal" size="15" style="color:var(--ink-3)"></sl-icon>
+        <span class="grow"><span class="hn">home</span><br><span class="rs">与现有「home」地址相同(10.0.0.2:22)——保留两者 / 合并分组</span></span>
+        <sl-chip style="background:color-mix(in srgb,var(--c-warning) 16%,transparent);color:var(--c-warning-text)">冲突 ›</sl-chip></div>
+    </div>
+  </div>
+
+  <div class="kgen"><sl-icon name="import" size="16"></sl-icon>导入所选(12 新增 · 3 冲突按「保留两者」)</div>
+  </div>
+
+  <sl-statusbar>
+    <span>主机库 / 导入</span>
+    <span class="grow"></span>
+    <span>私钥复制入 vault · 不出机器</span>
+  </sl-statusbar>
+
+  <sl-pin n="1" style="top:46px;left:400px"></sl-pin>
+  <sl-pin n="2" style="top:160px;left:1010px"></sl-pin>
+  <sl-pin n="3" style="top:300px;left:1010px"></sl-pin>
+  <sl-pin n="4" style="top:430px;left:640px"></sl-pin>
+  <sl-pin n="5" style="top:485px;left:1010px"></sl-pin>
+</div>
+
+<sl-notes wide title="编号说明(与图内 pin 一一对应)—— 主机库 · 导入(push 自 import 钮;Termius 范式)">
+  <li>push 导航:入口 = 主机库 hbar import 钮;右端 ⋯ = 对象级菜单(重新扫描 / 导出全部为 ssh_config)</li>
+  <li>来源扫描:~/.ssh(ssh_config + known_hosts + 私钥)与 PuTTY 注册表为主,顺带探测 MobaXterm / SecureCRT;重复来源自动去重计数</li>
+  <li>预览三态:新增(直入)/ 冲突(同名或同地址已存在——逐条选「保留两者 | 合并分组」)/ 跳过;私钥引用随主机走,文件复制入本地 vault 不出机器</li>
+  <li>CTA 汇总计数;冲突未处理完不可导入,杜绝静默覆盖——与同步冲突策略(§3.5)同一信任范式</li>
+  <li>known_hosts 指纹随导入落库(§6.2 首连与指纹),导入完成后逐台仍走首次连接指纹确认</li>
+</sl-notes>
+
+</div>
+<script src="assets/components.js"></script>
+</body>
+</html>
