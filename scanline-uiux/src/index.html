@@ -65,7 +65,7 @@ code{font:12px var(--font-mono);color:var(--ink-3)}
   <h1>Scanline · UI/UX 设计图集<span>v1.0 · 第一批确认版</span>
     <span class="segc"><span data-v="dark" class="on">深色</span><span data-v="light">浅色</span></span></h1>
   <p class="sub">AI-native 终端 · Windows 桌面基准(结构唯一,风格随平台)· 配套 <code>design_spec.md</code> + <code>tokens.json</code></p>
-  <span class="badge">39 页(结构总图 1 + 应用视图 14 + 会话类型 4 + 全局浮层 2 + 状态矩阵 8 + 工具浮层 2 + 多端适配 8)· 第一批确认版</span>
+  <span class="badge">40 页(结构总图 1 + 应用视图 15 + 会话类型 4 + 全局浮层 2 + 状态矩阵 8 + 工具浮层 2 + 多端适配 8)· 第一批确认版</span>
 
   <h2>一、结构总览</h2>
   <p class="flow">阅读动线:应用层活动栏(会话之外)→ 终端视图 / 块历史视图 / 设置视图 → 全局浮层;箭头颜色区分 push / cover / sheet / popover</p>
@@ -73,7 +73,7 @@ code{font:12px var(--font-mono);color:var(--ink-3)}
     <figcaption><span class="tag">L0 · 信息架构</span>三层结构与跳转语义;活动栏为应用级(会话之外),与移动端 Tab Bar 同构<br><code>01-ia-flow.svg</code></figcaption></figure>
 
   <h2>二、应用层视图</h2>
-  <p class="flow">阅读动线:① 终端视图(默认)→ 活动栏切 ② 块历史 → 点卡片 ③ 块详情 → 活动栏切 ④ 主机库 → 分段切 ⑤ 密钥段 → 点行 push ⑥ 主机编辑 → 活动栏切 ⑦ 设置 → 组切 ⑧ 外观 → 主题行 cover ⑨ 主题试穿 → 组切 ⑩ 终端行为 ⑪ 快捷键 ⑫ 关于</p>
+  <p class="flow">阅读动线:① 终端视图(默认)→ 活动栏切 ② 块历史 → 点卡片 ③ 块详情 → 活动栏切 ④ 主机库 → 分段切 ⑤ 密钥段 → 点行 push ⑥ 主机编辑 → 活动栏切 ⑦ 设置 → 组切 ⑧ 外观 → 主题行 cover ⑨ 主题试穿 → 组切 ⑩ 终端行为 ⑪ 快捷键 ⑫ 同步 ⑬ 关于</p>
   <div class="col">
     <figure><iframe loading="lazy" style="height:960px" src="rail-terminal-view.html"></iframe>
       <figcaption><span class="tag">① 应用视图 · 终端(块流)</span>会话标签条 + 输入区(NL)+ 块流;标签条只属于本视图<br><code>rail-terminal-view.html · HTML 轨</code></figcaption></figure>
@@ -101,8 +101,10 @@ code{font:12px var(--font-mono);color:var(--ink-3)}
       <figcaption><span class="tag">⑩ 应用视图 · 设置›终端行为</span>光标样式覆盖层 + 回滚档位 + 跟随输出 + 鼠标 + 会话启动<br><code>settings-behavior.html · HTML 轨</code></figcaption></figure>
     <figure><iframe loading="lazy" style="height:960px" src="settings-keys.html"></iframe>
       <figcaption><span class="tag">⑪ 应用视图 · 设置›快捷键</span>§10.3 总表 UI 化:全局/会话内两组,点行改键冲突即提示<br><code>settings-keys.html · HTML 轨</code></figcaption></figure>
+    <figure><iframe loading="lazy" style="height:960px" src="settings-sync.html"></iframe>
+      <figcaption><span class="tag">⑫ 应用视图 · 设置›同步</span>自托管 + 端到端加密(始终开启);同步范围三开关——私钥与 AI 密钥不出本机<br><code>settings-sync.html · HTML 轨</code></figcaption></figure>
     <figure><iframe loading="lazy" style="height:960px" src="settings-about.html"></iframe>
-      <figcaption><span class="tag">⑫ 应用视图 · 设置›关于</span>品牌块 + nightly 通道 + MIT/组件致谢 + 诊断(不含命令输出)<br><code>settings-about.html · HTML 轨</code></figcaption></figure>
+      <figcaption><span class="tag">⑬ 应用视图 · 设置›关于</span>品牌块 + nightly 通道 + MIT/组件致谢 + 诊断(不含命令输出)<br><code>settings-about.html · HTML 轨</code></figcaption></figure>
   </div>
 
   <h2>三、会话类型视图</h2>

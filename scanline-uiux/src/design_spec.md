@@ -85,6 +85,15 @@ Scanline 窗口
 
 **状态**:插件功能设计未定型,管理页以探索稿暂存 `_drafts/settings-plugins.html`,不作交付;插件功能设计确认后收编(骨架/组件已验证可用)。
 
+### 3.5 设置 › 同步页(自托管 · 端到端加密;特性 28)
+
+与外观页同构(组内容页,同步组 active——分组导航新增第七组,全部设置页 rail 与手机组列表同步增行):
+**服务端**组:同步服务端行(自架 Scanline Sync 或兼容实现,地址/端口 push 配置,默认「未配置」)+ **端到端加密行(立场不是开关)**——AES-256-GCM,密钥由同步短语在本机派生永不上传,「始终开启」chip 表达不可关闭;服务端只存密文,反云锁定(P12)。
+**同步范围**组三开关:主机库 / 密钥库元数据 / 设置 TOML;红线 = 私钥文件与 AI 密钥永不离开本机,同步的是引用与元数据。
+**设备与冲突**组:设备清单(设备名/最近同步时间,可移除丢失设备)+ 冲突策略分段(双保留 | 以新为准)——合并规则显式化,不做静默覆盖。
+**引导态**:未配置 = 引导横幅(陈述 + 价值说明,铁律 7 同范式),不做自家云、不设账号体系。
+**文件**:`settings-sync.html`;`settings-sync` 组行已入全部设置页 rail 与 `settings-mobile.html` 组列表(三端同构,§3.1)。
+
 ## 4. 终端视图(默认;会话之内采用 C 方案块流)
 
 **结构**(自上而下):会话标签条(38px;标签带**类型图标**——终端 ❯ / 文件 / 隧道 / 远程桌面,会话类型是一等属性[特性 29];+ 打开**类型菜单**:终端[MVP]/文件(SFTP)[v1.0]/隧道[v1.0]/远程桌面[v1.0]/agent 窗格[MVP,split];激活标签 = 卡片式[bg-card+描边,两主题皆有浮起感];右端 = agent split 入口、Ctrl+K 芯片)→ 输入区(NL chip + 等宽输入 + 发送)→ 块流(命令块卡片流,**恒深表面 .termsurface**)→ 状态栏。
@@ -221,6 +230,8 @@ Host    { id, group, name, proto: ssh|sftp|tunnel|rdp, host, port,
           auth: password|key|agent, key_ref, services[], last_used }
 KeyEntry{ id, name, algo, fingerprint, ref(文件|agent), created_at, used_by[] }
 Theme   { id, name, accent_ref, scanlines, cursor_anim }   // 皮肤层 = 语义 token 重映射,不改结构
+SyncCfg { endpoint, devices[], scope: { hosts, key_meta, settings_toml },
+          conflict: keep_both|newest_wins, e2e: "aes-256-gcm"(常量,不可关闭) }   // §3.5;私钥/AI 密钥不在 scope
 ```
 
 关键规则:
@@ -254,7 +265,7 @@ Theme   { id, name, accent_ref, scanlines, cursor_anim }   // 皮肤层 = 语义
 
 ### 10.2 资产索引(域词表登记)
 域词表(8):`terminal / blocks / palette / trust / agent / settings / themes / sessions`。
-当前资产:`01-ia-flow.svg`(§2)· `rail-terminal-view.html`(§4 基准)· `blocks-history.html`(§5)· `block-detail.html`(§5)· `blocks-history-empty.html` / `blocks-history-noresult.html`(§5 空态)· `sessions-hosts.html` / `sessions-hosts-keys.html` / `sessions-host-detail.html`(§6.2)· `settings.html`(§3/§5)· `settings-appearance.html`(§3.2)· `settings-behavior.html` / `settings-keys.html` / `settings-about.html`(§3.3)· `themes-tryon.html`(§6.3)· `palette.html`(§6)· `trust-approval.html`(§6)· `sessions-file.html` / `sessions-tunnel.html` / `sessions-rdp.html` / `agent-pane.html`(§6.1)· `terminal-{idle,streaming,ghost,block-fail,ai-explain,disconnect,takeover}.html`(§4 矩阵)· `terminal-image.html`(§4.3 图片输出)· `terminal-search.html`(§4.1)· `terminal-hud.html`(§4.2)· `terminal-mobile.html` / `sessions-hosts-mobile.html` / `blocks-history-mobile.html` / `settings-mobile.html` / `block-detail-mobile.html` / `agent-pane-mobile.html` / `palette-mobile.html`(§7.6 Android 派生容器)· `terminal-mobile-ios.html`(§7.0 iOS HIG 对照稿)。探索稿(不作交付):`_drafts/settings-plugins.html`(§3.4)。
+当前资产:`01-ia-flow.svg`(§2)· `rail-terminal-view.html`(§4 基准)· `blocks-history.html`(§5)· `block-detail.html`(§5)· `blocks-history-empty.html` / `blocks-history-noresult.html`(§5 空态)· `sessions-hosts.html` / `sessions-hosts-keys.html` / `sessions-host-detail.html`(§6.2)· `settings.html`(§3/§5)· `settings-appearance.html`(§3.2)· `settings-behavior.html` / `settings-keys.html` / `settings-about.html`(§3.3)· `settings-sync.html`(§3.5)· `themes-tryon.html`(§6.3)· `palette.html`(§6)· `trust-approval.html`(§6)· `sessions-file.html` / `sessions-tunnel.html` / `sessions-rdp.html` / `agent-pane.html`(§6.1)· `terminal-{idle,streaming,ghost,block-fail,ai-explain,disconnect,takeover}.html`(§4 矩阵)· `terminal-image.html`(§4.3 图片输出)· `terminal-search.html`(§4.1)· `terminal-hud.html`(§4.2)· `terminal-mobile.html` / `sessions-hosts-mobile.html` / `blocks-history-mobile.html` / `settings-mobile.html` / `block-detail-mobile.html` / `agent-pane-mobile.html` / `palette-mobile.html`(§7.6 Android 派生容器)· `terminal-mobile-ios.html`(§7.0 iOS HIG 对照稿)。探索稿(不作交付):`_drafts/settings-plugins.html`(§3.4)。
 命名法:`{域}-{语义名}[-{状态}][-{端}]`;基准端 = Windows 桌面(偏离技能默认 iPhone 的理由:开发/验收主平台 + 终端主力形态;手机容器为 Android 派生)。
 
 ### 10.3 快捷键总表(桌面;已查重)

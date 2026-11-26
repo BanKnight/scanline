@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<title>设置 › 同步 — HTML 轨</title>
+<link rel="stylesheet" href="assets/tokens.css">
+<link rel="stylesheet" href="assets/components.css">
+<style>/* 仅本页样式:同步内容页(scontent 几何自 settings 基准整块复制;开关同) */
+.scontent{position:absolute;left:248px;right:0;top:36px;bottom:28px;overflow:hidden;padding:20px 24px}
+.sc-h{font-size:17px;font-weight:700;color:var(--ink-title);margin-bottom:4px}
+.sc-sub{font-size:12.5px;color:var(--ink-3);margin-bottom:10px}
+.guide{display:flex;gap:10px;align-items:flex-start;border:1px solid color-mix(in srgb,var(--c-brand) 35%,transparent);
+  background:var(--c-brand-tint);border-radius:var(--r-input);padding:10px 14px;font-size:13px;color:var(--ink-1);margin-bottom:10px}
+.sc-h2{font-size:12.5px;font-weight:600;color:var(--ink-3);margin:10px 0 6px}
+.sw{width:42px;height:26px;border-radius:13px;background:var(--ink-dis);position:relative;flex:none}
+.sw i{position:absolute;top:2px;left:2px;width:22px;height:22px;border-radius:50%;background:var(--c-on-accent)}
+.sw.on{background:var(--c-success)}
+.sw.on i{left:auto;right:2px}
+</style>
+<script src="assets/theme.js"></script>
+<script src="assets/vendor/vue.global.prod.js"></script>
+<script src="assets/vendor/tailwind.browser.js"></script>
+</head>
+<body>
+
+<div id="app">
+
+<div class="stagewin">
+
+  <sl-captionbar title="Scanline"></sl-captionbar>
+
+  <!-- 活动栏:设置 active;分组导航 = 同步组 active -->
+  <sl-actbar active="settings"></sl-actbar>
+
+  <sl-rail>
+    <sl-railrow icon="palette">外观</sl-railrow>
+    <sl-railrow icon="terminal">终端行为</sl-railrow>
+    <sl-railrow icon="sparkles">AI 模型</sl-railrow>
+    <sl-railrow icon="archivebox">插件</sl-railrow>
+    <sl-railrow icon="keyboard">快捷键</sl-railrow>
+    <sl-railrow icon="sync" active>同步</sl-railrow>
+    <sl-railrow icon="info">关于</sl-railrow>
+  </sl-rail>
+
+  <div class="scontent">
+    <div class="sc-h">同步</div>
+    <div class="sc-sub">自托管 · 端到端加密——数据在设备间直达,服务端只存密文,我们不经手</div>
+
+    <div class="guide">
+      <sl-icon name="sync" size="16" style="flex:none;margin-top:2px"></sl-icon>
+      <span>同步未开启——主机库 / 密钥库 / 设置仅存本机;配置任意自架服务端后即启用,<b>不做自家云、不设账号体系。</span>
+    </div>
+
+    <div class="sc-h2">服务端</div>
+    <div class="rows">
+      <div class="row"><sl-icon name="server" size="15" style="color:var(--ink-3)"></sl-icon>
+        <span class="grow"><span class="rt">同步服务端</span><br><span class="rs">自架 Scanline Sync 或任意兼容实现;地址与端口在此配置</span></span>
+        <sl-chip>未配置</sl-chip><span class="chev">›</span></div>
+      <div class="rsep"></div>
+      <div class="row"><sl-icon name="info" size="15" style="color:var(--ink-3)"></sl-icon>
+        <span class="grow"><span class="rt">端到端加密</span><br><span class="rs">AES-256-GCM,密钥由同步短语在本机派生,永不上传</span></span>
+        <sl-chip>始终开启</sl-chip></div>
+    </div>
+
+    <div class="sc-h2">同步范围</div>
+    <div class="rows">
+      <div class="row"><span class="grow"><span class="rt">主机库</span><br><span class="rs">主机组 / 连接配置(密钥文件本体不同步,只同步引用)</span></span><span class="sw on"><i></i></span></div>
+      <div class="rsep"></div>
+      <div class="row"><span class="grow"><span class="rt">密钥库元数据</span><br><span class="rs">条目名 / 算法 / 指纹;私钥文件永不离开本机</span></span><span class="sw on"><i></i></span></div>
+      <div class="rsep"></div>
+      <div class="row"><span class="grow"><span class="rt">设置(TOML)</span><br><span class="rs">外观 / 行为 / 快捷键映射;AI 密钥与模型配置不同步</span></span><span class="sw on"><i></i></span></div>
+    </div>
+
+    <div class="sc-h2">设备与冲突</div>
+    <div class="rows">
+      <div class="row"><sl-icon name="monitor" size="15" style="color:var(--ink-3)"></sl-icon>
+        <span class="grow"><span class="rt">设备清单</span><br><span class="rs">本机设备名与最近同步时间;可从此移除丢失设备</span></span>
+        <sl-chip>1 台</sl-chip><span class="chev">›</span></div>
+      <div class="rsep"></div>
+      <div class="row"><span class="grow"><span class="rt">冲突策略</span><br><span class="rs">两台设备同时改动同一配置时的合并规则</span></span>
+        <sl-seg><sl-segt active>双保留</sl-segt><sl-segt>以新为准</sl-segt></sl-seg></div>
+    </div>
+  </div>
+
+  <sl-statusbar>
+    <span>设置 / 同步</span>
+    <span class="grow"></span>
+    <span>Phosphor CRT</span>
+  </sl-statusbar>
+
+  <sl-pin n="1" style="top:240px;left:200px"></sl-pin>
+  <sl-pin n="2" style="top:162px;left:1100px"></sl-pin>
+  <sl-pin n="3" style="top:430px;left:1010px"></sl-pin>
+  <sl-pin n="4" style="top:505px;left:1090px"></sl-pin>
+  <sl-pin n="5" style="top:585px;left:1090px"></sl-pin>
+</div>
+
+<sl-notes wide title="编号说明(与图内 pin 一一对应)—— 设置 › 同步(应用层第四视图的组内容页;特性 28)">
+  <li>与外观页同构的组内容页:左分组导航(同步 active,新增第七组)/ 右内容;引导态范式 = 未配置不报错,陈述 + 价值说明(铁律 7 同范式)</li>
+  <li>端到端加密是立场不是开关:AES-256-GCM,密钥由同步短语在本机派生永不上传——「始终开启」chip 表达不可关闭;服务端只存密文,反云锁定(P12)</li>
+  <li>同步范围三开关:主机库 / 密钥库元数据 / 设置 TOML;红线 = 私钥文件与 AI 密钥永不离开本机,同步的是引用与元数据</li>
+  <li>设置同步落 TOML 单文件(特性 7 同范式);本组为发布后 → v1.0 强制清单项,非可选 fast-follow</li>
+  <li>设备清单 + 冲突策略(双保留 | 以新为准):多端同时改动的合并规则显式化,不做静默覆盖</li>
+</sl-notes>
+
+</div>
+<script src="assets/components.js"></script>
+</body>
+</html>
