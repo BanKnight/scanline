@@ -78,8 +78,7 @@
   <sl-pin n="2" style="top:56px;left:290px"></sl-pin>
   <sl-pin n="3" style="top:56px;left:1000px"></sl-pin>
   <sl-pin n="4" style="top:150px;left:640px"></sl-pin>
-  <sl-pin n="5" style="top:330px;left:640px"></sl-pin>
-  <sl-pin n="6" style="top:110px;left:1030px"></sl-pin>
+  <sl-pin n="5" style="top:110px;left:1030px"></sl-pin>
 </div>
 
 <sl-notes wide title="编号说明(与图内 pin 一一对应)—— 主机库 · 密钥段(本地加密 vault)">
@@ -87,8 +86,7 @@
   <li>分段「主机 | 密钥」:作用域切换;两段共用搜索与「＋」,不另设顶部导航</li>
   <li>本地加密声明常驻:私钥不出机器、vault 不绑云——特性 26 对 Termius 云锁定(P12)的直接回答</li>
   <li>密钥行:名称 + 算法 + 指纹(SHA256 截断展示)+ 引用主机数 + 导入时间;点行 → 指纹核对 / 删除(引用中不可删);主机编辑页「认证方式 = 密钥」时在此选择引用</li>
-  <li>agent 转发组:引用本机 ssh-agent 在册密钥,私钥不落盘——第三种认证方式(agent)的 vault 面</li>
-  <li>「＋」= 密钥三源菜单(与终端类型菜单同范式):生成新密钥(→ keygen push,应用内生成,Termius 范式)/ 导入密钥文件 / 引用 agent 密钥</li>
+  <li>agent 转发组:引用本机 ssh-agent 在册密钥,私钥不落盘;「＋」= 密钥三源菜单(与终端类型菜单同范式):生成新密钥(→ keygen push,应用内生成)/ 导入密钥文件 / 引用 agent 密钥</li>
 </sl-notes>
 
 </div>
