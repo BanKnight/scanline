@@ -96,11 +96,11 @@
         '<sl-icon v-if="icon" :name="icon" size="13"></sl-icon><slot></slot></span>'
     },
     'sl-block': {
-      props: { status: String, title: String, cmd: String, clamp: { type: Number, default: 2 } },
+      props: { status: String, title: String, cmd: String, clamp: { type: Number, default: 2 }, media: Boolean },
       template: '<div class="block">' +
         '<div class="blk-h"><span class="dot" :class="status" v-if="status"></span><span>{{ title }}</span><span class="grow"></span><slot name="meta"></slot></div>' +
         '<div class="blk-cmd" v-if="cmd">{{ cmd }}</div>' +
-        '<div class="blk-out" :style="{ WebkitLineClamp: clamp }"><slot></slot></div>' +
+        '<div class="blk-out" :class="{ media: media }" :style="{ WebkitLineClamp: clamp }"><slot></slot></div>' +
         '<div class="blk-actions" v-if="$slots.actions"><slot name="actions"></slot></div>' +
         '</div>'
     },

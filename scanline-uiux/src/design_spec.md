@@ -84,7 +84,6 @@ Scanline 窗口
 ### 3.4 设置 › 插件管理页(微内核的管理面;**探索稿阶段**)
 
 **状态**:插件功能设计未定型,管理页以探索稿暂存 `_drafts/settings-plugins.html`,不作交付;插件功能设计确认后收编(骨架/组件已验证可用)。
-**文件**:`settings.html`;间距遵守 4/8 节奏(容器 20/24)。
 
 ## 4. 终端视图(默认;会话之内采用 C 方案块流)
 
@@ -101,6 +100,7 @@ Scanline 窗口
 | AI 解释 | `terminal-ai-explain.html` | popover 锚定失败块;来源透明;「生成修复命令」需确认 |
 | 断线重连 | `terminal-disconnect.html` | 黄横幅+倒计时+手动重连;内容 .faded 保留;输入闸门 |
 | 全屏程序(网格接管) | `terminal-takeover.html` | 会话表面切换为传统网格(vim/htop 100%);活动栏/标签条/状态栏常驻;Esc 退出回块流 |
+| 图片输出 | `terminal-image.html` | kitty/Sixel/imgcat 解码为**图片面**入块输出(§4.3);块模型不变;点图 lightbox |
 
 **设计理由**:块流吸收 C 方案的 AI-native 优势;「全屏接管」守住 TUI 应用兼容红线(vim/htop 等跑在终端内的程序,与「Scanline 自身不做 TUI 应用」无关,见 §10.4);两者由 VT 序列自动切换(应用不可配置)。
 
@@ -117,6 +117,15 @@ Scanline 窗口
 **结构**:六项指标——输入延迟 p50/p99(「快是特性」的可量化承诺)/ 渲染帧率与单元格绘制 / PTY 吞吐 / 网格与渲染器(平台原生文字引擎)/ 内存;展开源高亮(状态栏延迟段变品牌底色带 ▲)——浮层与状态的因果可见。
 **定位**:面向极客的透明度,也是我们自己的回归测试工具;铁律 8——悬浮可见不抢输入焦点。
 **文件**:`terminal-hud.html`。
+
+### 4.3 会话内图片输出(特性 24)
+
+**触发**:命令产生图形输出(kitty graphics / Sixel / imgcat 三协议),VT 序列解码为**图片面**进入块输出区——与文本行同一块内混排。
+**结构**:图片面 = 块输出内圆角位图卡(独占输出宽度上限,底行 = 元数据行:文件名 · 原始尺寸 · 体积);原图尺寸与协议名**入块元数据**——块模型不变(复制/收藏/重跑/入块历史照常),只是输出渲染多一种。
+**交互**:点图片任意处 → lightbox 放大(跨层 popover 语义,Esc/✕ 关闭一步回终端,铁律 2);图片随块滚动,与回滚缓冲区一体,不脱块。
+**降级**:终端不支持某协议时该输出降级为占位行(文件名 + 尺寸),不阻塞块流;三协议全支持 = 特性 24 验收口径(全支持者为零的竞品空位)。
+**渲染出口**:桌面走自定义渲染器组件、Web 端 Canvas 叠层——与扫描线滤镜(特性 23)共用同一原生逃生舱。
+**文件**:`terminal-image.html`(状态矩阵新增态;`sl-block` 新增 `media` 档——媒体块输出容器切普通块盒,绕开行盒嵌套限制)。
 
 ## 5. 块历史视图 + 块详情
 
@@ -203,6 +212,7 @@ Session { id, type: terminal|file|tunnel|rdp(插件可扩展), name, host_ref,
           status: running|disconnected|closed, created_at }
 Block   { id, session_id, seq, cmd, output, exit_code, duration_ms, created_at,
           origin: user|agent|nl_confirmed, starred,
+          output_media: null | { kind: image, proto: kitty|sixel|imgcat, w, h, size_bytes },   // §4.3 图片面,解码后随块持久化
           approval: null | { decision: allow|allowlist|deny, actor, at },
           ai_explain: null | { provider_id, model, text, created_at } }
 Provider{ id, kind: openai_compat|anthropic|ollama, endpoint, key_ref(本机钥匙串), model }
@@ -244,7 +254,7 @@ Theme   { id, name, accent_ref, scanlines, cursor_anim }   // 皮肤层 = 语义
 
 ### 10.2 资产索引(域词表登记)
 域词表(8):`terminal / blocks / palette / trust / agent / settings / themes / sessions`。
-当前资产:`01-ia-flow.svg`(§2)· `rail-terminal-view.html`(§4 基准)· `blocks-history.html`(§5)· `block-detail.html`(§5)· `blocks-history-empty.html` / `blocks-history-noresult.html`(§5 空态)· `sessions-hosts.html` / `sessions-hosts-keys.html` / `sessions-host-detail.html`(§6.2)· `settings.html`(§3/§5)· `settings-appearance.html`(§3.2)· `settings-behavior.html` / `settings-keys.html` / `settings-about.html`(§3.3)· `themes-tryon.html`(§6.3)· `palette.html`(§6)· `trust-approval.html`(§6)· `sessions-file.html` / `sessions-tunnel.html` / `sessions-rdp.html` / `agent-pane.html`(§6.1)· `terminal-{idle,streaming,ghost,block-fail,ai-explain,disconnect,takeover}.html`(§4 矩阵)· `terminal-search.html`(§4.1)· `terminal-hud.html`(§4.2)· `terminal-mobile.html` / `sessions-hosts-mobile.html` / `blocks-history-mobile.html` / `settings-mobile.html` / `block-detail-mobile.html` / `agent-pane-mobile.html` / `palette-mobile.html`(§7.6 Android 派生容器)· `terminal-mobile-ios.html`(§7.0 iOS HIG 对照稿)。探索稿(不作交付):`_drafts/settings-plugins.html`(§3.4)。
+当前资产:`01-ia-flow.svg`(§2)· `rail-terminal-view.html`(§4 基准)· `blocks-history.html`(§5)· `block-detail.html`(§5)· `blocks-history-empty.html` / `blocks-history-noresult.html`(§5 空态)· `sessions-hosts.html` / `sessions-hosts-keys.html` / `sessions-host-detail.html`(§6.2)· `settings.html`(§3/§5)· `settings-appearance.html`(§3.2)· `settings-behavior.html` / `settings-keys.html` / `settings-about.html`(§3.3)· `themes-tryon.html`(§6.3)· `palette.html`(§6)· `trust-approval.html`(§6)· `sessions-file.html` / `sessions-tunnel.html` / `sessions-rdp.html` / `agent-pane.html`(§6.1)· `terminal-{idle,streaming,ghost,block-fail,ai-explain,disconnect,takeover}.html`(§4 矩阵)· `terminal-image.html`(§4.3 图片输出)· `terminal-search.html`(§4.1)· `terminal-hud.html`(§4.2)· `terminal-mobile.html` / `sessions-hosts-mobile.html` / `blocks-history-mobile.html` / `settings-mobile.html` / `block-detail-mobile.html` / `agent-pane-mobile.html` / `palette-mobile.html`(§7.6 Android 派生容器)· `terminal-mobile-ios.html`(§7.0 iOS HIG 对照稿)。探索稿(不作交付):`_drafts/settings-plugins.html`(§3.4)。
 命名法:`{域}-{语义名}[-{状态}][-{端}]`;基准端 = Windows 桌面(偏离技能默认 iPhone 的理由:开发/验收主平台 + 终端主力形态;手机容器为 Android 派生)。
 
 ### 10.3 快捷键总表(桌面;已查重)

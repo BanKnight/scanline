@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<title>状态矩阵 · 图片输出(会话内图片面)— HTML 轨</title>
+<link rel="stylesheet" href="assets/tokens.css">
+<link rel="stylesheet" href="assets/components.css">
+<style>/* 仅本页样式:图片面(特性 24:kitty graphics/Sixel/imgcat 解码为位图面,入块输出) */
+.stream{top:146px;left:48px;right:0}
+.imgface{width:560px;height:296px;margin:6px 0 8px;border:1px solid var(--term-sep);border-radius:10px;
+  background:var(--bg-base);display:block;padding:12px 14px 8px;overflow:hidden}
+.ibars{display:block;height:244px;border-bottom:1px solid var(--term-sep-row);line-height:0;white-space:nowrap;
+  background:repeating-linear-gradient(to top,transparent 0 27px,color-mix(in srgb,var(--term-sep-row) 55%,transparent) 27px 28px)}
+.ibar{display:inline-block;width:calc(8.3333% - 6px);height:100%;margin-right:6px;vertical-align:bottom;
+  background:var(--c-brand);border-radius:3px 3px 0 0;opacity:.8}
+.ibar.hot{background:var(--c-warning);opacity:1}
+.ibar:last-child{margin-right:0}
+.imeta{display:block;padding-top:7px;font:600 10.5px var(--font-mono);color:var(--term-ink-2);white-space:nowrap}
+</style>
+<script src="assets/theme.js"></script>
+<script src="assets/vendor/vue.global.prod.js"></script>
+<script src="assets/vendor/tailwind.browser.js"></script>
+</head>
+<body>
+
+<div id="app">
+
+<div class="stagewin">
+
+  <sl-captionbar title="Scanline"></sl-captionbar>
+
+  <sl-actbar active="terminal"></sl-actbar>
+
+  <sl-tabstrip>
+    <sl-wtab active icon="terminal">ssh home</sl-wtab>
+    <sl-iconbtn icon="plus" size="17"></sl-iconbtn>
+    <span class="grow"></span>
+    <sl-iconbtn icon="split" size="17"></sl-iconbtn>
+    <sl-chip>Ctrl + K</sl-chip>
+  </sl-tabstrip>
+
+  <sl-inputzone send style="top:74px;left:48px;right:0">
+    <template v-slot:prefix><sl-chip style="background:var(--c-brand-tint);color:var(--c-brand)">NL</sl-chip></template><span class="cursor" style="opacity:.3"></span>
+  </sl-inputzone>
+  <div class="stream termsurface">
+    <sl-block status="ok" title="plot-latency" cmd="python bench/plot.py --out charts/latency.png" clamp="2"><template v-slot:meta><span style="color:var(--term-ink-2);font-weight:400">1 分前</span></template>wrote charts/latency.png (1280×720)</sl-block>
+    <sl-block status="ok" title="imgcat" cmd="imgcat charts/latency.png" media clamp="9"><template v-slot:meta><span style="color:var(--term-ink-2);font-weight:400">刚刚 · kitty graphics</span></template>decode chunk → RGBA · 14 ms<span class="imgface"><span class="ibars"><i class="ibar" style="height:34%"></i><i class="ibar" style="height:42%"></i><i class="ibar" style="height:38%"></i><i class="ibar" style="height:50%"></i><i class="ibar" style="height:46%"></i><i class="ibar" style="height:58%"></i><i class="ibar" style="height:52%"></i><i class="ibar" style="height:66%"></i><i class="ibar" style="height:61%"></i><i class="ibar" style="height:74%"></i><i class="ibar" style="height:88%"></i><i class="ibar hot" style="height:100%"></i></span><span class="imeta">charts/latency.png · 1280 × 720 · 214 KB</span></span></sl-block>
+    <div class="tline"><span class="prompt">~/dev ❯</span> <span class="cursor"></span></div>
+  </div>
+
+  <sl-statusbar><span>~/dev</span><span>ssh home</span>
+    <span class="grow"></span><span>Phosphor CRT</span></sl-statusbar>
+
+  <sl-pin n="1" style="top:315px;left:1010px"></sl-pin>
+  <sl-pin n="2" style="top:420px;left:940px"></sl-pin>
+  <sl-pin n="3" style="top:645px;left:540px"></sl-pin>
+  <sl-pin n="4" style="top:685px;left:492px"></sl-pin>
+</div>
+
+<sl-notes wide title="编号说明(与图内 pin 一一对应)—— 状态 · 图片输出(会话内图片面;特性 24)">
+  <li>图片面 = 块输出的一等形态:kitty graphics / Sixel / imgcat 三协议解码为位图面,块模型不变(复制/收藏/重跑/入块历史照常),只是输出渲染多一种</li>
+  <li>点图片任意处 → lightbox 放大查看(跨层 popover 语义,Esc / ✕ 关闭一步回终端);图片随块滚动,与回滚缓冲区一体,不脱块</li>
+  <li>原图尺寸与协议名入块元数据(面底行);终端不支持某协议时降级为占位行(文件名 + 尺寸)不阻塞块流——kitty / Sixel / imgcat 全支持 = 特性 24 验收口径</li>
+  <li>渲染走平台原生引擎(桌面自定义渲染器组件,Web 端 Canvas 叠层)——与扫描线滤镜共用同一渲染逃生舱(特性 23);状态栏保持会话默认,图片输出不入状态矩阵</li>
+</sl-notes>
+
+</div>
+<script src="assets/components.js"></script>
+</body>
+</html>

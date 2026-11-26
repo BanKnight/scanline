@@ -65,7 +65,7 @@ code{font:12px var(--font-mono);color:var(--ink-3)}
   <h1>Scanline · UI/UX 设计图集<span>v1.0 · 第一批确认版</span>
     <span class="segc"><span data-v="dark" class="on">深色</span><span data-v="light">浅色</span></span></h1>
   <p class="sub">AI-native 终端 · Windows 桌面基准(结构唯一,风格随平台)· 配套 <code>design_spec.md</code> + <code>tokens.json</code></p>
-  <span class="badge">38 页(结构总图 1 + 应用视图 14 + 会话类型 4 + 全局浮层 2 + 状态矩阵 7 + 工具浮层 2 + 多端适配 8)· 第一批确认版</span>
+  <span class="badge">39 页(结构总图 1 + 应用视图 14 + 会话类型 4 + 全局浮层 2 + 状态矩阵 8 + 工具浮层 2 + 多端适配 8)· 第一批确认版</span>
 
   <h2>一、结构总览</h2>
   <p class="flow">阅读动线:应用层活动栏(会话之外)→ 终端视图 / 块历史视图 / 设置视图 → 全局浮层;箭头颜色区分 push / cover / sheet / popover</p>
@@ -128,7 +128,7 @@ code{font:12px var(--font-mono);color:var(--ink-3)}
   </div>
 
   <h2>五、终端视图状态矩阵</h2>
-  <p class="flow">阅读动线:空闲 → 重输出 → 幽灵补全 → 块成功/失败 → AI 解释 → 断线重连 → 全屏接管(骨架不变,只变内容)</p>
+  <p class="flow">阅读动线:空闲 → 重输出 → 幽灵补全 → 块成功/失败 → AI 解释 → 断线重连 → 全屏接管 → 图片输出(骨架不变,只变内容)</p>
   <div class="col">
     <figure><iframe loading="lazy" style="height:960px" src="terminal-idle.html"></iframe>
       <figcaption><span class="tag">状态 · 空闲</span>提示符 + 光标;连接保持<br><code>terminal-idle.html · HTML 轨</code></figcaption></figure>
@@ -144,6 +144,8 @@ code{font:12px var(--font-mono);color:var(--ink-3)}
       <figcaption><span class="tag">状态 · 断线重连</span>黄横幅 + 自动重连;内容保留不销毁<br><code>terminal-disconnect.html · HTML 轨</code></figcaption></figure>
     <figure><iframe loading="lazy" style="height:960px" src="terminal-takeover.html"></iframe>
       <figcaption><span class="tag">状态 · 全屏接管</span>vim/htop 传统网格全宽;Esc 退出回块流<br><code>terminal-takeover.html · HTML 轨</code></figcaption></figure>
+    <figure><iframe loading="lazy" style="height:960px" src="terminal-image.html"></iframe>
+      <figcaption><span class="tag">状态 · 图片输出</span>kitty/Sixel/imgcat 图片面入块输出;点图 lightbox;协议降级占位行<br><code>terminal-image.html · HTML 轨</code></figcaption></figure>
     <figure><iframe loading="lazy" style="height:960px" src="terminal-search.html"></iframe>
       <figcaption><span class="tag">工具浮层 · 回滚搜索</span>Ctrl+F:实时计数 + 当前项强调;铁律 8——输出持续流入可见<br><code>terminal-search.html · HTML 轨</code></figcaption></figure>
     <figure><iframe loading="lazy" style="height:960px" src="terminal-hud.html"></iframe>
