@@ -168,6 +168,9 @@ Scanline 窗口
 **结构**:顶部分段「主机 | 密钥」(同一目的地的两个作用域,同骨架仅内容域不同,各画一张)+ 搜索 + 分组卡片行列表;「＋」= 新建主机 / 导入密钥。
 **主机行**:名称 + 地址:端口 + 开放服务 chips + 最近连接 +「连接」钮(Xshell 式动线:连接 = 以该主机建立对应类型会话);分组本地维护不绑云;行首图标 = 首要服务类型(与会话类型图标同源)。
 **密钥行**:名称 + 算法 + 指纹(SHA256 截断展示)+ 引用主机数 + 导入时间;**引用中不可删**;agent 转发组承载第三种认证方式(引用本机 ssh-agent,私钥不落盘)。
+**「＋」密钥三源菜单**(与终端类型菜单同范式):**生成新密钥** / 导入密钥文件 / 引用 agent 密钥。
+**生成密钥**(push,Termius 范式):算法三选(Ed25519 推荐默认 / RSA-4096 兜兼容 / ECDSA 设备要求时)+ 名称就地编辑 + 口令加密私钥(可选第二层)+ 生成闭环(指纹就地核对 → 入 vault → 可被主机引用,公钥一键复制)——全程私钥不出机器。
+**文件**:`sessions-hosts.html` / `sessions-hosts-keys.html` / `sessions-keygen.html` / `sessions-host-detail.html`。
 **主机编辑**(push,铁律 4):连接组(协议/地址/端口)→ 认证组(方式三选:密码/密钥/agent;密钥行引用密钥库条目,指纹就地核对)→ 会话类型组(该主机开放的类型开关,与「＋」类型菜单**联动**——关闭的类型不出现在新建菜单);⋯ = 连接/复制/删除(删除仅断开引用中的会话,不删其历史块)。
 **首连与指纹**(SSH 安全基线):首次连接新主机 → 全局审批弹层展示服务器主机密钥指纹(SHA256)→ 三选:一次接受 / **接受并记住**(落本地 known_hosts,属本地 vault 不入同步范围 §3.5)/ 拒绝;后续连接**指纹变更** → 红色警告弹层(中间人风险),必须显式「更新指纹」才可继续,旧指纹留审计。
 **文件**:`sessions-hosts.html` / `sessions-hosts-keys.html` / `sessions-host-detail.html`。
@@ -270,7 +273,7 @@ SyncCfg { endpoint, devices[], scope: { hosts, key_meta, settings_toml },
 
 ### 10.2 资产索引(域词表登记)
 域词表(8):`terminal / blocks / palette / trust / agent / settings / themes / sessions`。
-当前资产:`01-ia-flow.svg`(§2)· `rail-terminal-view.html`(§4 基准)· `blocks-history.html`(§5)· `block-detail.html`(§5)· `blocks-history-empty.html` / `blocks-history-noresult.html`(§5 空态)· `sessions-hosts.html` / `sessions-hosts-keys.html` / `sessions-host-detail.html`(§6.2)· `settings.html`(§3/§5)· `settings-appearance.html`(§3.2)· `settings-behavior.html` / `settings-keys.html` / `settings-about.html`(§3.3)· `settings-sync.html`(§3.5)· `themes-tryon.html`(§6.3)· `palette.html`(§6)· `trust-approval.html`(§6)· `sessions-file.html` / `sessions-tunnel.html` / `sessions-rdp.html` / `agent-pane.html`(§6.1)· `terminal-{idle,streaming,ghost,block-fail,ai-explain,disconnect,takeover}.html`(§4 矩阵)· `terminal-image.html`(§4.3 图片输出)· `terminal-search.html`(§4.1)· `terminal-hud.html`(§4.2)· `terminal-mobile.html` / `sessions-hosts-mobile.html` / `blocks-history-mobile.html` / `settings-mobile.html` / `block-detail-mobile.html` / `agent-pane-mobile.html` / `palette-mobile.html`(§7.6 Android 派生容器)· `terminal-mobile-ios.html`(§7.0 iOS HIG 对照稿)。探索稿(不作交付):`_drafts/settings-plugins.html`(§3.4)。
+当前资产:`01-ia-flow.svg`(§2)· `rail-terminal-view.html`(§4 基准)· `blocks-history.html`(§5)· `block-detail.html`(§5)· `blocks-history-empty.html` / `blocks-history-noresult.html`(§5 空态)· `sessions-hosts.html` / `sessions-hosts-keys.html` / `sessions-keygen.html` / `sessions-host-detail.html`(§6.2)· `settings.html`(§3/§5)· `settings-appearance.html`(§3.2)· `settings-behavior.html` / `settings-keys.html` / `settings-about.html`(§3.3)· `settings-sync.html`(§3.5)· `themes-tryon.html`(§6.3)· `palette.html`(§6)· `trust-approval.html`(§6)· `trust-rules.html`(§6 信任规则管理)· `sessions-file.html` / `sessions-tunnel.html` / `sessions-rdp.html` / `agent-pane.html`(§6.1)· `terminal-{idle,streaming,ghost,block-fail,ai-explain,disconnect,takeover}.html`(§4 矩阵)· `terminal-image.html`(§4.3 图片输出)· `terminal-search.html`(§4.1)· `terminal-hud.html`(§4.2)· `terminal-mobile.html` / `sessions-hosts-mobile.html` / `blocks-history-mobile.html` / `settings-mobile.html` / `block-detail-mobile.html` / `agent-pane-mobile.html` / `palette-mobile.html`(§7.6 Android 派生容器)· `terminal-mobile-ios.html`(§7.0 iOS HIG 对照稿)。探索稿(不作交付):`_drafts/settings-plugins.html`(§3.4)。
 命名法:`{域}-{语义名}[-{状态}][-{端}]`;基准端 = Windows 桌面(偏离技能默认 iPhone 的理由:开发/验收主平台 + 终端主力形态;手机容器为 Android 派生)。
 
 ### 10.3 快捷键总表(桌面;已查重)

@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<title>密钥库 · 生成密钥 — HTML 轨</title>
+<link rel="stylesheet" href="assets/tokens.css">
+<link rel="stylesheet" href="assets/components.css">
+<style>/* 仅本页样式:生成密钥(push 自密钥段「＋」菜单;骨架自 block-detail 同构) */
+.dh{position:absolute;top:36px;left:48px;right:0;height:44px;display:flex;align-items:center;gap:10px;
+  padding:0 16px;border-bottom:1px solid var(--sep);z-index:4}
+.vbody{position:absolute;top:80px;left:48px;right:0;bottom:28px;overflow:auto;padding:0 16px 16px}
+.dback{color:var(--c-primary);font-size:14px;font-weight:600}
+.dt{font-size:15px;font-weight:700;color:var(--ink-title)}
+.dsec{margin:14px 0 0}
+.dsec-h{display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;color:var(--ink-2);margin-bottom:8px}
+.vbody .rows{margin:0}
+.sw{width:42px;height:26px;border-radius:13px;background:var(--ink-dis);position:relative;flex:none}
+.sw i{position:absolute;top:2px;left:2px;width:22px;height:22px;border-radius:50%;background:var(--c-on-accent)}
+.sw.on{background:var(--c-success)}
+.sw.on i{left:auto;right:2px}
+.kgen{display:flex;align-items:center;justify-content:center;gap:10px;height:46px;margin-top:16px;
+  border-radius:var(--r-input);background:var(--c-primary);color:var(--c-on-accent);
+  font-size:14px;font-weight:700}
+</style>
+<script src="assets/theme.js"></script>
+<script src="assets/vendor/vue.global.prod.js"></script>
+<script src="assets/vendor/tailwind.browser.js"></script>
+</head>
+<body>
+
+<div id="app">
+
+<div class="stagewin">
+
+  <sl-captionbar title="Scanline"></sl-captionbar>
+
+  <sl-actbar active="hosts"></sl-actbar>
+
+  <!-- 生成密钥(push 自密钥段「＋」菜单):返回 + 标题 + 说明菜单 -->
+  <div class="dh">
+    <span class="dback">‹ 密钥</span>
+    <span class="dt">生成密钥</span>
+    <span class="grow"></span>
+    <span class="chev" style="font-size:18px;color:var(--ink-1)">⋯</span>
+  </div>
+
+  <div class="vbody">
+  <div class="dsec">
+    <div class="dsec-h">算法</div>
+    <div class="rows">
+      <div class="row"><span class="grow"><span class="rt">Ed25519</span><br><span class="rs">推荐 · 快速且安全,现代服务器默认选它</span></span><sl-chip style="background:var(--c-tint);color:var(--c-primary)">当前</sl-chip></div>
+      <div class="rsep"></div>
+      <div class="row"><span class="grow"><span class="rt">RSA-4096</span><br><span class="rs">兼容老服务器与老旧 appliance</span></span><span class="chev">›</span></div>
+      <div class="rsep"></div>
+      <div class="row"><span class="grow"><span class="rt">ECDSA</span><br><span class="rs">NIST P-256;仅在设备明确要求时使用</span></span><span class="chev">›</span></div>
+    </div>
+  </div>
+
+  <div class="dsec">
+    <div class="dsec-h">名称与口令</div>
+    <div class="rows">
+      <div class="row"><span class="grow"><span class="rt">名称</span><br><span class="rs">vault 内的显示名,可改</span></span><span style="font:12px var(--font-mono);color:var(--ink-1)">ed25519-deploy<span class="cursor" style="opacity:.6"></span></span></div>
+      <div class="rsep"></div>
+      <div class="row"><span class="grow"><span class="rt">口令加密私钥</span><br><span class="rs">可选:私钥落盘前用口令再加密一层</span></span><span class="sw"><i></i></span></div>
+    </div>
+  </div>
+
+  <div class="dsec">
+    <div class="dsec-h">生成后</div>
+    <div class="rows">
+      <div class="row"><span class="grow"><span class="rs">指纹就地核对 → 直接入 vault,即可被主机编辑「认证方式 = 密钥」引用;公钥一键复制去 authorized_keys</span></span></div>
+    </div>
+  </div>
+
+  <div class="kgen"><sl-icon name="key" size="16"></sl-icon>生成并保存到 vault</div>
+  </div>
+
+  <sl-statusbar>
+    <span>主机库 / 密钥 / 生成</span>
+    <span class="grow"></span>
+    <span>本地加密 · 不出机器</span>
+  </sl-statusbar>
+
+  <sl-pin n="1" style="top:46px;left:400px"></sl-pin>
+  <sl-pin n="2" style="top:150px;left:1010px"></sl-pin>
+  <sl-pin n="3" style="top:285px;left:1010px"></sl-pin>
+  <sl-pin n="4" style="top:370px;left:640px"></sl-pin>
+  <sl-pin n="5" style="top:430px;left:1010px"></sl-pin>
+</div>
+
+<sl-notes wide title="编号说明(与图内 pin 一一对应)—— 密钥库 · 生成密钥(push 自「＋」菜单;Termius 范式)">
+  <li>push 导航:‹ 密钥返回密钥段;右端 ⋯ = 算法与格式说明(打开文档);生成 = 录入动作走 push(铁律 4 录入与查看分离)</li>
+  <li>算法三选:Ed25519 为推荐默认(当前标记),RSA-4096 兜兼容,ECDSA 仅设备要求时用——点行即切换「当前」</li>
+  <li>名称就地编辑;口令加密为可选第二层:私钥落盘前再加密,开启后每次使用需输口令(可进 agent 免重复)</li>
+  <li>生成后闭环:指纹就地核对 → 直接入 vault → 可被主机引用,公钥一键复制——全程私钥不出机器(特性 26 红线)</li>
+  <li>CTA = 「生成并保存到 vault」;生成中显示熵收集进度,不阻塞块流(终端会话后台运行,铁律 1)</li>
+</sl-notes>
+
+</div>
+<script src="assets/components.js"></script>
+</body>
+</html>

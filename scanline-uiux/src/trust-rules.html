@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<title>信任规则管理 — HTML 轨</title>
+<link rel="stylesheet" href="assets/tokens.css">
+<link rel="stylesheet" href="assets/components.css">
+<style>/* 仅本页样式:信任规则管理(push 自审批/命令面板;骨架自 block-detail 同构) */
+.dh{position:absolute;top:36px;left:48px;right:0;height:44px;display:flex;align-items:center;gap:10px;
+  padding:0 16px;border-bottom:1px solid var(--sep);z-index:4}
+.vbody{position:absolute;top:80px;left:48px;right:0;bottom:28px;overflow:auto;padding:0 16px 16px}
+.dback{color:var(--c-primary);font-size:14px;font-weight:600}
+.dt{font-size:15px;font-weight:700;color:var(--ink-title)}
+.dsec{margin:14px 0 0}
+.dsec-h{display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;color:var(--ink-2);margin-bottom:8px}
+.dguide{border:1px solid color-mix(in srgb,var(--c-brand) 35%,transparent);border-radius:var(--r-input);
+  background:var(--c-brand-tint);padding:10px 14px;font-size:13px;color:var(--ink-1)}
+.vbody .rows{margin:0}
+.rp{font:600 13px var(--font-mono);color:var(--ink-1)}
+.rrisk{background:color-mix(in srgb,var(--c-danger) 8%,transparent)}
+.rrisk .rp{color:var(--c-danger-text)}
+</style>
+<script src="assets/theme.js"></script>
+<script src="assets/vendor/vue.global.prod.js"></script>
+<script src="assets/vendor/tailwind.browser.js"></script>
+</head>
+<body>
+
+<div id="app">
+
+<div class="stagewin">
+
+  <sl-captionbar title="Scanline"></sl-captionbar>
+
+  <sl-actbar active="terminal"></sl-actbar>
+
+  <!-- 信任规则管理(push 自审批/命令面板):返回 + 标题 + 对象菜单 -->
+  <div class="dh">
+    <span class="dback">‹ 返回</span>
+    <span class="dt">信任规则</span>
+    <span class="grow"></span>
+    <span class="chev" style="font-size:18px;color:var(--ink-1)">⋯</span>
+  </div>
+
+  <div class="vbody">
+  <div class="dguide">白名单「只进不出」到此为止:规则可删可改——删除后命中该命令恢复审批;每次命中都写入审计轨迹,与规则互链。</div>
+
+  <div class="dsec">
+    <div class="dsec-h">免审规则 <sl-chip>4 条</sl-chip><span class="grow"></span><span class="chev">按最近命中排序</span></div>
+    <div class="rows">
+      <div class="row"><span class="rp">cargo *</span>
+        <span class="grow"><span class="rs">作用域 全局 · 来源 审批加入</span></span>
+        <sl-chip>最近命中 今天 14:02</sl-chip><span class="chev">›</span></div>
+      <div class="rsep"></div>
+      <div class="row"><span class="rp">git status* · git diff*</span>
+        <span class="grow"><span class="rs">作用域 全局 · 来源 手动</span></span>
+        <sl-chip>最近命中 昨天</sl-chip><span class="chev">›</span></div>
+      <div class="rsep"></div>
+      <div class="row"><span class="rp">docker logs *</span>
+        <span class="grow"><span class="rs">作用域 终端会话 · 来源 审批加入</span></span>
+        <sl-chip>最近命中 3 天前</sl-chip><span class="chev">›</span></div>
+      <div class="rsep"></div>
+      <div class="row rrisk"><span class="rp">.*</span>
+        <span class="grow"><span class="rs" style="color:var(--c-danger-text)">宽匹配:任何命令都免审——建议收紧为具体前缀</span></span>
+        <sl-chip style="background:color-mix(in srgb,var(--c-danger) 14%,transparent);color:var(--c-danger-text)">警示</sl-chip><span class="chev">›</span></div>
+    </div>
+  </div>
+
+  <div class="dsec">
+    <div class="rows">
+      <div class="row"><sl-icon name="plus" size="15" style="color:var(--c-primary)"></sl-icon>
+        <span class="grow"><span class="rt" style="color:var(--c-primary)">新增规则</span><br><span class="rs">录制态:输入命令模式(正则即时校验)+ 选作用域</span></span>
+        <span class="chev">›</span></div>
+    </div>
+  </div>
+  </div>
+
+  <sl-statusbar>
+    <span>信任规则</span>
+    <span class="grow"></span>
+    <span>Phosphor CRT</span>
+  </sl-statusbar>
+
+  <sl-pin n="1" style="top:46px;left:400px"></sl-pin>
+  <sl-pin n="2" style="top:160px;left:1010px"></sl-pin>
+  <sl-pin n="3" style="top:290px;left:1010px"></sl-pin>
+  <sl-pin n="4" style="top:365px;left:1010px"></sl-pin>
+</div>
+
+<sl-notes wide title="编号说明(与图内 pin 一一对应)—— 信任规则管理(push 自审批/命令面板)">
+  <li>push 导航:入口 = 审批弹层「加入白名单」后的 toast「管理规则」+ 命令面板「信任规则」;右端 ⋯ = 对象级菜单(导出规则 / 恢复默认)</li>
+  <li>规则行 = 命令模式(正则)+ 作用域(全局|会话类型)+ 来源(审批加入|手动)+ 最近命中——点行进编辑录制态,与快捷键改键同一录制范式</li>
+  <li>宽匹配警示:`.*` 类规则等于免审一切命令——危险底色高亮 + 建议收紧;删除规则后命中恢复审批(信任基础设施下半场:白名单可删可改)</li>
+  <li>新增规则 = 录制态(模式 + 作用域二步);每条规则的命中记录写入审计轨迹,点「最近命中」互链跳转</li>
+</sl-notes>
+
+</div>
+<script src="assets/components.js"></script>
+</body>
+</html>
