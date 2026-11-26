@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<title>agent 窗格 · Android 派生容器(全屏 cover)— HTML 轨</title>
+<link rel="stylesheet" href="assets/tokens.css">
+<link rel="stylesheet" href="assets/components.css">
+<style>/* 仅本页样式:agent 全屏 cover(手机端形态;步骤流 + inline 审批 + 窗格输入) */
+.abody{position:absolute;top:56px;left:0;right:0;bottom:64px;overflow:hidden;padding:12px 14px;
+  display:flex;flex-direction:column;gap:8px;font-size:12.5px;color:var(--ink-1)}
+.step{display:flex;gap:8px;align-items:flex-start}
+.step sl-icon{flex:none;margin-top:2px}
+.appr{border:1px solid var(--sep);border-radius:var(--r-input);background:var(--bg-card);margin-top:4px}
+.ain{margin-top:auto;border-top:1px solid var(--sep);padding:10px 0}
+.afield{height:40px;border-radius:9px;background:var(--fill-input);display:flex;align-items:center;
+  padding:0 12px;font-size:12.5px;color:var(--ink-3)}
+</style>
+<script src="assets/theme.js"></script>
+<script src="assets/vendor/vue.global.prod.js"></script>
+<script src="assets/vendor/tailwind.browser.js"></script>
+</head>
+<body>
+
+<div id="app">
+
+<div class="mstage">
+
+  <!-- 全屏 cover:‹ 关闭窗格一步回终端(铁律 2);承载第三方 CLI agent -->
+  <sl-appbar title="agent · Claude Code"><template v-slot:leading><span style="color:var(--c-primary);font-size:14px;font-weight:600">‹ 关闭</span></template><span class="chev" style="font-size:18px;color:var(--ink-1)">⋯</span></sl-appbar>
+
+  <div class="abody">
+    <div class="step"><sl-icon name="play" size="14" style="color:var(--c-success)"></sl-icon><span>读取 scanline-core/src/grid.rs(128 行)</span></div>
+    <div class="step"><sl-icon name="play" size="14" style="color:var(--c-success)"></sl-icon><span>生成性能基准方案</span></div>
+    <div class="step"><sl-icon name="clock" size="14" style="color:var(--c-warning)"></sl-icon><span>请求执行:<b>cargo bench</b> —— 待审批</span></div>
+    <div class="appr">
+      <sl-block status="run" title="审批请求" cmd="cargo bench --bench latency" clamp="1"><template v-slot:actions><sl-chip style="background:color-mix(in srgb,var(--c-success) 14%,transparent);color:var(--c-success-text)">✓ 允许</sl-chip><sl-chip>拒绝</sl-chip></template></sl-block>
+    </div>
+    <div class="ain"><div class="afield">对 agent 说…</div></div>
+  </div>
+
+  <!-- cover 不销毁 Tab Bar:agent 附着于终端会话,关闭窗格即回块流 -->
+  <sl-tabbar active="terminal"></sl-tabbar>
+
+  <sl-pin n="1" style="top:26px;left:240px"></sl-pin>
+  <sl-pin n="2" style="top:150px;left:70px"></sl-pin>
+  <sl-pin n="3" style="top:315px;left:70px"></sl-pin>
+  <sl-pin n="4" style="top:640px;left:70px"></sl-pin>
+</div>
+
+<sl-notes wide title="编号说明(与图内 pin 一一对应)—— agent 窗格 · Android 派生容器(全屏 cover)">
+  <li>‹ 关闭窗格 = 一步回终端块流(铁律 2);桌面为右 split 窗格,手机展开为全屏 cover——同一窗格,只换容器</li>
+  <li>步骤流与桌面逐项一致:读取/生成/请求执行,每步真实可追——「承载」不等于「放行」</li>
+  <li>inline 审批卡:轻请求就地批;危险命令升级为全局审批弹层(→ trust-approval),决定写审计</li>
+  <li>窗格输入:对 agent 的指令同样过审批闸;Tab Bar 保留——切 Tab 不销毁窗格工作状态(铁律 1)</li>
+</sl-notes>
+
+</div>
+<script src="assets/components.js"></script>
+</body>
+</html>

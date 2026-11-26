@@ -170,6 +170,8 @@ Scanline 窗口
 | macOS | 原生 Liquid Glass glassEffect(iOS/macOS 26) | HIG 惯例 | nsh AppKit 原生 |
 | Linux | GTK 主题跟随 | GNOME HIG | nsh GTK4 原生 |
 | Android | Material 3 表面 | 触摸目标/安全区/返回手势 | nsh 原生视图 |
+| iOS | Apple HIG 原生(iOS 26 Liquid Glass) | 大标题导航/边缘滑返/安全区 | nsh 原生视图 |
+| macOS | 原生 Liquid Glass glassEffect(iOS/macOS 26) | HIG 惯例 | nsh AppKit 原生 |
 | Web | CSS backdrop-filter(原型即此) | 指针/触摸自适应 | HTML/CSS |
 
 **Web 同形核验(2026-11-24 结论)**:本包 HTML 原型即 Web 端同形基准——全部页面浏览器 file:// 直开即 Web 形态,历轮门禁深浅双主题渲染通过;`theme.js` 主题运行时 + tokens.css 语义 token 即 Web 端换肤层,无需独立 Web 页面批次。
