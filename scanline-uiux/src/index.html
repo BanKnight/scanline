@@ -65,7 +65,7 @@ code{font:12px var(--font-mono);color:var(--ink-3)}
   <h1>Scanline · UI/UX 设计图集<span>v1.0 · 第一批确认版</span>
     <span class="segc"><span data-v="dark" class="on">深色</span><span data-v="light">浅色</span></span></h1>
   <p class="sub">AI-native 终端 · Windows 桌面基准(结构唯一,风格随平台)· 配套 <code>design_spec.md</code> + <code>tokens.json</code></p>
-  <span class="badge">34 页(结构总图 1 + 应用视图 14 + 会话类型 4 + 全局浮层 2 + 状态矩阵 7 + 工具浮层 2 + 多端适配 4)· 第一批确认版</span>
+  <span class="badge">38 页(结构总图 1 + 应用视图 14 + 会话类型 4 + 全局浮层 2 + 状态矩阵 7 + 工具浮层 2 + 多端适配 8)· 第一批确认版</span>
 
   <h2>一、结构总览</h2>
   <p class="flow">阅读动线:应用层活动栏(会话之外)→ 终端视图 / 块历史视图 / 设置视图 → 全局浮层;箭头颜色区分 push / cover / sheet / popover</p>
@@ -161,6 +161,14 @@ code{font:12px var(--font-mono);color:var(--ink-3)}
       <figcaption><span class="tag t-multi">Android · 块详情(push)</span>‹ 返回前导位 + push 保留 Tab Bar;审计轨迹只读回放<br><code>block-detail-mobile.html · HTML 轨</code></figcaption></figure>
     <figure><iframe loading="lazy" style="height:1080px" src="palette-mobile.html"></iframe>
       <figcaption><span class="tag t-multi">Android · 命令面板(悬浮球)</span>底部 sheet 三合一输入(命令/NL/块检索)与桌面同源<br><code>palette-mobile.html · HTML 轨</code></figcaption></figure>
+    <figure><iframe loading="lazy" style="height:1080px" src="blocks-history-mobile.html"></iframe>
+      <figcaption><span class="tag t-multi">Android · 块历史(Tab 3)</span>筛选 chips 带计数 + 块卡窄列;点卡 → push 块详情<br><code>blocks-history-mobile.html · HTML 轨</code></figcaption></figure>
+    <figure><iframe loading="lazy" style="height:1080px" src="settings-mobile.html"></iframe>
+      <figcaption><span class="tag t-multi">Android · 设置(Tab 4)</span>组列表 = 桌面左导航列表化;点组 push 组内容(三端同构)<br><code>settings-mobile.html · HTML 轨</code></figcaption></figure>
+    <figure><iframe loading="lazy" style="height:1080px" src="agent-pane-mobile.html"></iframe>
+      <figcaption><span class="tag t-multi">Android · agent 窗格(全屏 cover)</span>‹ 关闭一步回终端;步骤流/inline 审批与桌面逐项一致<br><code>agent-pane-mobile.html · HTML 轨</code></figcaption></figure>
+    <figure><iframe loading="lazy" style="height:1080px" src="terminal-mobile-ios.html"></iframe>
+      <figcaption><span class="tag t-multi">iOS · 终端(HIG 对照稿)</span>大标题导航 + 毛玻璃 chrome;结构标签与 Android 版逐字节同源——风格层换值即映射<br><code>terminal-mobile-ios.html · HTML 轨</code></figcaption></figure>
   </div>
 
   <h2>七、方法论 / Token</h2>
