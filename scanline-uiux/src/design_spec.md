@@ -190,7 +190,7 @@ Scanline 窗口
 | Android | Material 3 表面 | 触摸目标/安全区/返回手势 | nsh 原生视图 |
 | iOS | Apple HIG 原生(iOS 26 Liquid Glass) | 大标题导航/边缘滑返/安全区 | nsh 原生视图 |
 
-**iOS 风格映射规范(皮肤层机制,2026-11-26)**:手机页结构标签与 Android 版逐字节同源,iOS = 风格层换值(`data-platform="ios"` 等效,CRT 主题族同范式),不出重复结构稿。映射对照:顶部应用栏 → 大标题导航(24/800 左对齐,滚动收合居中 17px);chrome/Tab Bar → 半透明毛玻璃(backdrop-filter)+ 0.5px 发丝线;字体栈 → -apple-system/SF Pro + 苹方;返回 → 边缘滑返(‹ 前导位保留);控件 → iOS 原生形态(开关/分段同尺寸语义)。**HIG 对照稿** = `terminal-mobile-ios.html`(验证页,与 Android 版并列核对映射成本);其余手机页按本规范映射。
+**iOS 风格映射规范(皮肤层机制,2026-11-26)**:手机页结构标签与 Android 版逐字节同源,iOS = 风格层换值(`data-platform="ios"` 等效,CRT 主题族同范式),不出重复结构稿。映射对照:顶部应用栏 → 大标题导航(24/800 左对齐,滚动收合居中 17px);chrome/Tab Bar → 半透明毛玻璃(backdrop-filter)+ 0.5px 发丝线;字体栈 → -apple-system/SF Pro + 苹方;返回 → 边缘滑返(‹ 前导位保留);控件 → iOS 原生形态(开关/分段同尺寸语义);触控键位栏(§7.6)→ 输入附件视图(input accessory view,同范式)。**HIG 对照稿** = `terminal-mobile-ios.html`(验证页,与 Android 版并列核对映射成本);其余手机页按本规范映射。
 | Web | CSS backdrop-filter(原型即此) | 指针/触摸自适应 | HTML/CSS |
 
 **Web 同形核验(2026-11-24 结论)**:本包 HTML 原型即 Web 端同形基准——全部页面浏览器 file:// 直开即 Web 形态,历轮门禁深浅双主题渲染通过;`theme.js` 主题运行时 + tokens.css 语义 token 即 Web 端换肤层,无需独立 Web 页面批次。
@@ -212,6 +212,7 @@ Scanline 窗口
 **容器映射**:窗口 chrome → `sl-appbar`(Material:leading 前导位 = 返回/导航件 + 左对齐标题 + 右侧动作);活动栏 → 底部 Tab Bar(图标 + 文字标签);桌面会话标签条 → 收敛为应用栏当前会话名(切换/新建走 ⋯);工具条「＋」→ FAB;push 保留 Tab Bar(Navigation Stack,铁律 1 回终端 = 直接点终端 Tab)。
 **画布**:`.mstage` 390×844(组件 css 布局原语);风格 = Material 3 表面(§7.0 映射),结构唯一。
 **触控纪律**:行/钮触控目标 ≥44px;块内快捷动作与桌面逐项一致,不因端裁功能。
+**触控键位栏**(终端会话页;Termux 范式):NL 输入行之下、Tab Bar 之上常驻一条 34px 键位栏——Esc / Ctrl / Tab / ←↑↓→ / 常用符号(`-` `|` 等),补软键盘缺失的修饰与方向键;点按直发字节**不抢输入焦点**(铁律 8);Ctrl 为粘滞修饰键(点按武装高亮,下一键组合,Esc 或再点解除);物理键盘接入时自动隐藏;键位集随 TOML 可配置(特性 7),桌面 §10.3 总表不适用于触控端。iOS 同范式 → 输入附件视图(input accessory view,§7.0)。
 **页面**:`terminal-mobile.html`(Tab 1 终端)· `sessions-hosts-mobile.html`(Tab 2 主机库,列表 + FAB)· `blocks-history-mobile.html`(Tab 3 块历史,检索/筛选/块卡窄列)· `settings-mobile.html`(Tab 4 组列表,点组 push 组内容)· `block-detail-mobile.html`(块历史 Tab 内 push,审计轨迹只读回放)· `agent-pane-mobile.html`(agent 全屏 cover,‹ 关闭一步回终端)· `palette-mobile.html`(命令面板悬浮球展开态:全屏 dim + 底部 sheet,三合一输入与桌面同源)。
 
 ## 8. 数据模型与实现要点
@@ -269,6 +270,8 @@ SyncCfg { endpoint, devices[], scope: { hosts, key_meta, settings_toml },
 命名法:`{域}-{语义名}[-{状态}][-{端}]`;基准端 = Windows 桌面(偏离技能默认 iPhone 的理由:开发/验收主平台 + 终端主力形态;手机容器为 Android 派生)。
 
 ### 10.3 快捷键总表(桌面;已查重)
+
+> 触控端(Android/iOS)无物理键盘:常用键位由终端页**触控键位栏**承载(§7.6),本表不适用于触控端。
 
 | 快捷键 | 动作 |
 |---|---|

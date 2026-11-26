@@ -5,12 +5,19 @@
 <title>终端视图 · Android 派生容器 — HTML 轨</title>
 <link rel="stylesheet" href="assets/tokens.css">
 <link rel="stylesheet" href="assets/components.css">
-<style>/* 仅本页样式:手机终端几何(appbar 56 / tabbar 64;块流与 NL 输入贴容器) */
-.mstream{position:absolute;top:56px;left:0;right:0;bottom:126px;overflow:hidden;padding:10px 14px;
+<style>/* 仅本页样式:手机终端几何(appbar 56 / tabbar 64;块流与 NL 输入贴容器;触控键位栏贴输入行下) */
+.mstream{position:absolute;top:56px;left:0;right:0;bottom:160px;overflow:hidden;padding:10px 14px;
   display:flex;flex-direction:column;gap:8px;background:var(--bg-term)}
 .minput{border-top:1px solid var(--sep)}
 .minput .bigfield{min-height:42px;padding:10px 12px;font-size:13px}
 .minput .send{width:36px;height:36px;font-size:16px}
+/* 触控键位栏(Termux 范式):软键盘缺失的修饰/方向/常用符号键;定宽键帽,右侧留白 */
+.kbar{position:absolute;bottom:64px;left:0;right:0;height:34px;display:flex;gap:4px;padding:0 8px;
+  align-items:center;border-top:1px solid var(--sep);background:var(--bg-card)}
+.kk{width:36px;height:26px;border-radius:7px;background:var(--fill-input);color:var(--ink-2);flex:none;
+  display:flex;align-items:center;justify-content:center;font:600 11.5px var(--font-mono)}
+.kk.on{background:var(--c-brand-tint);color:var(--c-brand);
+  outline:1px solid color-mix(in srgb,var(--c-brand) 45%,transparent)}
 </style>
 <script src="assets/theme.js"></script>
 <script src="assets/vendor/vue.global.prod.js"></script>
@@ -35,10 +42,15 @@ MEM [||||||||  61%]  Load 0.42</sl-block>
       <div class="tline"><span class="prompt">~ ❯</span> <span class="cursor"></span></div>
     </div>
 
-    <!-- NL 输入:贴 Tab Bar 常驻(触摸端与桌面同构:NL 直接可用) -->
-    <sl-inputzone send class="minput" style="bottom:64px;left:0;right:0">
+    <!-- NL 输入:贴键位栏常驻(触摸端与桌面同构:NL 直接可用) -->
+    <sl-inputzone send class="minput" style="bottom:98px;left:0;right:0">
       <template v-slot:prefix><sl-chip style="background:var(--c-brand-tint);color:var(--c-brand)">NL</sl-chip></template><span class="cursor"></span>
     </sl-inputzone>
+
+    <!-- 触控键位栏:软键盘缺失的修饰/方向/常用符号键(Termux 范式);Ctrl 粘滞武装态演示 -->
+    <div class="kbar">
+      <span class="kk">Esc</span><span class="kk on">Ctrl</span><span class="kk">Tab</span><span class="kk">←</span><span class="kk">↑</span><span class="kk">↓</span><span class="kk">→</span><span class="kk">-</span><span class="kk">|</span>
+    </div>
 
     <!-- 底部 Tab Bar:与桌面活动栏同名同图标同序(NAV_ITEMS 单源,铁律 5) -->
     <sl-tabbar active="terminal"></sl-tabbar>
@@ -47,13 +59,15 @@ MEM [||||||||  61%]  Load 0.42</sl-block>
   <sl-pin n="2" style="top:18px;left:180px"></sl-pin>
   <sl-pin n="3" style="top:300px;left:70px"></sl-pin>
   <sl-pin n="4" style="top:660px;left:280px"></sl-pin>
+  <sl-pin n="5" style="top:748px;left:366px"></sl-pin>
   </div>
 
 <sl-notes wide title="编号说明(与图内 pin 一一对应)—— 终端视图 · Android 派生容器(390×844)">
   <li>底部 Tab Bar 与桌面活动栏同名同图标同序(终端/主机库/块历史/设置)——组件层共用 NAV_ITEMS 单源,结构即铁律 5;切 Tab 不销毁 PTY(铁律 1)</li>
   <li>应用栏:当前会话名即标题——桌面会话标签条收敛为单会话,切换/新建/关闭走 ⋯ 菜单;分屏入口保留(平板横屏为双窗格)</li>
   <li>块流 = 恒深表面全宽铺展;块内快捷动作与桌面逐项一致(解释/详情),触控目标 ≥44px</li>
-  <li>NL 输入贴 Tab Bar 常驻:Enter 执行、块闸门/审批浮层与桌面同一数据层;物理键盘接入时行为与桌面完全一致</li>
+  <li>NL 输入贴键位栏常驻:Enter 执行、块闸门/审批浮层与桌面同一数据层;物理键盘接入时键位栏自动隐藏,行为与桌面完全一致</li>
+  <li>触控键位栏:Esc / Ctrl(粘滞武装态,高亮示下一键组合)/ Tab / 方向 / 常用符号——点按直发字节不抢输入焦点(铁律 8);键位集随 TOML 可配置(特性 7),桌面 §10.3 总表不适用于触控端</li>
 </sl-notes>
 
 </div>
