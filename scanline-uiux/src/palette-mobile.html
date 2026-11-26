@@ -6,7 +6,12 @@
 <link rel="stylesheet" href="assets/tokens.css">
 <link rel="stylesheet" href="assets/components.css">
 <style>/* 仅本页样式:手机命令面板(底部 sheet + 全屏 dim;悬浮球入口见说明) */
+.mstream{position:absolute;top:56px;left:0;right:0;bottom:126px;overflow:hidden;padding:10px 14px;
+  display:flex;flex-direction:column;gap:8px;background:var(--bg-term)}
 .dim{position:absolute;inset:0;background:color-mix(in srgb,var(--shadow-color) 45%,transparent);z-index:5}
+.ball{position:absolute;right:16px;top:290px;width:52px;height:52px;border-radius:50%;opacity:.35;
+  background:var(--c-brand);color:var(--c-on-accent);display:flex;align-items:center;justify-content:center;
+  font:800 20px var(--font-mono);z-index:5}
 .sheet{position:absolute;left:0;right:0;bottom:0;z-index:6;background:var(--bg-elevated);
   border-radius:20px 20px 0 0;border-top:1px solid var(--sep);padding:12px 14px 14px;
   display:flex;flex-direction:column;gap:10px}
@@ -42,8 +47,10 @@
 
     <sl-tabbar active="terminal"></sl-tabbar>
 
-    <!-- 全屏 dim + 底部 sheet:命令/NL/块检索三合一(与桌面面板同一作用域分工) -->
+    <!-- 全屏 dim + 底部 sheet:命令/NL/块检索三合一(与桌面面板同一作用域分工);
+         悬浮球以幽灵态残留在 dim 上标示入口位置(展开态被面板取代) -->
     <div class="dim"></div>
+    <span class="ball">❯</span>
     <div class="sheet">
       <div class="sin"><sl-icon name="search" size="14"></sl-icon>输入命令、自然语言,或检索块…<span class="grow"></span><span style="font-size:11px;color:var(--ink-3)">Esc 关闭</span></div>
       <div class="sscopes"><sl-seg><sl-segt active>命令</sl-segt><sl-segt>NL</sl-segt><sl-segt>块检索</sl-segt></sl-seg></div>
@@ -60,7 +67,7 @@
   <sl-pin n="1" style="top:500px;left:300px"></sl-pin>
   <sl-pin n="2" style="top:612px;left:250px"></sl-pin>
   <sl-pin n="3" style="top:662px;left:300px"></sl-pin>
-  <sl-pin n="4" style="top:806px;left:270px"></sl-pin>
+  <sl-pin n="4" style="top:786px;left:270px"></sl-pin>
   </div>
 
 <sl-notes wide title="编号说明(与图内 pin 一一对应)—— 命令面板 · Android 派生容器(悬浮球展开态)">
