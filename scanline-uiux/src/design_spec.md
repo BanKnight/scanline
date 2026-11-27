@@ -89,7 +89,7 @@ Scanline 窗口
 
 与外观页同构(组内容页,同步组 active——分组导航新增第七组,全部设置页 rail 与手机组列表同步增行):
 **服务端**组:同步服务端行(自架 Scanline Sync 或兼容实现,地址/端口 push 配置,默认「未配置」)+ **端到端加密行(立场不是开关)**——AES-256-GCM,密钥由同步短语在本机派生永不上传,「始终开启」chip 表达不可关闭;服务端只存密文,反云锁定(P12)。
-**同步范围**组三开关:主机库 / 密钥库元数据 / 设置 TOML;红线 = 私钥文件与 AI 密钥永不离开本机,同步的是引用与元数据。
+**同步范围**组四开关:主机库 / 密钥库元数据 / 设置 TOML / 片段库(§6.0,含参数默认值);红线 = 私钥文件与 AI 密钥永不离开本机,同步的是引用与元数据。
 **设备与冲突**组:设备清单(设备名/最近同步时间,可移除丢失设备)+ 冲突策略分段(双保留 | 以新为准)——合并规则显式化,不做静默覆盖。
 **引导态**:未配置 = 引导横幅(陈述 + 价值说明,铁律 7 同范式),不做自家云、不设账号体系。
 **文件**:`settings-sync.html`;`settings-sync` 组行已入全部设置页 rail 与 `settings-mobile.html` 组列表(三端同构,§3.1)。
@@ -146,7 +146,12 @@ Scanline 窗口
 
 ## 6. 全局浮层
 
-**命令面板**(`palette.html`):Ctrl+K(手机=悬浮球,→ `palette-mobile.html` §7.6 容器)唤起,任何视图可用;三合一输入,作用域显式分工:命令执行 / NL 生成(**必须预览确认**) / 块检索。命令列表来自命令注册表——由各插件注册,面板不内置具体命令。
+**命令面板**(`palette.html`):Ctrl+K(手机=悬浮球,→ `palette-mobile.html` §7.6 容器)唤起,任何视图可用;**四合一输入**,作用域显式分工:命令执行 / NL 生成(**必须预览确认**) / 块检索 / 片段(§6.0)。命令列表来自命令注册表——由各插件注册,面板不内置具体命令。
+### 6.0 片段库(参数化命令模板;Warp Workflows + Termius Snippets 范式,2026-11-27 产品决策)
+**模板**:`name` + `command 模板`(含 `{{参数}}` 占位)+ 参数表(名/提示/默认值);创建 = 块详情 ⋯「存为片段」(`{{}}` 自动识别,与收藏同范式),面板片段行内编辑/删除——**不设独立管理页**(铁律 6 不加常驻目的地)。
+**注入**(单一信任路径):面板选中片段 → 有参数就地展开参数表单(Warp 心智)→「注入输入行」→ **用户 Enter 才执行**——不做 Termius RUN 直发,与 NL 生成同一「预览确认」信任闸;无参数片段一步注入。
+**存储**:scanline.toml 片段小节(特性 7 范式);入同步范围第 4 开关(§3.5,含参数默认值,不含运行状态)。
+**移动端**:面板第四段点片段行 → 底部 sheet 填参数 → 注入(Termius 移动注入范式;触控键位栏旁不打架,键位栏只放字节键)。
 **执行审批**(`trust-approval.html`):触发 = agent/插件请求执行需审批命令。结构:红头(来源+会话+任务依据)→ 命令 → 影响预览(自然语言+事实)→ 三选(本次允许/加入白名单(可撤销)/拒绝)→ 审计落档。阻塞执行但输出可见(铁律 8)。
 **信任规则管理**(push):入口 = 审批弹层「加入白名单」后的 toast「管理规则」+ 命令面板「信任规则」;结构 = 规则列表(命令模式[正则] + 作用域[全局|会话类型] + 来源[审批时加入|手动] + 最近命中时间)+ 增删改(编辑走录制态同范式)+ 危险宽匹配模式警示(如 `.*`);点规则 → 命中记录(审计轨迹互链);**下半场承诺:白名单「只进不出」到此为止——规则可删可改,删除后命中该命令恢复审批**。**文件**:`trust-rules.html`。
 **设计理由**:对抗 agent 幻觉/谎报(P11;行业空位 G5)——解释可以随便给,执行必须过闸。
@@ -240,6 +245,7 @@ Host    { id, group, name, proto: ssh|sftp|tunnel|rdp, host, port,
           auth: password|key|agent, key_ref, services[], last_used }
 KeyEntry{ id, name, algo, fingerprint, ref(文件|agent), created_at, used_by[] }
 Theme   { id, name, accent_ref, scanlines, cursor_anim }   // 皮肤层 = 语义 token 重映射,不改结构
+Snippet { id, name, command, params: [{ name, hint, default }], origin: saved|from_block }   // §6.0;TOML 存储,入同步范围
 SyncCfg { endpoint, devices[], scope: { hosts, key_meta, settings_toml },
           conflict: keep_both|newest_wins, e2e: "aes-256-gcm"(常量,不可关闭) }   // §3.5;私钥/AI 密钥不在 scope
 ```
@@ -275,7 +281,7 @@ SyncCfg { endpoint, devices[], scope: { hosts, key_meta, settings_toml },
 
 ### 10.2 资产索引(域词表登记)
 域词表(8):`terminal / blocks / palette / trust / agent / settings / themes / sessions`。
-当前资产:`01-ia-flow.svg`(§2)· `rail-terminal-view.html`(§4 基准)· `blocks-history.html`(§5)· `block-detail.html`(§5)· `blocks-history-empty.html` / `blocks-history-noresult.html`(§5 空态)· `sessions-hosts.html` / `sessions-hosts-keys.html` / `sessions-keygen.html` / `host-import.html`(§6.2 迁移动线) / `sessions-host-detail.html`(§6.2)· `settings.html`(§3/§5)· `settings-appearance.html`(§3.2)· `settings-behavior.html` / `settings-keys.html` / `settings-about.html`(§3.3)· `settings-sync.html`(§3.5)· `themes-tryon.html`(§6.3)· `palette.html`(§6)· `trust-approval.html`(§6)· `trust-rules.html`(§6 信任规则管理)· `sessions-file.html` / `sessions-tunnel.html` / `sessions-rdp.html` / `agent-pane.html`(§6.1)· `terminal-{idle,streaming,ghost,block-fail,ai-explain,disconnect,takeover}.html`(§4 矩阵)· `terminal-image.html`(§4.3 图片输出)· `terminal-search.html`(§4.1)· `terminal-hud.html`(§4.2)· `terminal-mobile.html` / `sessions-file-mobile.html` / `sessions-tunnel-mobile.html` / `sessions-hosts-mobile.html` / `blocks-history-mobile.html` / `settings-mobile.html` / `block-detail-mobile.html` / `agent-pane-mobile.html` / `palette-mobile.html`(§7.6 Android 派生容器)· `terminal-mobile-ios.html`(§7.0 iOS HIG 对照稿)。探索稿(不作交付):`_drafts/settings-plugins.html`(§3.4)。
+当前资产:`01-ia-flow.svg`(§2)· `rail-terminal-view.html`(§4 基准)· `blocks-history.html`(§5)· `block-detail.html`(§5)· `blocks-history-empty.html` / `blocks-history-noresult.html`(§5 空态)· `sessions-hosts.html` / `sessions-hosts-keys.html` / `sessions-keygen.html` / `host-import.html`(§6.2 迁移动线) / `sessions-host-detail.html`(§6.2)· `settings.html`(§3/§5)· `settings-appearance.html`(§3.2)· `settings-behavior.html` / `settings-keys.html` / `settings-about.html`(§3.3)· `settings-sync.html`(§3.5)· `themes-tryon.html`(§6.3)· `palette.html`(§6/§6.0 片段)· `trust-approval.html`(§6)· `trust-rules.html`(§6 信任规则管理)· `sessions-file.html` / `sessions-tunnel.html` / `sessions-rdp.html` / `agent-pane.html`(§6.1)· `terminal-{idle,streaming,ghost,block-fail,ai-explain,disconnect,takeover}.html`(§4 矩阵)· `terminal-image.html`(§4.3 图片输出)· `terminal-search.html`(§4.1)· `terminal-hud.html`(§4.2)· `terminal-mobile.html` / `sessions-file-mobile.html` / `sessions-tunnel-mobile.html` / `sessions-hosts-mobile.html` / `blocks-history-mobile.html` / `settings-mobile.html` / `block-detail-mobile.html` / `agent-pane-mobile.html` / `palette-mobile.html`(§7.6 Android 派生容器)· `terminal-mobile-ios.html`(§7.0 iOS HIG 对照稿)。探索稿(不作交付):`_drafts/settings-plugins.html`(§3.4)。
 命名法:`{域}-{语义名}[-{状态}][-{端}]`;基准端 = Windows 桌面(偏离技能默认 iPhone 的理由:开发/验收主平台 + 终端主力形态;手机容器为 Android 派生)。
 
 ### 10.3 快捷键总表(桌面;已查重)
@@ -295,4 +301,4 @@ SyncCfg { endpoint, devices[], scope: { hosts, key_meta, settings_toml },
 
 ### 10.4 待办批次(确认第一批后)
 插件管理页(探索稿已绘 `_drafts/`,待插件功能设计定型后收编,§3.3)
-(已完成:v1.0 波的类型选择菜单 / SFTP / 隧道 / RDP 视图;2026-11-22 增补主机库三页(§6.2)与主题试穿批次(§3.2/§6.3);2026-11-23 增补回滚搜索(§4.1)与 Android 派生容器三页(§7.6);2026-11-24 增补块历史空态两页(§5)并完成 Web 同形核验(§7.0 结论:HTML 原型即 Web 同形基准,无需独立批次);2026-11-26 完成 Android 动线收口与 iOS HIG 对照稿批次(§7.6/§7.0);**2026-11-27 范围修订(v1.6)**:产品确认 **Scanline 不做 TUI 应用**——删除映射表 TUI(fast-follow) 行与铁律 5 的「(预留)TUI 菜单」;终端内运行 TUI 应用的兼容行为(§3 全屏接管)不受影响;页面计数校正 29→37;**2026-11-27 竞品审计五批(v1.7,docs/research/ui-pattern-audit.md)**:批A 规格六条(§6.2 首连指纹 / §10.3 全局热键 Alt+` / §4 异步感知 / 幽灵补全降级 / §7.3 热重载 / §6 信任规则管理面)+ 批B1 信任规则页与密钥生成(§6.2)+ 批B2 SSH 导入(§6.2)+ 触控键位栏(§7.6)+ 批B3 Android 文件/隧道两页;片段/参数化命令库挂产品决策)
+(已完成:v1.0 波的类型选择菜单 / SFTP / 隧道 / RDP 视图;2026-11-22 增补主机库三页(§6.2)与主题试穿批次(§3.2/§6.3);2026-11-23 增补回滚搜索(§4.1)与 Android 派生容器三页(§7.6);2026-11-24 增补块历史空态两页(§5)并完成 Web 同形核验(§7.0 结论:HTML 原型即 Web 同形基准,无需独立批次);2026-11-26 完成 Android 动线收口与 iOS HIG 对照稿批次(§7.6/§7.0);**2026-11-27 范围修订(v1.6)**:产品确认 **Scanline 不做 TUI 应用**——删除映射表 TUI(fast-follow) 行与铁律 5 的「(预留)TUI 菜单」;终端内运行 TUI 应用的兼容行为(§3 全屏接管)不受影响;页面计数校正 29→37;**2026-11-27 竞品审计五批(v1.7,docs/research/ui-pattern-audit.md)**:片段库决策定案并落地(§6.0,Warp+Termius 范式;面板四合一/参数表单注入/TOML+同步第4开关;原文「挂产品决策」解除):批A 规格六条(§6.2 首连指纹 / §10.3 全局热键 Alt+` / §4 异步感知 / 幽灵补全降级 / §7.3 热重载 / §6 信任规则管理面)+ 批B1 信任规则页与密钥生成(§6.2)+ 批B2 SSH 导入(§6.2)+ 触控键位栏(§7.6)+ 批B3 Android 文件/隧道两页;片段/参数化命令库挂产品决策)

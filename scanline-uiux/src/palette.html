@@ -20,6 +20,16 @@
 .pop-r.on{background:var(--c-tint)}
 .pop-k{margin-left:auto;color:var(--ink-3);font-size:11.5px}
 .pop-nl{display:flex;gap:10px;padding:10px;font-size:13px;color:var(--ink-2);align-items:flex-start}
+/* 片段展开参数表单(Warp 范式):选中含 {{参数}} 的片段就地展开 */
+.pform{margin:4px 10px 8px;border:1px solid var(--sep);border-radius:10px;background:var(--bg-card);padding:10px 12px}
+.pf-r{display:flex;align-items:center;gap:10px;margin:6px 0}
+.pf-l{width:96px;flex:none;font:12px var(--font-mono);color:var(--ink-3)}
+.pf-f{flex:1;height:32px;border-radius:8px;background:var(--fill-input);display:flex;align-items:center;
+  padding:0 10px;font:12.5px var(--font-mono);color:var(--ink-1)}
+.pf-cta{display:flex;align-items:center;justify-content:center;gap:8px;height:34px;margin-top:8px;
+  border-radius:9px;background:var(--c-primary);color:var(--c-on-accent);font-size:12.5px;font-weight:600}
+.ptpl{font:12.5px var(--font-mono);color:var(--ink-2)}
+.ptpl b{color:var(--c-brand);font-weight:600}
 </style>
 <script src="assets/theme.js"></script>
 <script src="assets/vendor/vue.global.prod.js"></script>
@@ -54,7 +64,7 @@
   <div class="popal">
     <div class="pop-in">
       <sl-icon name="sparkles" size="16" style="color:var(--c-brand)"></sl-icon>
-      输入命令、自然语言,或检索块…
+      输入命令、自然语言,或检索块 / 片段…
       <span class="pop-esc">Esc 关闭</span>
     </div>
     <div class="pop-sec">
@@ -67,9 +77,18 @@
       <div class="pop-r"><sl-icon name="split" size="15"></sl-icon>打开 agent 窗格<span class="pop-k">Ctrl + Shift + A</span></div>
       <div class="pop-r"><sl-icon name="palette" size="15"></sl-icon>主题试穿<span class="pop-k">Ctrl + Shift + T</span></div>
     </div>
-    <div class="pop-sec" style="border-bottom:none">
+    <div class="pop-sec">
       <div class="pop-h">块检索</div>
       <div class="pop-r"><span class="dot err"></span>docker logs · 失败 · 2 分前<span class="pop-k">Enter → 块详情</span></div>
+    </div>
+    <div class="pop-sec" style="border-bottom:none">
+      <div class="pop-h">片段 <span style="font-weight:400">· 选中展开参数表单,注入输入行后 Enter 执行</span></div>
+      <div class="pop-r on"><span class="ptpl" v-pre>docker logs -f <b>{{container}}</b></span><span class="pop-k">注入输入行</span></div>
+      <div class="pform">
+        <div class="pf-r"><span class="pf-l">container</span><span class="pf-f">scanline-dev<span class="cursor" style="opacity:.6"></span></span></div>
+        <div class="pf-cta"><sl-icon name="terminal" size="13"></sl-icon>注入输入行</div>
+      </div>
+      <div class="pop-r"><span class="ptpl" v-pre>ssh <b>{{host}}</b> -t htop</span><span class="pop-k">注入输入行</span></div>
     </div>
   </div>
 
@@ -83,14 +102,16 @@
   <sl-pin n="1" style="top:100px;left:700px"></sl-pin>
   <sl-pin n="2" style="top:172px;left:790px"></sl-pin>
   <sl-pin n="3" style="top:218px;left:700px"></sl-pin>
-  <sl-pin n="4" style="top:172px;left:880px"></sl-pin>
+  <sl-pin n="4" style="top:286px;left:700px"></sl-pin>
+  <sl-pin n="5" style="top:330px;left:1010px"></sl-pin>
 </div>
 
 <sl-notes wide title="编号说明(与图内 pin 一一对应)—— 命令面板(全局浮层)">
-  <li>全局浮层:任何视图/会话可唤起(桌 Ctrl+K,手机悬浮球);dim 压暗底层但 Esc 一键关闭即回终端(铁律 8)</li>
-  <li>三合一输入,作用域显式分工:命令执行 / NL 生成(需确认) / 块检索——一个面板统一所有「调用」,避免多入口</li>
+  <li>全局浮层:任何视图/会话可唤起(桌 Ctrl+K,手机悬浮球);dim 压暗底层但 Esc 一键关闭即回终端（铁律 8）</li>
+  <li>四合一输入,作用域显式分工:命令执行 / NL 生成(需确认) / 块检索 / 片段——一个面板统一所有「调用」,避免多入口</li>
   <li>命令列表来自命令注册表,由各插件注册(微内核:面板本身不内置任何具体命令)</li>
   <li>NL 生成命令必须先预览确认再执行——与审批弹层同一信任模型;幻觉命令在此被拦截</li>
+  <li v-pre>片段:模板含 {{参数}} 占位,选中就地展开参数表单;注入输入行后按 Enter 才执行——与 NL 生成同一预览确认信任闸;创建 = 块详情 ⋯「存为片段」;TOML 存储（特性 7）入同步范围;行内编辑不设独立管理页（铁律 6）</li>
 </sl-notes>
 
 </div>

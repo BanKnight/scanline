@@ -47,13 +47,13 @@
 
     <sl-tabbar active="terminal"></sl-tabbar>
 
-    <!-- 全屏 dim + 底部 sheet:命令/NL/块检索三合一(与桌面面板同一作用域分工);
+    <!-- 全屏 dim + 底部 sheet:命令/NL/块检索/片段四合一(与桌面面板同一作用域分工);
          悬浮球以幽灵态残留在 dim 上标示入口位置(展开态被面板取代) -->
     <div class="dim"></div>
     <span class="ball">❯</span>
     <div class="sheet">
-      <div class="sin"><sl-icon name="search" size="14"></sl-icon>输入命令、自然语言,或检索块…<span class="grow"></span><span style="font-size:11px;color:var(--ink-3)">Esc 关闭</span></div>
-      <div class="sscopes"><sl-seg><sl-segt active>命令</sl-segt><sl-segt>NL</sl-segt><sl-segt>块检索</sl-segt></sl-seg></div>
+      <div class="sin"><sl-icon name="search" size="14"></sl-icon>输入命令、自然语言,或检索块 / 片段…<span class="grow"></span><span style="font-size:11px;color:var(--ink-3)">Esc 关闭</span></div>
+      <div class="sscopes"><sl-seg><sl-segt active>命令</sl-segt><sl-segt>NL</sl-segt><sl-segt>块检索</sl-segt><sl-segt>片段</sl-segt></sl-seg></div>
       <div class="sres">
         <div class="sgrp">命令</div>
         <div class="sr"><sl-icon name="plus" size="15"></sl-icon><span class="grow">新建终端会话</span><span class="meta">Ctrl + T</span></div>
@@ -61,20 +61,24 @@
         <div class="sr"><sl-icon name="palette" size="15"></sl-icon><span class="grow">主题试穿</span><span class="meta">Ctrl + ⇧ + T</span></div>
         <div class="sgrp">块检索</div>
         <div class="sr"><sl-icon name="doc" size="15"></sl-icon><span class="grow">docker logs · 失败 · 2 分前</span><span class="meta">Enter → 详情</span></div>
+        <div class="sgrp">片段</div>
+        <div class="sr" v-pre><sl-icon name="terminal" size="15"></sl-icon><span class="grow"><span style="font:12.5px var(--font-mono)">docker logs -f <b style="color:var(--c-brand)">{{container}}</b></span></span><span class="meta">点按 → 填参数</span></div>
       </div>
     </div>
 
   <sl-pin n="1" style="top:500px;left:300px"></sl-pin>
   <sl-pin n="2" style="top:612px;left:250px"></sl-pin>
-  <sl-pin n="3" style="top:662px;left:300px"></sl-pin>
-  <sl-pin n="4" style="top:786px;left:270px"></sl-pin>
+  <sl-pin n="3" style="top:662px;left:250px"></sl-pin>
+  <sl-pin n="4" style="top:742px;left:285px"></sl-pin>
+  <sl-pin n="5" style="top:800px;left:262px"></sl-pin>
   </div>
 
 <sl-notes wide title="编号说明(与图内 pin 一一对应)—— 命令面板 · Android 派生容器(悬浮球展开态)">
-  <li>入口 = 悬浮球:终端界右下角半透明 ❯ 圆钮常驻(不遮 Tab Bar),点按展开本面板;桌面 = Ctrl+K 同一作用域分工</li>
-  <li>三合一输入 + 作用域分段显式切换(命令/NL/块检索)——与桌面面板逐字节同源,NL 生成需预览确认(铁律 8 同源)</li>
+  <li>入口 = 悬浮球:终端界右下角半透明 ❯ 圆钮常驻(不遮 Tab Bar),点按展开本面板;本图为展开态,球以幽灵态残留在 dim 上;桌面 = Ctrl+K 同一作用域分工</li>
+  <li>四合一输入 + 作用域分段显式切换(命令/NL/块检索/片段)——与桌面面板逐字节同源,NL 生成需预览确认(铁律 8 同源)</li>
   <li>命令列表来自命令注册表——各插件注册,面板不内置具体命令;桌面/手机共用同一注册表数据层</li>
   <li>块检索行 → push 块详情(Enter → 详情);Esc 或点 dim 关闭回终端——回终端 ≤1 步(铁律 2)</li>
+  <li v-pre>片段:模板行点按 → 底部 sheet 填参数 → 注入输入行 Enter 执行;创建入口同桌面(块详情 ⋯ 存为片段),TOML 存储,行内编辑不设独立管理页</li>
 </sl-notes>
 
 </div>

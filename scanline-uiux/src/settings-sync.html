@@ -8,10 +8,12 @@
 <style>/* 仅本页样式:同步内容页(scontent 几何自 settings 基准整块复制;开关同) */
 .scontent{position:absolute;left:248px;right:0;top:36px;bottom:28px;overflow:hidden;padding:20px 24px}
 .sc-h{font-size:17px;font-weight:700;color:var(--ink-title);margin-bottom:4px}
-.sc-sub{font-size:12.5px;color:var(--ink-3);margin-bottom:10px}
+.sc-sub{font-size:12.5px;color:var(--ink-3);margin-bottom:6px}
 .guide{display:flex;gap:10px;align-items:flex-start;border:1px solid color-mix(in srgb,var(--c-brand) 35%,transparent);
-  background:var(--c-brand-tint);border-radius:var(--r-input);padding:10px 14px;font-size:13px;color:var(--ink-1);margin-bottom:10px}
-.sc-h2{font-size:12.5px;font-weight:600;color:var(--ink-3);margin:10px 0 6px}
+  background:var(--c-brand-tint);border-radius:var(--r-input);padding:8px 14px;font-size:13px;color:var(--ink-1);margin-bottom:8px}
+.sc-h2{font-size:12.5px;font-weight:600;color:var(--ink-3);margin:8px 0 5px}
+.scontent .row{min-height:42px}
+.scontent .rows{margin:8px 16px}
 .sw{width:42px;height:26px;border-radius:13px;background:var(--ink-dis);position:relative;flex:none}
 .sw i{position:absolute;top:2px;left:2px;width:22px;height:22px;border-radius:50%;background:var(--c-on-accent)}
 .sw.on{background:var(--c-success)}
@@ -44,7 +46,6 @@
 
   <div class="scontent">
     <div class="sc-h">同步</div>
-    <div class="sc-sub">自托管 · 端到端加密——数据在设备间直达,服务端只存密文,我们不经手</div>
 
     <div class="guide">
       <sl-icon name="sync" size="16" style="flex:none;margin-top:2px"></sl-icon>
@@ -69,6 +70,8 @@
       <div class="row"><span class="grow"><span class="rt">密钥库元数据</span><br><span class="rs">条目名 / 算法 / 指纹;私钥文件永不离开本机</span></span><span class="sw on"><i></i></span></div>
       <div class="rsep"></div>
       <div class="row"><span class="grow"><span class="rt">设置(TOML)</span><br><span class="rs">外观 / 行为 / 快捷键映射;AI 密钥与模型配置不同步</span></span><span class="sw on"><i></i></span></div>
+      <div class="rsep"></div>
+      <div class="row"><span class="grow"><span class="rt">片段库</span><br><span class="rs">参数化命令模板(含参数默认值);运行状态与输入历史不同步</span></span><span class="sw on"><i></i></span></div>
     </div>
 
     <div class="sc-h2">设备与冲突</div>
@@ -98,7 +101,7 @@
 <sl-notes wide title="编号说明(与图内 pin 一一对应)—— 设置 › 同步(应用层第四视图的组内容页;特性 28)">
   <li>与外观页同构的组内容页:左分组导航(同步 active,新增第七组)/ 右内容;引导态范式 = 未配置不报错,陈述 + 价值说明(铁律 7 同范式)</li>
   <li>端到端加密是立场不是开关:AES-256-GCM,密钥由同步短语在本机派生永不上传——「始终开启」chip 表达不可关闭;服务端只存密文,反云锁定(P12)</li>
-  <li>同步范围三开关:主机库 / 密钥库元数据 / 设置 TOML;红线 = 私钥文件与 AI 密钥永不离开本机,同步的是引用与元数据</li>
+  <li>同步范围四开关:主机库 / 密钥库元数据 / 设置 TOML / 片段库;红线 = 私钥文件与 AI 密钥永不离开本机,同步的是引用与元数据</li>
   <li>设置同步落 TOML 单文件(特性 7 同范式);本组为发布后 → v1.0 强制清单项,非可选 fast-follow</li>
   <li>设备清单 + 冲突策略(双保留 | 以新为准):多端同时改动的合并规则显式化,不做静默覆盖</li>
 </sl-notes>
