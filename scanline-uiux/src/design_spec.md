@@ -67,6 +67,7 @@ Scanline 窗口
 **结构**:双栏——左分组导航(200px:外观 / 终端行为 / AI 模型 / 插件 / 快捷键 / 关于)+ 右内容;**内容页 = HIG 行式分组**(分组卡片内 label + 次级描述 + 状态 chip + chevron 行,点行 push 配置子页;开关类用 switch)——禁止营销卡布局;分组随插件注册动态增减(微内核:各插件可注册设置分区)。
 **AI 模型页**(BYOK):引导态横幅(未配模型不报错)+ 「模型提供方」组(Ollama 本地[推荐·零云依赖]/ OpenAI 兼容 / Anthropic,点行 push 配置)+ 「AI 行为」组(幽灵补全 / 命令解释 switch——AI-optional 的最小粒度)。
 **三端同构**:桌面 = 活动栏第四项 + 双栏视图;手机 = Tab 4 → 组列表 push → 组内容页——**分组、顺序、内容一一对应**,仅容器不同。
+**安全行(应用锁;内核注册,组页随 v1.x 批次)**:移动端生物识别锁(Face/指纹,启动与后台回来时校验)+ 桌面失焦自动锁(可设时长,默认关)——vault 主机库/密钥库在锁后面,SSH 管理工具的安全底线(Termius 同范式);设置分组导航为动态注册(微内核),「安全」组随内核注册出现,不破坏七组基准结构。
 
 ### 3.2 设置 › 外观页(主题/质感/字体)
 
@@ -98,7 +99,11 @@ Scanline 窗口
 
 **结构**(自上而下):会话标签条(38px;标签带**类型图标**——终端 ❯ / 文件 / 隧道 / 远程桌面,会话类型是一等属性[特性 29];+ 打开**类型菜单**:终端[MVP]/文件(SFTP)[v1.0]/隧道[v1.0]/远程桌面[v1.0]/agent 窗格[MVP,split];激活标签 = 卡片式[bg-card+描边,两主题皆有浮起感];右端 = agent split 入口、Ctrl+K 芯片)→ 输入区(NL chip + 等宽输入 + 发送)→ 块流(命令块卡片流,**恒深表面 .termsurface**)→ 状态栏。
 **交互**:回车执行(生成新块);NL 生成命令 → 预览确认 → 执行;点块 → 块内快捷动作(解释/详情);点 ☰ 类控件无——块历史走活动栏。
+**Quick Select**:输出中的 URL / IP / hash / 文件路径悬停即识别高亮,点击复制——与块复制动作并存(块级 vs 片段级两个作用域)。
+**粘贴保护**:粘贴多行(≥3 行)或含换行的内容 → 确认浮层(审批层同视觉:展示行数与首行预览,「粘贴 / 取消」)——防误贴大段内容直接执行。
+**草稿态**:⇧Enter 换行起草(输入区自动增高,右上角行数标),回车整块下发——与 NL 输入同一输入区,不分两套。
 **异步感知**:命令经 OSC 9;4 上报进度 → 写入块元数据并在运行块头部显示进度条;命令完成且会话**失焦/后台** → OS 级完成通知(点通知一步回会话,铁律 2);同会话通知 5s 合并,前台不通知。
+同会话标签下缘同步显示细进度条(标签切走后进度仍一眼可见)——块头与标签双锚点,异步感知不依赖停留位置。
 **状态矩阵**(骨架不变,每态一页):
 
 | 状态 | 文件 | 要点 |
@@ -154,14 +159,15 @@ Scanline 窗口
 **移动端**:面板第四段点片段行 → 底部 sheet 填参数 → 注入(Termius 移动注入范式;触控键位栏旁不打架,键位栏只放字节键)。
 **执行审批**(`trust-approval.html`):触发 = agent/插件请求执行需审批命令。结构:红头(来源+会话+任务依据)→ 命令 → 影响预览(自然语言+事实)→ 三选(本次允许/加入白名单(可撤销)/拒绝)→ 审计落档。阻塞执行但输出可见(铁律 8)。
 **信任规则管理**(push):入口 = 审批弹层「加入白名单」后的 toast「管理规则」+ 命令面板「信任规则」;结构 = 规则列表(命令模式[正则] + 作用域[全局|会话类型] + 来源[审批时加入|手动] + 最近命中时间)+ 增删改(编辑走录制态同范式)+ 危险宽匹配模式警示(如 `.*`);点规则 → 命中记录(审计轨迹互链);**下半场承诺:白名单「只进不出」到此为止——规则可删可改,删除后命中该命令恢复审批**。**文件**:`trust-rules.html`。
+**全局热键窗口(Quake)**:§10.3 Alt+` 的对应页——系统级迷你终端浮层(顶部下拉 660px,任意应用上方),显示**与主窗口同一会话**(同一 PTY/块存储,铁律 3);唤起即聚焦,NL/审批浮层就地展开不绕闸。**文件**:`quake.html`。
 **设计理由**:对抗 agent 幻觉/谎报(P11;行业空位 G5)——解释可以随便给,执行必须过闸。
 
 ### 6.1 会话类型视图(文件 / 隧道 / 远程桌面 / agent 窗格)
 
 | 视图 | 文件 | 要点 |
 |---|---|---|
-| 文件会话(SFTP) | `sessions-file.html` | Xshell 式:路径栏(远端路径+连接态+上传/下载)+ 文件表(大小/时间/权限)+ 传输队列(进度/暂停/取消);拖拽到窗口 = 传输 |
-| 隧道会话 | `sessions-tunnel.html` | 会话级仪表(连接态/时长/双向流量)+ 规则表(本地 L/远程 R/动态 SOCKS5,单规则可暂停)+ 近期事件(恒深 log) |
+| 文件会话(SFTP) | `sessions-file.html` | Xshell 式:路径栏(远端路径+连接态+上传/下载)+ 文件表(大小/时间/权限)+ 传输队列(进度/暂停/取消);拖拽到窗口 = 传输;同名冲突逐条选「替换/双保留/跳过」,未处理完不落盘——与同步/导入同一冲突范式(§3.5/§6.2) |
+| 隧道会话 | `sessions-tunnel.html` | 会话级仪表(连接态/时长/双向流量)+ 规则表(本地 L/远程 R/动态 SOCKS5,单规则可暂停)+ 近期事件(恒深 log);规则持久化到 Host 或全局库(随主机/随应用两级作用域),规则行 ⋯ =「复制等效 ssh 命令」(-L/-R/-D 对照,可粘贴到任何终端) |
 | 远程桌面 | `sessions-rdp.html` | IronRDP 帧画面 + 悬浮工具条(整窗接管/缩放/剪贴板/CAD/断开)+ 状态栏分辨率/帧率/延迟/带宽;**整窗接管语义归此类型独享** |
 | agent 窗格 | `agent-pane.html` | 终端视图内右 split(380px);agent 步骤流 + inline 审批卡(危险升级全局弹层)+ 窗格输入(过审批闸);手机端 = 全屏 cover |
 
@@ -177,6 +183,8 @@ Scanline 窗口
 **生成密钥**(push,Termius 范式):算法三选(Ed25519 推荐默认 / RSA-4096 兜兼容 / ECDSA 设备要求时)+ 名称就地编辑 + 口令加密私钥(可选第二层)+ 生成闭环(指纹就地核对 → 入 vault → 可被主机引用,公钥一键复制)——全程私钥不出机器。
 **文件**:`sessions-hosts.html` / `sessions-hosts-keys.html` / `sessions-keygen.html` / `sessions-host-detail.html`。
 **主机编辑**(push,铁律 4):连接组(协议/地址/端口)→ 认证组(方式三选:密码/密钥/agent;密钥行引用密钥库条目,指纹就地核对)→ 会话类型组(该主机开放的类型开关,与「＋」类型菜单**联动**——关闭的类型不出现在新建菜单);⋯ = 连接/复制/删除(删除仅断开引用中的会话,不删其历史块)。
+**首连与指纹**(SSH 安全基线):
+**身份条目**(认证组引用共享):主机编辑认证组除直接引用密钥外,可引用「身份条目」= 密钥/agent + 用户名 + 端口的组合模板——同一身份连多台主机只维护一份,改密钥引用一处生效;条目住密钥库第二段(与密钥行并列,管理面同范式)。
 **首连与指纹**(SSH 安全基线):首次连接新主机 → 全局审批弹层展示服务器主机密钥指纹(SHA256)→ 三选:一次接受 / **接受并记住**(落本地 known_hosts,属本地 vault 不入同步范围 §3.5)/ 拒绝;后续连接**指纹变更** → 红色警告弹层(中间人风险),必须显式「更新指纹」才可继续,旧指纹留审计。
 **迁移动线**(push,Termius 范式):hbar import 钮 → 扫描 ~/.ssh(ssh_config + known_hosts + 私钥)与 PuTTY 注册表,顺带探测 MobaXterm / SecureCRT;预览三态:**新增**(直入)/ **冲突**(同名或同地址已存在——逐条选「保留两者 | 合并分组」,未处理完不可导入,杜绝静默覆盖)/ 跳过;私钥复制入本地 vault;导入完成后逐台仍走首连指纹确认。
 **文件**:`sessions-hosts.html` / `sessions-hosts-keys.html` / `sessions-keygen.html` / `host-import.html` / `sessions-host-detail.html`。
@@ -226,7 +234,8 @@ Scanline 窗口
 **容器映射**:窗口 chrome → `sl-appbar`(Material:leading 前导位 = 返回/导航件 + 左对齐标题 + 右侧动作);活动栏 → 底部 Tab Bar(图标 + 文字标签);桌面会话标签条 → 收敛为应用栏当前会话名(切换/新建走 ⋯);工具条「＋」→ FAB;push 保留 Tab Bar(Navigation Stack,铁律 1 回终端 = 直接点终端 Tab)。
 **画布**:`.mstage` 390×844(组件 css 布局原语);风格 = Material 3 表面(§7.0 映射),结构唯一。
 **触控纪律**:行/钮触控目标 ≥44px;块内快捷动作与桌面逐项一致,不因端裁功能。
-**触控键位栏**(终端会话页;Termux 范式):NL 输入行之下、Tab Bar 之上常驻一条 34px 键位栏——Esc / Ctrl / Tab / ←↑↓→ / 常用符号(`-` `|` 等),补软键盘缺失的修饰与方向键;点按直发字节**不抢输入焦点**(铁律 8);Ctrl 为粘滞修饰键(点按武装高亮,下一键组合,Esc 或再点解除);物理键盘接入时自动隐藏;键位集随 TOML 可配置(特性 7),桌面 §10.3 总表不适用于触控端。iOS 同范式 → 输入附件视图(input accessory view,§7.0)。
+**触控键位栏**(终端会话页;Termux 范式):
+**触控手势表**(全局,§7.6 各页通用):双击 Tab 图标 = 该目的地内返回上一级(push 栈弹出);双指捏合 = 终端字号档位;长按块 = 进选择模式;边缘左滑 = 边缘滑返(iOS 同语义,Android 版);上滑输入行 = 展开全屏草稿。手势与触控键位栏互补:手势管导航,键位栏管字节。NL 输入行之下、Tab Bar 之上常驻一条 34px 键位栏——Esc / Ctrl / Tab / ←↑↓→ / 常用符号(`-` `|` 等),补软键盘缺失的修饰与方向键;点按直发字节**不抢输入焦点**(铁律 8);Ctrl 为粘滞修饰键(点按武装高亮,下一键组合,Esc 或再点解除);物理键盘接入时自动隐藏;键位集随 TOML 可配置(特性 7),桌面 §10.3 总表不适用于触控端。iOS 同范式 → 输入附件视图(input accessory view,§7.0)。
 **页面**:`terminal-mobile.html`(Tab 1 终端)· `sessions-file-mobile.html`(文件会话:路径条 + 单列文件表 + 队列收起单行 + 上传 FAB)· `sessions-tunnel-mobile.html`(隧道会话:横幅卡 + 规则卡栈 + 近期事件)· `sessions-hosts-mobile.html`(Tab 2 主机库,列表 + FAB)· `blocks-history-mobile.html`(Tab 3 块历史,检索/筛选/块卡窄列)· `settings-mobile.html`(Tab 4 组列表,点组 push 组内容)· `block-detail-mobile.html`(块历史 Tab 内 push,审计轨迹只读回放)· `agent-pane-mobile.html`(agent 全屏 cover,‹ 关闭一步回终端)· `palette-mobile.html`(命令面板悬浮球展开态:全屏 dim + 底部 sheet,三合一输入与桌面同源)。
 
 ## 8. 数据模型与实现要点
@@ -281,7 +290,7 @@ SyncCfg { endpoint, devices[], scope: { hosts, key_meta, settings_toml },
 
 ### 10.2 资产索引(域词表登记)
 域词表(8):`terminal / blocks / palette / trust / agent / settings / themes / sessions`。
-当前资产:`01-ia-flow.svg`(§2)· `rail-terminal-view.html`(§4 基准)· `blocks-history.html`(§5)· `block-detail.html`(§5)· `blocks-history-empty.html` / `blocks-history-noresult.html`(§5 空态)· `sessions-hosts.html` / `sessions-hosts-keys.html` / `sessions-keygen.html` / `host-import.html`(§6.2 迁移动线) / `sessions-host-detail.html`(§6.2)· `settings.html`(§3/§5)· `settings-appearance.html`(§3.2)· `settings-behavior.html` / `settings-keys.html` / `settings-about.html`(§3.3)· `settings-sync.html`(§3.5)· `themes-tryon.html`(§6.3)· `palette.html`(§6/§6.0 片段)· `trust-approval.html`(§6)· `trust-rules.html`(§6 信任规则管理)· `sessions-file.html` / `sessions-tunnel.html` / `sessions-rdp.html` / `agent-pane.html`(§6.1)· `terminal-{idle,streaming,ghost,block-fail,ai-explain,disconnect,takeover}.html`(§4 矩阵)· `terminal-image.html`(§4.3 图片输出)· `terminal-search.html`(§4.1)· `terminal-hud.html`(§4.2)· `terminal-mobile.html` / `sessions-file-mobile.html` / `sessions-tunnel-mobile.html` / `sessions-hosts-mobile.html` / `blocks-history-mobile.html` / `settings-mobile.html` / `block-detail-mobile.html` / `agent-pane-mobile.html` / `palette-mobile.html`(§7.6 Android 派生容器)· `terminal-mobile-ios.html`(§7.0 iOS HIG 对照稿)。探索稿(不作交付):`_drafts/settings-plugins.html`(§3.4)。
+当前资产:`01-ia-flow.svg`(§2)· `rail-terminal-view.html`(§4 基准)· `blocks-history.html`(§5)· `block-detail.html`(§5)· `blocks-history-empty.html` / `blocks-history-noresult.html`(§5 空态)· `sessions-hosts.html` / `sessions-hosts-keys.html` / `sessions-keygen.html` / `host-import.html`(§6.2 迁移动线) / `sessions-host-detail.html`(§6.2)· `settings.html`(§3/§5)· `settings-appearance.html`(§3.2)· `settings-behavior.html` / `settings-keys.html` / `settings-about.html`(§3.3)· `settings-sync.html`(§3.5)· `themes-tryon.html`(§6.3)· `palette.html`(§6/§6.0 片段)· `trust-approval.html`(§6)· `trust-rules.html`(§6 信任规则管理)· `quake.html`(§6 全局热键窗口)· `sessions-file.html` / `sessions-tunnel.html` / `sessions-rdp.html` / `agent-pane.html`(§6.1)· `terminal-{idle,streaming,ghost,block-fail,ai-explain,disconnect,takeover}.html`(§4 矩阵)· `terminal-image.html`(§4.3 图片输出)· `terminal-search.html`(§4.1)· `terminal-hud.html`(§4.2)· `terminal-mobile.html` / `sessions-file-mobile.html` / `sessions-tunnel-mobile.html` / `sessions-hosts-mobile.html` / `blocks-history-mobile.html` / `settings-mobile.html` / `block-detail-mobile.html` / `agent-pane-mobile.html` / `palette-mobile.html`(§7.6 Android 派生容器)· `terminal-mobile-ios.html`(§7.0 iOS HIG 对照稿)。探索稿(不作交付):`_drafts/settings-plugins.html`(§3.4)。
 命名法:`{域}-{语义名}[-{状态}][-{端}]`;基准端 = Windows 桌面(偏离技能默认 iPhone 的理由:开发/验收主平台 + 终端主力形态;手机容器为 Android 派生)。
 
 ### 10.3 快捷键总表(桌面;已查重)
@@ -301,4 +310,4 @@ SyncCfg { endpoint, devices[], scope: { hosts, key_meta, settings_toml },
 
 ### 10.4 待办批次(确认第一批后)
 插件管理页(探索稿已绘 `_drafts/`,待插件功能设计定型后收编,§3.3)
-(已完成:v1.0 波的类型选择菜单 / SFTP / 隧道 / RDP 视图;2026-11-22 增补主机库三页(§6.2)与主题试穿批次(§3.2/§6.3);2026-11-23 增补回滚搜索(§4.1)与 Android 派生容器三页(§7.6);2026-11-24 增补块历史空态两页(§5)并完成 Web 同形核验(§7.0 结论:HTML 原型即 Web 同形基准,无需独立批次);2026-11-26 完成 Android 动线收口与 iOS HIG 对照稿批次(§7.6/§7.0);**2026-11-27 范围修订(v1.6)**:产品确认 **Scanline 不做 TUI 应用**——删除映射表 TUI(fast-follow) 行与铁律 5 的「(预留)TUI 菜单」;终端内运行 TUI 应用的兼容行为(§3 全屏接管)不受影响;页面计数校正 29→37;**2026-11-27 竞品审计五批(v1.7,docs/research/ui-pattern-audit.md)**:片段库决策定案并落地(§6.0,Warp+Termius 范式;面板四合一/参数表单注入/TOML+同步第4开关;原文「挂产品决策」解除):批A 规格六条(§6.2 首连指纹 / §10.3 全局热键 Alt+` / §4 异步感知 / 幽灵补全降级 / §7.3 热重载 / §6 信任规则管理面)+ 批B1 信任规则页与密钥生成(§6.2)+ 批B2 SSH 导入(§6.2)+ 触控键位栏(§7.6)+ 批B3 Android 文件/隧道两页;片段/参数化命令库挂产品决策)
+(已完成:v1.0 波的类型选择菜单 / SFTP / 隧道 / RDP 视图;2026-11-22 增补主机库三页(§6.2)与主题试穿批次(§3.2/§6.3);2026-11-23 增补回滚搜索(§4.1)与 Android 派生容器三页(§7.6);2026-11-24 增补块历史空态两页(§5)并完成 Web 同形核验(§7.0 结论:HTML 原型即 Web 同形基准,无需独立批次);2026-11-26 完成 Android 动线收口与 iOS HIG 对照稿批次(§7.6/§7.0);**2026-11-27 范围修订(v1.6)**:产品确认 **Scanline 不做 TUI 应用**——删除映射表 TUI(fast-follow) 行与铁律 5 的「(预留)TUI 菜单」;终端内运行 TUI 应用的兼容行为(§3 全屏接管)不受影响;页面计数校正 29→37;**2026-11-27 竞品审计五批(v1.7,docs/research/ui-pattern-audit.md)**:片段库决策定案并落地(§6.0,Warp+Termius 范式;面板四合一/参数表单注入/TOML+同步第4开关;原文「挂产品决策」解除):批A 规格六条(§6.2 首连指纹 / §10.3 全局热键 Alt+` / §4 异步感知 / 幽灵补全降级 / §7.3 热重载 / §6 信任规则管理面)+ 批B1 信任规则页与密钥生成(§6.2)+ 批B2 SSH 导入(§6.2)+ 触控键位栏(§7.6)+ 批B3 Android 文件/隧道两页;片段/参数化命令库挂产品决策;**2026-11-28 审计收尾批(v1.7)**:A 类规格九条(标签进度/Quick Select/粘贴保护/⇧Enter 草稿/SFTP 冲突策略/隧道持久化+等效 ssh/身份条目/触控手势表/应用锁)+ 导入配色行 + 会话抽屉 + quake 页,审计 23 条建议动作全部落地(除 v1.x 候选 4 条与「有意不做」)

@@ -185,6 +185,8 @@ for (const [p, s] of Object.entries(seq)) {
 }
 for (const p of htmls) {
   if (base(p) === "index.html") continue;
+  // quake.html 豁免:系统级浮层(§6 全局热键窗口),背景=桌面工作区,有意不带应用 chrome(li1 说明)
+  if (base(p) === "quake.html") continue;
   if (migratedSet.has(p)) {
     // 铁律 5 双容器:桌面 = sl-actbar,Android 派生容器 = sl-tabbar(同一 NAV_ITEMS 单源)——二者居一即可
     const m = /<sl-actbar[^>]*active="([\w-]+)"/.exec(pageText[p] ?? "")
@@ -214,7 +216,7 @@ for (const m of [...expl, ...explHalf]) {
   if (base(m.path) === "index.html") continue;
   if (m.text.includes("<!--") || m.text.includes("/*") || m.text.includes("*/")) continue;
   if (m.text.includes("<title>")) continue;
-  if (m.text.includes("<h4>") || m.text.includes("<li>") || m.text.includes('class="panel') || m.text.includes("<sl-notes")) continue;
+  if (m.text.includes("<h4>") || m.text.includes("<li") || m.text.includes('class="panel') || m.text.includes("<sl-notes")) continue;
   mech.push({ rule: "B-解释文字", where: `${m.path}:${m.line}`, detail: "正式 UI 出现解释性文字(let the layout explain)", evidence: m.text.trim().slice(0, 120) });
 }
 

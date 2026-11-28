@@ -18,6 +18,14 @@
   display:flex;align-items:center;justify-content:center;font:600 11.5px var(--font-mono)}
 .kk.on{background:var(--c-brand-tint);color:var(--c-brand);
   outline:1px solid color-mix(in srgb,var(--c-brand) 45%,transparent)}
+/* 会话抽屉(应用栏 ⋯ 唤起):当前会话高亮 + 其余会话 + 新建/类型——与桌面标签条同数据层 */
+.smenu{position:absolute;top:50px;right:10px;width:230px;background:var(--bg-elevated);
+  border:1px solid var(--sep);border-radius:12px;z-index:7;
+  box-shadow:0 12px 40px color-mix(in srgb,var(--shadow-color) 45%,transparent);padding:4px}
+.smr{display:flex;align-items:center;gap:9px;padding:10px 10px;border-radius:8px;font-size:13px;color:var(--ink-1)}
+.smr.on{background:var(--c-tint)}
+.smr .grow{flex:1}
+.smr .typ{font-size:11px;color:var(--ink-3)}
 </style>
 <script src="assets/theme.js"></script>
 <script src="assets/vendor/vue.global.prod.js"></script>
@@ -31,8 +39,19 @@
 
 <div class="mstage">
 
-    <!-- 应用栏:会话名即标题(桌面会话标签条 → 手机收敛为当前会话,切换走 ⋯) -->
+    <!-- 应用栏:会话名即标题(桌面会话标签条 → 手机收敛为当前会话,切换走 ⋯ 会话抽屉) -->
     <sl-appbar title="ssh home"><sl-iconbtn icon="split" size="17"></sl-iconbtn><span class="chev" style="font-size:18px;color:var(--ink-1)">⋯</span></sl-appbar>
+
+    <!-- 会话抽屉:⋯ 唤起——与桌面标签条同数据层,类型图标同源 -->
+    <div class="smenu">
+      <div class="smr on"><sl-icon name="terminal" size="15"></sl-icon><span class="grow">ssh home</span><span class="typ">运行中</span></div>
+      <div class="smr"><sl-icon name="terminal" size="15"></sl-icon><span class="grow">dev</span><span class="typ">1 块待读</span></div>
+      <div class="smr"><sl-icon name="folder" size="15"></sl-icon><span class="grow">deploy-files</span><span class="typ">SFTP</span></div>
+      <div class="smr" style="border-top:1px solid var(--sep-row)"><sl-icon name="plus" size="15" style="color:var(--c-primary)"></sl-icon><span class="grow" style="color:var(--c-primary)">新建终端会话</span></div>
+      <div class="smr"><sl-icon name="folder" size="15"></sl-icon><span class="grow">文件(SFTP)</span></div>
+      <div class="smr"><sl-icon name="tunnel" size="15"></sl-icon><span class="grow">隧道</span></div>
+      <div class="smr"><sl-icon name="monitor" size="15"></sl-icon><span class="grow">远程桌面</span></div>
+    </div>
 
     <!-- 块流:全宽恒深表面 -->
     <div class="mstream termsurface">

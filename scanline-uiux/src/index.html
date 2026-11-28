@@ -65,7 +65,7 @@ code{font:12px var(--font-mono);color:var(--ink-3)}
   <h1>Scanline · UI/UX 设计图集<span>v1.0 · 第一批确认版</span>
     <span class="segc"><span data-v="dark" class="on">深色</span><span data-v="light">浅色</span></span></h1>
   <p class="sub">AI-native 终端 · Windows 桌面基准(结构唯一,风格随平台)· 配套 <code>design_spec.md</code> + <code>tokens.json</code></p>
-  <span class="badge">45 页(结构总图 1 + 应用视图 18 + 会话类型 4 + 全局浮层 2 + 状态矩阵 8 + 工具浮层 2 + 多端适配 10)· 第一批确认版</span>
+  <span class="badge">46 页(结构总图 1 + 应用视图 18 + 会话类型 4 + 全局浮层 3 + 状态矩阵 8 + 工具浮层 2 + 多端适配 10)· 第一批确认版</span>
 
   <h2>一、结构总览</h2>
   <p class="flow">阅读动线:应用层活动栏(会话之外)→ 终端视图 / 块历史视图 / 设置视图 → 全局浮层;箭头颜色区分 push / cover / sheet / popover</p>
@@ -131,6 +131,8 @@ code{font:12px var(--font-mono);color:var(--ink-3)}
   <div class="col">
     <figure><iframe loading="lazy" style="height:960px" src="palette.html"></iframe>
       <figcaption><span class="tag">浮层 · 命令面板</span>四合一输入(命令/NL/块检索/片段参数表单);命令来自插件注册表<br><code>palette.html · HTML 轨</code></figcaption></figure>
+    <figure><iframe loading="lazy" style="height:960px" src="quake.html"></iframe>
+      <figcaption><span class="tag">浮层 · 全局热键窗口</span>Alt+` 任意应用上方下拉;同一会话同一块存储——迷你窗不是第二个终端<br><code>quake.html · HTML 轨</code></figcaption></figure>
     <figure><iframe loading="lazy" style="height:960px" src="trust-approval.html"></iframe>
       <figcaption><span class="tag">浮层 · 执行审批</span>影响预览 + 本次允许/白名单/拒绝;决定写入审计轨迹<br><code>trust-approval.html · HTML 轨</code></figcaption></figure>
   </div>

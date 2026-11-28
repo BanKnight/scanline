@@ -9,13 +9,14 @@
 .scontent{position:absolute;left:248px;right:0;top:36px;bottom:28px;overflow:hidden;padding:20px 24px}
 .sc-h{font-size:17px;font-weight:700;color:var(--ink-title);margin-bottom:4px}
 .sc-sub{font-size:12.5px;color:var(--ink-3);margin-bottom:10px}
-.sc-h2{font-size:12.5px;font-weight:600;color:var(--ink-3);margin:12px 0 8px}
+.sc-h2{font-size:12.5px;font-weight:600;color:var(--ink-3);margin:8px 0 5px}
+.scontent .row{min-height:42px}
 .sw{width:42px;height:26px;border-radius:13px;background:var(--ink-dis);position:relative;flex:none}
 .sw i{position:absolute;top:2px;left:2px;width:22px;height:22px;border-radius:50%;background:var(--c-on-accent)}
 .sw.on{background:var(--c-success)}
 .sw.on i{left:auto;right:2px}
 /* 主题色样:mini 终端条,强调色经 --pv 注入(皮肤层=语义 token 重映射,无散值) */
-.samp{width:72px;height:34px;border-radius:8px;background:var(--bg-term);display:inline-flex;
+.samp{width:72px;height:30px;border-radius:8px;background:var(--bg-term);display:inline-flex;
   align-items:center;gap:5px;padding:0 10px;flex:none;font:600 12px var(--font-mono);color:var(--pv);
   --sl-cursor:var(--pv)}
 .samp i{font-style:normal;font-weight:400;color:var(--term-ink-2)}
@@ -63,16 +64,17 @@
       <div class="row"><span class="samp" style="--pv:var(--c-primary)"><b>❯</b><i>ls</i><span class="cursor"></span></span>
         <span class="grow"><span class="rt">冰蓝 CRT</span><br><span class="rs">冷色荧光 · 长时间阅读友好</span></span>
         <span class="chev">›</span></div>
+      <div class="rsep"></div>
+      <div class="row"><sl-icon name="palette" size="15" style="color:var(--ink-3)"></sl-icon>
+        <span class="grow"><span class="rt">导入第三方配色</span><br><span class="rs">贴入任意方案,映射到语义 token 皮肤层——进主题试穿预览后应用</span></span>
+        <span class="chev">›</span></div>
     </div>
 
     <div class="sc-h2">界面外观</div>
     <div class="rows">
       <div class="row"><span class="grow"><span class="rt">界面外观</span><br><span class="rs">深色优先;跟随系统按 OS 深浅自动切换,终端面恒深不受影响</span></span>
         <sl-seg><sl-segt active>深色</sl-segt><sl-segt>浅色</sl-segt><sl-segt>跟随系统</sl-segt></sl-seg></div>
-    </div>
-
-    <div class="sc-h2">质感</div>
-    <div class="rows">
+      <div class="rsep"></div>
       <div class="row"><span class="grow"><span class="rt">扫描线</span><br><span class="rs">CRT 荧光质感叠层;关闭 = 纯净渲染</span></span><span class="sw on"><i></i></span></div>
     </div>
 
@@ -99,10 +101,10 @@
 
 <sl-notes wide title="编号说明(与图内 pin 一一对应)—— 设置 › 外观(应用层第四视图的组内容页)">
   <li>双栏设置与 AI 模型页同构:左分组导航(外观 active)/ 右内容;分组随插件注册动态增减</li>
-  <li>主题行点行 = 进主题试穿 cover(→ themes-tryon.html;Ctrl+Shift+T 同效)——试穿确认后才写配置,不裸切</li>
+  <li>主题行 / 导入配色行点行 = 进主题试穿 cover(→ themes-tryon.html;Ctrl+Shift+T 同效)——第三方方案先映射成皮肤层预览,试穿确认后才写配置,不裸切</li>
   <li>CRT 主题族 = 语义 token 之上的皮肤层:配色/光标/扫描线重映射,结构与布局零改动;色样强调色经 --pv 注入演示三族</li>
   <li>界面外观三段:深|浅|跟随系统——深色优先;终端内容面恒深,浅色只换 chrome 不换终端面</li>
-  <li>质感与字体组:扫描线(特性 23)/ 字号 / 连字(特性 18)——开关与档位全部落 TOML 单文件(特性 7);光标样式随主题族提供,不单设</li>
+  <li>界面外观与终端字体组:扫描线(特性 23)/ 字号 / 连字(特性 18)——开关与档位全部落 TOML 单文件(特性 7);光标样式随主题族提供,不单设</li>
 </sl-notes>
 
 </div>
