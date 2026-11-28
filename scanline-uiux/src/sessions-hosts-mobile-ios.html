@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<title>主机库 · iOS 风格映射 — HTML 轨</title>
+<link rel="stylesheet" href="assets/tokens.css">
+<link rel="stylesheet" href="assets/components.css">
+<style>/* 仅本页样式:手机主机库几何(分段带 + 窄列分组卡 + FAB) */
+.mseg{position:absolute;top:96px;left:0;right:0;padding:12px 16px 8px;display:flex;align-items:center;gap:10px}
+.mlist{position:absolute;top:158px;left:0;right:0;bottom:64px;overflow:hidden;padding:0 12px}
+.grp-h{font-size:12px;font-weight:600;color:var(--ink-3);padding:10px 4px 6px}
+.mlist .rows{margin:0}
+.fab{position:absolute;right:16px;bottom:88px;width:52px;height:52px;border-radius:50%;
+  background:var(--c-primary);color:var(--c-on-accent);display:flex;align-items:center;justify-content:center;
+  z-index:5;box-shadow:0 8px 24px color-mix(in srgb,var(--shadow-color) 40%,transparent)}
+.hn{font-size:13.5px;font-weight:600;color:var(--ink-title)}
+.ha{font-size:11.5px;font-family:var(--font-mono);color:var(--ink-3)}
+
+/* chrome 风格层换值(§7.0):appbar → iOS 大标题导航(96px,标题 24/800,毛玻璃);tabbar → 毛玻璃+发丝线 */
+.appbar{height:96px;align-items:flex-end;padding:0 16px 10px;
+  background:color-mix(in srgb,var(--bg-elevated) 78%,transparent);backdrop-filter:blur(20px) saturate(1.4);
+  border-bottom:0.5px solid var(--sep)}
+.ab-title{font-size:24px;font-weight:800;letter-spacing:.2px}
+.tabbar{background:color-mix(in srgb,var(--bg-elevated) 78%,transparent);backdrop-filter:blur(20px) saturate(1.4);
+  border-top:0.5px solid var(--sep)}
+</style>
+<script src="assets/theme.js"></script>
+<script src="assets/vendor/vue.global.prod.js"></script>
+<script src="assets/vendor/tailwind.browser.js"></script>
+</head>
+<body>
+
+<div id="app">
+
+
+
+<div class="mstage">
+
+    <sl-appbar title="主机库"><sl-iconbtn icon="search" size="17"></sl-iconbtn></sl-appbar>
+
+    <!-- 分段与桌面同源(sl-seg/sl-segt 注册表件) -->
+    <div class="mseg"><sl-seg><sl-segt active>主机</sl-segt><sl-segt>密钥</sl-segt></sl-seg></div>
+
+    <div class="mlist">
+      <div class="grp-h">生产环境</div>
+      <div class="rows">
+        <div class="row"><sl-icon name="terminal" size="16" style="color:var(--ink-3)"></sl-icon>
+          <span class="grow"><span class="hn">web-prod-01</span><br><span class="ha">203.0.113.10:22</span></span>
+          <sl-chip>SSH</sl-chip><span class="chev">›</span></div>
+        <div class="rsep"></div>
+        <div class="row"><sl-icon name="terminal" size="16" style="color:var(--ink-3)"></sl-icon>
+          <span class="grow"><span class="hn">db-primary</span><br><span class="ha">10.44.0.7:22</span></span>
+          <sl-chip>SSH</sl-chip><span class="chev">›</span></div>
+      </div>
+      <div class="grp-h">家庭实验室</div>
+      <div class="rows">
+        <div class="row"><sl-icon name="folder" size="16" style="color:var(--ink-3)"></sl-icon>
+          <span class="grow"><span class="hn">home-nas</span><br><span class="ha">192.168.1.20:22</span></span>
+          <sl-chip>SSH</sl-chip><sl-chip>SFTP</sl-chip><span class="chev">›</span></div>
+        <div class="rsep"></div>
+        <div class="row"><sl-icon name="tunnel" size="16" style="color:var(--ink-3)"></sl-icon>
+          <span class="grow"><span class="hn">home-router</span><br><span class="ha">192.168.1.1:22</span></span>
+          <sl-chip>SSH</sl-chip><sl-chip>隧道</sl-chip><span class="chev">›</span></div>
+      </div>
+    </div>
+
+    <!-- FAB:手机端新建动线(桌面 = 工具条 ＋ 钮的同构映射) -->
+    <span class="fab"><sl-icon name="plus" size="20"></sl-icon></span>
+
+    <sl-tabbar active="hosts"></sl-tabbar>
+
+  <sl-pin n="1" style="top:700px;left:60px"></sl-pin>
+  <sl-pin n="2" style="top:72px;left:300px"></sl-pin>
+  <sl-pin n="3" style="top:520px;left:60px"></sl-pin>
+  <sl-pin n="4" style="top:640px;left:250px"></sl-pin>
+  </div>
+
+<sl-notes wide title="编号说明(与图内 pin 一一对应)—— 主机库 · iOS 风格映射(390×844)">
+  <li>结构同源,iOS = 风格层换值(大标题/毛玻璃/发丝线)。Tab Bar 第二项「主机库」激活——目的地与桌面同名同图标;手机容器 = 列表 + push,无双栏</li>
+  <li>分段「主机|密钥」与桌面同一 sl-seg 注册表件:作用域切换逐字节一致</li>
+  <li>行 = 桌面行式卡片窄列化:名称+地址+服务 chips+chevron;点行 → push 主机编辑(「连接」动作入行内长按/编辑页主钮,触控优先)</li>
+  <li>FAB = 新建主机/导入密钥——桌面工具条「＋」的手机同构映射;vault 本地加密语义与桌面同源</li>
+</sl-notes>
+
+</div>
+<script src="assets/components.js"></script>
+</body>
+</html>

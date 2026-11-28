@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<title>键位集编辑器 · Android 派生容器 — HTML 轨</title>
+<link rel="stylesheet" href="assets/tokens.css">
+<link rel="stylesheet" href="assets/components.css">
+<style>/* 仅本页样式:键位集编辑器(§7.6 子页,push 自终端键位栏长按 / 设置›终端行为) */
+.ebody{position:absolute;top:56px;left:0;right:0;bottom:64px;overflow:hidden;padding:12px 14px;
+  display:flex;flex-direction:column;gap:10px}
+.eh{font-size:13px;font-weight:600;color:var(--ink-title)}
+.eprev{height:34px;display:flex;gap:4px;padding:0 8px;align-items:center;border-radius:9px;
+  background:var(--bg-card);border:1px solid var(--sep);overflow:hidden}
+.kk{width:33px;height:26px;border-radius:7px;background:var(--fill-input);color:var(--ink-2);flex:none;
+  display:flex;align-items:center;justify-content:center;font:600 11.5px var(--font-mono)}
+.kk.on{background:var(--c-brand-tint);color:var(--c-brand)}
+.erow{display:flex;align-items:center;gap:9px;padding:9px 10px;border:1px solid var(--sep);
+  border-radius:10px;background:var(--bg-card)}
+.erow .kn{font:600 12px var(--font-mono);color:var(--ink-1);width:52px;flex:none}
+.erow .grow{flex:1;font-size:11.5px;color:var(--ink-3)}
+.edel{color:var(--ink-3);font-size:14px;flex:none}
+.eadd{display:flex;align-items:center;justify-content:center;gap:8px;height:42px;margin-top:auto;
+  border-radius:10px;background:var(--c-primary);color:var(--c-on-accent);font-size:13px;font-weight:600}
+</style>
+<script src="assets/theme.js"></script>
+<script src="assets/vendor/vue.global.prod.js"></script>
+<script src="assets/vendor/tailwind.browser.js"></script>
+</head>
+<body>
+
+<div id="app">
+
+<div class="mstage">
+
+  <!-- push 页:‹ 返回 + 标题(录入与查看分离,铁律 4) -->
+  <sl-appbar title="键位集"><template v-slot:leading><span style="color:var(--c-primary);font-size:14px;font-weight:600">‹ 终端</span></template><span class="chev" style="font-size:18px;color:var(--ink-1)">⋯</span></sl-appbar>
+
+  <div class="ebody">
+    <div class="eh">预设</div>
+    <div style="display:flex"><sl-seg><sl-segt active>默认</sl-segt><sl-segt>vi 模式</sl-segt><sl-segt>自定义</sl-segt></sl-seg></div>
+
+    <div class="eh">实时预览</div>
+    <div class="eprev"><span class="kk">Esc</span><span class="kk on">Ctrl</span><span class="kk">Tab</span><span class="kk">←</span><span class="kk">↑</span><span class="kk">↓</span><span class="kk">→</span><span class="kk">-</span><span class="kk">|</span></div>
+
+    <div class="eh">键位</div>
+    <div class="erow"><span class="kn">Ctrl</span><span class="grow">粘滞修饰键:点按武装,下一键组合</span><span class="edel">✕</span></div>
+    <div class="erow"><span class="kn">Esc</span><span class="grow">直接发送 ESC 字节</span><span class="edel">✕</span></div>
+    <div class="erow"><span class="kn">Tab</span><span class="grow">直接发送 TAB 字节</span><span class="edel">✕</span></div>
+    <div class="erow"><span class="kn">←↑↓→</span><span class="grow">方向键组,占一个槽位</span><span class="edel">✕</span></div>
+    <div class="erow"><span class="kn">-</span><span class="grow">软键盘缺失的常用符号,长按选键</span><span class="edel">✕</span></div>
+    <div class="erow" style="border-style:dashed;background:transparent"><span class="kn" style="color:var(--c-primary)">+ 添加</span><span class="grow" style="color:var(--c-primary)">从符号面板选键(上限 12 槽)</span></div>
+
+    <div class="eadd">✓ 保存为「自定义」并写入 TOML</div>
+  </div>
+
+  <sl-tabbar active="terminal"></sl-tabbar>
+
+  <sl-pin n="1" style="top:26px;left:240px"></sl-pin>
+  <sl-pin n="2" style="top:108px;left:310px"></sl-pin>
+  <sl-pin n="3" style="top:305px;left:310px"></sl-pin>
+  <sl-pin n="4" style="top:698px;left:340px"></sl-pin>
+</div>
+
+<sl-notes wide title="编号说明(与图内 pin 一一对应)—— 键位集编辑器 · Android 派生容器(§7.6 子页)">
+  <li>push 导航:入口 = 终端键位栏长按(或设置›终端行为「键位集」行);‹ 终端一步回终端(铁律 2);录入动线走 push(铁律 4)</li>
+  <li>预设三档:默认 / vi 模式(HJKL 导航位)/ 自定义——切预设即刻刷新实时预览;选自定义后可逐槽编辑</li>
+  <li>键位行:名称 + 行为说明 + ✕ 移除;顺序 = 栏内左到右(拖拽排序,机检外交互);上限 12 槽——防溢出触控目标被压扁</li>
+  <li>保存 = 写入 scanline.toml 键位集小节(特性 7);同步范围随设置 TOML 走(§3.5),不入片段库</li>
+</sl-notes>
+
+</div>
+<script src="assets/components.js"></script>
+</body>
+</html>

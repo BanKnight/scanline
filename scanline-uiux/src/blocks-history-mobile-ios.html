@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<title>块历史 · iOS 风格映射 — HTML 轨</title>
+<link rel="stylesheet" href="assets/tokens.css">
+<link rel="stylesheet" href="assets/components.css">
+<style>/* 仅本页样式:手机块历史(检索/筛选 + 块卡窄列) */
+.mchips{position:absolute;top:150px;left:16px;right:16px;display:flex;gap:8px;overflow:hidden}
+.mlist{position:absolute;top:188px;left:0;right:0;bottom:64px;overflow:hidden;padding:6px 12px;
+  display:flex;flex-direction:column;gap:10px}
+.mlist sl-block{margin:0}
+.bmeta{display:flex;gap:8px;padding:0 10px 8px;font-size:11px;color:var(--ink-3)}
+
+/* chrome 风格层换值(§7.0):appbar → iOS 大标题导航(96px,标题 24/800,毛玻璃);tabbar → 毛玻璃+发丝线 */
+.appbar{height:96px;align-items:flex-end;padding:0 16px 10px;
+  background:color-mix(in srgb,var(--bg-elevated) 78%,transparent);backdrop-filter:blur(20px) saturate(1.4);
+  border-bottom:0.5px solid var(--sep)}
+.ab-title{font-size:24px;font-weight:800;letter-spacing:.2px}
+.tabbar{background:color-mix(in srgb,var(--bg-elevated) 78%,transparent);backdrop-filter:blur(20px) saturate(1.4);
+  border-top:0.5px solid var(--sep)}
+</style>
+<script src="assets/theme.js"></script>
+<script src="assets/vendor/vue.global.prod.js"></script>
+<script src="assets/vendor/tailwind.browser.js"></script>
+</head>
+<body>
+
+<div id="app">
+
+<div class="mstage">
+
+  <sl-appbar title="块历史"><sl-iconbtn icon="search" size="17"></sl-iconbtn></sl-appbar>
+
+  <div class="search" style="position:absolute;top:104px;left:16px;right:16px;margin:0"><sl-icon name="search" size="15"></sl-icon>检索命令 / 输出 / 目录…</div>
+  <div class="mchips">
+    <sl-chip style="background:var(--c-tint);color:var(--c-primary)">全部 24</sl-chip>
+    <sl-chip>成功 18</sl-chip>
+    <sl-chip>失败 3</sl-chip>
+    <sl-chip>收藏 2</sl-chip>
+    <span class="grow"></span>
+    <sl-chip>会话 ▾</sl-chip>
+  </div>
+
+  <div class="mlist">
+    <sl-block status="err" title="docker logs" cmd="docker logs -f scanline-dev" clamp="2"><template v-slot:meta><span style="color:var(--ink-3);font-weight:400">2 分前</span></template>Error response from daemon: container scanline-dev is not running<template v-slot:actions><span class="bmeta"><span>退出码 1</span><span>·</span><span>ssh home 会话</span></span></template></sl-block>
+    <sl-block status="ok" title="cargo test" cmd="cargo test --release" clamp="2"><template v-slot:meta><span style="color:var(--ink-3);font-weight:400">12 分前</span></template>test result: ok. 12 passed; 0 failed<template v-slot:actions><span class="bmeta"><span>退出码 0</span><span>·</span><span>3.8s</span><span>·</span><span style="color:var(--c-pin)">已收藏</span></span></template></sl-block>
+    <sl-block status="ok" title="git pull" cmd="git pull --rebase" clamp="1"><template v-slot:meta><span style="color:var(--ink-3);font-weight:400">25 分前</span></template>Already up to date.<template v-slot:actions><span class="bmeta"><span>退出码 0</span><span>·</span><span>0.8s</span></span></template></sl-block>
+  </div>
+
+  <sl-tabbar active="history"></sl-tabbar>
+
+  <sl-pin n="1" style="top:752px;left:265px"></sl-pin>
+  <sl-pin n="2" style="top:128px;left:330px"></sl-pin>
+  <sl-pin n="3" style="top:660px;left:70px"></sl-pin>
+</div>
+
+<sl-notes wide title="编号说明(与图内 pin 一一对应)—— 块历史 · iOS 风格映射(390×844)">
+  <li>结构同源,iOS = 风格层换值(大标题/毛玻璃/发丝线)。Tab Bar 第三项「块历史」激活——四目的地收口:桌面活动栏与手机 Tab Bar 逐项对应(NAV_ITEMS 单源)</li>
+  <li>筛选 chips 与桌面逐字节一致(全部/成功/失败/收藏 + 会话筛选),作用域 = 跨会话全库</li>
+  <li>块卡 = 桌面管理卡片窄列化:退出码/来源会话/耗时元数据齐全;点卡 → push 块详情(→ block-detail-mobile)</li>
+</sl-notes>
+
+</div>
+<script src="assets/components.js"></script>
+</body>
+</html>

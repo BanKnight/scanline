@@ -62,10 +62,10 @@ code{font:12px var(--font-mono);color:var(--ink-3)}
 </head>
 <body>
 <div class="wrap">
-  <h1>Scanline · UI/UX 设计图集<span>v1.0 · 第一批确认版</span>
+  <h1>Scanline · UI/UX 设计图集<span>v1.8 · v1.x 清账版</span>
     <span class="segc"><span data-v="dark" class="on">深色</span><span data-v="light">浅色</span></span></h1>
   <p class="sub">AI-native 终端 · Windows 桌面基准(结构唯一,风格随平台)· 配套 <code>design_spec.md</code> + <code>tokens.json</code></p>
-  <span class="badge">46 页(结构总图 1 + 应用视图 18 + 会话类型 4 + 全局浮层 3 + 状态矩阵 8 + 工具浮层 2 + 多端适配 10)· 第一批确认版</span>
+  <span class="badge">55 页(结构总图 1 + 应用视图 19 + 会话类型 5 + 全局浮层 3 + 状态矩阵 8 + 工具浮层 2 + 多端适配 15)· 第一批确认版</span>
 
   <h2>一、结构总览</h2>
   <p class="flow">阅读动线:应用层活动栏(会话之外)→ 终端视图 / 块历史视图 / 设置视图 → 全局浮层;箭头颜色区分 push / cover / sheet / popover</p>
@@ -111,6 +111,8 @@ code{font:12px var(--font-mono);color:var(--ink-3)}
       <figcaption><span class="tag">⑮ push · 导入连接</span>一键扫描 ~/.ssh / PuTTY:新增/冲突/跳过三态,冲突不处理完不可导入<br><code>host-import.html · HTML 轨</code></figcaption></figure>
     <figure><iframe loading="lazy" style="height:960px" src="settings-about.html"></iframe>
       <figcaption><span class="tag">⑯ 应用视图 · 设置›关于</span>品牌块 + nightly 通道 + MIT/组件致谢 + 诊断(不含命令输出)<br><code>settings-about.html · HTML 轨</code></figcaption></figure>
+    <figure><iframe loading="lazy" style="height:960px" src="settings-security.html"></iframe>
+      <figcaption><span class="tag">⑰ 应用视图 · 设置›安全</span>生物识别锁 + 失焦自动锁三段 + 解锁后备口令——vault 在锁后面<br><code>settings-security.html · HTML 轨</code></figcaption></figure>
   </div>
 
   <h2>三、会话类型视图</h2>
@@ -118,6 +120,8 @@ code{font:12px var(--font-mono);color:var(--ink-3)}
   <div class="col">
     <figure><iframe loading="lazy" style="height:960px" src="sessions-file.html"></iframe>
       <figcaption><span class="tag">会话类型 · 文件(SFTP)</span>Xshell 式:路径栏即工具栏 + 文件表 + 传输队列常驻底部<br><code>sessions-file.html · HTML 轨</code></figcaption></figure>
+    <figure><iframe loading="lazy" style="height:960px" src="sessions-file-dual.html"></iframe>
+      <figcaption><span class="tag">会话类型 · SFTP 双栏(可选)</span>本地 ⇄ 远端双列表 + 中缝传输动作条;单栏基准不动,手机端不出双栏<br><code>sessions-file-dual.html · HTML 轨</code></figcaption></figure>
     <figure><iframe loading="lazy" style="height:960px" src="sessions-tunnel.html"></iframe>
       <figcaption><span class="tag">会话类型 · 隧道</span>会话级仪表 + 规则表(本地 L/远程 R/动态 SOCKS5)+ 近期事件<br><code>sessions-tunnel.html · HTML 轨</code></figcaption></figure>
     <figure><iframe loading="lazy" style="height:960px" src="sessions-rdp.html"></iframe>
@@ -185,6 +189,16 @@ code{font:12px var(--font-mono);color:var(--ink-3)}
       <figcaption><span class="tag t-multi">Android · agent 窗格(全屏 cover)</span>‹ 关闭一步回终端;步骤流/inline 审批与桌面逐项一致<br><code>agent-pane-mobile.html · HTML 轨</code></figcaption></figure>
     <figure><iframe loading="lazy" style="height:1080px" src="terminal-mobile-ios.html"></iframe>
       <figcaption><span class="tag t-multi">iOS · 终端(HIG 对照稿)</span>大标题导航 + 毛玻璃 chrome;结构标签与 Android 版逐字节同源——风格层换值即映射<br><code>terminal-mobile-ios.html · HTML 轨</code></figcaption></figure>
+    <figure><iframe loading="lazy" style="height:1080px" src="sessions-hosts-mobile-ios.html"></iframe>
+      <figcaption><span class="tag t-multi">iOS · 主机库</span>大标题导航 + 毛玻璃 chrome;结构与 Android 版逐字节同源<br><code>sessions-hosts-mobile-ios.html · HTML 轨</code></figcaption></figure>
+    <figure><iframe loading="lazy" style="height:1080px" src="blocks-history-mobile-ios.html"></iframe>
+      <figcaption><span class="tag t-multi">iOS · 块历史</span>检索/筛选/块卡窄列;风格层换值零结构改动<br><code>blocks-history-mobile-ios.html · HTML 轨</code></figcaption></figure>
+    <figure><iframe loading="lazy" style="height:1080px" src="settings-mobile-ios.html"></iframe>
+      <figcaption><span class="tag t-multi">iOS · 设置</span>组列表 push 与桌面组页一一对应(八组)<br><code>settings-mobile-ios.html · HTML 轨</code></figcaption></figure>
+    <figure><iframe loading="lazy" style="height:1080px" src="block-detail-mobile-ios.html"></iframe>
+      <figcaption><span class="tag t-multi">iOS · 块详情</span>‹ 返回 + 大标题并存;审计轨迹只读回放<br><code>block-detail-mobile-ios.html · HTML 轨</code></figcaption></figure>
+    <figure><iframe loading="lazy" style="height:1080px" src="keybar-editor-mobile.html"></iframe>
+      <figcaption><span class="tag t-multi">Android · 键位集编辑器</span>预设三档 + 实时预览 + 逐槽编辑(上限 12);保存写 TOML<br><code>keybar-editor-mobile.html · HTML 轨</code></figcaption></figure>
   </div>
 
   <h2>七、方法论 / Token</h2>

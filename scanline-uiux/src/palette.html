@@ -103,7 +103,7 @@
   <sl-pin n="2" style="top:172px;left:790px"></sl-pin>
   <sl-pin n="3" style="top:218px;left:700px"></sl-pin>
   <sl-pin n="4" style="top:286px;left:700px"></sl-pin>
-  <sl-pin n="5" style="top:330px;left:1010px"></sl-pin>
+  <sl-pin n="5" style="top:668px;left:700px"></sl-pin>
 </div>
 
 <sl-notes wide title="编号说明(与图内 pin 一一对应)—— 命令面板(全局浮层)">
@@ -111,7 +111,7 @@
   <li>四合一输入,作用域显式分工:命令执行 / NL 生成(需确认) / 块检索 / 片段——一个面板统一所有「调用」,避免多入口</li>
   <li>命令列表来自命令注册表,由各插件注册(微内核:面板本身不内置任何具体命令)</li>
   <li>NL 生成命令必须先预览确认再执行——与审批弹层同一信任模型;幻觉命令在此被拦截</li>
-  <li v-pre>片段:模板含 {{参数}} 占位,选中就地展开参数表单;注入输入行后按 Enter 才执行——与 NL 生成同一预览确认信任闸;创建 = 块详情 ⋯「存为片段」;TOML 存储（特性 7）入同步范围;行内编辑不设独立管理页（铁律 6）</li>
+  <li v-pre>片段:{{参数}} 展开参数表单,注入输入行后 Enter 才执行(与 NL 同一确认闸);创建 = 块详情 ⋯「存为片段」;TOML 存储（特性 7）;行内编辑不设管理页（铁律 6）</li>
 </sl-notes>
 
 </div>

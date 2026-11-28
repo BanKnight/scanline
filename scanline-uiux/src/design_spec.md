@@ -1,6 +1,6 @@
 # Scanline · 导航架构与交互规格说明书
 
-> 版本:v1.7(2026-11-27,竞品审计五批——图片输出/自托管同步/信任规则/密钥生成/SSH 导入/触控键位栏/Android 文件隧道 + 规格六条;v1.6=同日范围修订,v1.0=2026-11-09 第一批,历轮见 §10.4 台账)
+> 版本:v1.8(2026-11-29,v1.x 候选清账——安全组/键位集编辑器/双栏 SFTP/vi 复制模式/富预览方向/iOS 核心动线铺开 4 页;v1.7=2026-11-27 竞品审计五批,v1.0=2026-11-09 第一批,历轮见 §10.4 台账)
 > 交付对象:实现 AI / 开发
 > 设计语言:Apple Human Interface Guidelines 基线(SF Pro/苹方、SF Symbols、原生控件)——**按平台落地各自风格**(见 §7.0 平台风格映射),结构唯一、不强制外观统一
 > 配套资产:`index.html`(图集,含深浅主题联动)+ 39 个 HTML 轨页面原型(29 桌面 + 9 Android 派生容器 + 1 iOS HIG 对照稿)+ `01-ia-flow.svg` 双主题(SVG 轨)+ `tokens.json`;探索稿 `_drafts/` 不计入交付
@@ -67,7 +67,7 @@ Scanline 窗口
 **结构**:双栏——左分组导航(200px:外观 / 终端行为 / AI 模型 / 插件 / 快捷键 / 关于)+ 右内容;**内容页 = HIG 行式分组**(分组卡片内 label + 次级描述 + 状态 chip + chevron 行,点行 push 配置子页;开关类用 switch)——禁止营销卡布局;分组随插件注册动态增减(微内核:各插件可注册设置分区)。
 **AI 模型页**(BYOK):引导态横幅(未配模型不报错)+ 「模型提供方」组(Ollama 本地[推荐·零云依赖]/ OpenAI 兼容 / Anthropic,点行 push 配置)+ 「AI 行为」组(幽灵补全 / 命令解释 switch——AI-optional 的最小粒度)。
 **三端同构**:桌面 = 活动栏第四项 + 双栏视图;手机 = Tab 4 → 组列表 push → 组内容页——**分组、顺序、内容一一对应**,仅容器不同。
-**安全行(应用锁;内核注册,组页随 v1.x 批次)**:移动端生物识别锁(Face/指纹,启动与后台回来时校验)+ 桌面失焦自动锁(可设时长,默认关)——vault 主机库/密钥库在锁后面,SSH 管理工具的安全底线(Termius 同范式);设置分组导航为动态注册(微内核),「安全」组随内核注册出现,不破坏七组基准结构。
+**安全组(应用锁;内核注册第八组)**:移动端生物识别锁(Face/指纹,启动与回前台校验)+ 桌面失焦自动锁(关|1 分|5 分三段)+ 解锁后备口令(不与同步短语混用)+ 锁定后隐藏块输出预览/通知内容脱敏——vault 主机库/密钥库与 AI 密钥在锁后面(SSH 管理工具的安全底线)。**文件**:`settings-security.html`;rail/手机组列表与各设置组页同范式增行。
 
 ### 3.2 设置 › 外观页(主题/质感/字体)
 
@@ -166,7 +166,7 @@ Scanline 窗口
 
 | 视图 | 文件 | 要点 |
 |---|---|---|
-| 文件会话(SFTP) | `sessions-file.html` | Xshell 式:路径栏(远端路径+连接态+上传/下载)+ 文件表(大小/时间/权限)+ 传输队列(进度/暂停/取消);拖拽到窗口 = 传输;同名冲突逐条选「替换/双保留/跳过」,未处理完不落盘——与同步/导入同一冲突范式(§3.5/§6.2) |
+| 文件会话(SFTP) | `sessions-file.html`(单栏基准)· `sessions-file-dual.html`(双栏可选) | 单栏基准:Xshell 式路径栏+文件表+传输队列,拖拽 = 传输,同名冲突「替换/双保留/跳过」与同步/导入同范式(§3.5/§6.2);**双栏 = 可选开关**(设置›终端行为):本地 ⇄ 远端双列表 + 中缝 →/← 传输动作条,手机端不出双栏(宽度特权,§7.6);两种布局共享同一队列数据层 |
 | 隧道会话 | `sessions-tunnel.html` | 会话级仪表(连接态/时长/双向流量)+ 规则表(本地 L/远程 R/动态 SOCKS5,单规则可暂停)+ 近期事件(恒深 log);规则持久化到 Host 或全局库(随主机/随应用两级作用域),规则行 ⋯ =「复制等效 ssh 命令」(-L/-R/-D 对照,可粘贴到任何终端) |
 | 远程桌面 | `sessions-rdp.html` | IronRDP 帧画面 + 悬浮工具条(整窗接管/缩放/剪贴板/CAD/断开)+ 状态栏分辨率/帧率/延迟/带宽;**整窗接管语义归此类型独享** |
 | agent 窗格 | `agent-pane.html` | 终端视图内右 split(380px);agent 步骤流 + inline 审批卡(危险升级全局弹层)+ 窗格输入(过审批闸);手机端 = 全屏 cover |
@@ -211,7 +211,7 @@ Scanline 窗口
 | Android | Material 3 表面 | 触摸目标/安全区/返回手势 | nsh 原生视图 |
 | iOS | Apple HIG 原生(iOS 26 Liquid Glass) | 大标题导航/边缘滑返/安全区 | nsh 原生视图 |
 
-**iOS 风格映射规范(皮肤层机制,2026-11-26)**:手机页结构标签与 Android 版逐字节同源,iOS = 风格层换值(`data-platform="ios"` 等效,CRT 主题族同范式),不出重复结构稿。映射对照:顶部应用栏 → 大标题导航(24/800 左对齐,滚动收合居中 17px);chrome/Tab Bar → 半透明毛玻璃(backdrop-filter)+ 0.5px 发丝线;字体栈 → -apple-system/SF Pro + 苹方;返回 → 边缘滑返(‹ 前导位保留);控件 → iOS 原生形态(开关/分段同尺寸语义);触控键位栏(§7.6)→ 输入附件视图(input accessory view,同范式)。**HIG 对照稿** = `terminal-mobile-ios.html`(验证页,与 Android 版并列核对映射成本);其余手机页按本规范映射。
+**iOS 风格映射规范(皮肤层机制,2026-11-26)**:手机页结构标签与 Android 版逐字节同源,iOS = 风格层换值(`data-platform="ios"` 等效,CRT 主题族同范式),不出重复结构稿。映射对照:顶部应用栏 → 大标题导航(24/800 左对齐,滚动收合居中 17px);chrome/Tab Bar → 半透明毛玻璃(backdrop-filter)+ 0.5px 发丝线;字体栈 → -apple-system/SF Pro + 苹方;返回 → 边缘滑返(‹ 前导位保留);控件 → iOS 原生形态(开关/分段同尺寸语义);触控键位栏(§7.6)→ 输入附件视图(input accessory view,同范式)。**HIG 对照稿** = `terminal-mobile-ios.html`(验证页,与 Android 版并列核对映射成本);核心动线 4 页已铺开(`sessions-hosts-mobile-ios.html` / `blocks-history-mobile-ios.html` / `settings-mobile-ios.html` / `block-detail-mobile-ios.html`——结构标签与 Android 版逐字节同源 + 风格层换值,几何偏移仅为 96px 大标题让位),其余手机页仍按本规范映射不出稿。
 | Web | CSS backdrop-filter(原型即此) | 指针/触摸自适应 | HTML/CSS |
 
 **Web 同形核验(2026-11-24 结论)**:本包 HTML 原型即 Web 端同形基准——全部页面浏览器 file:// 直开即 Web 形态,历轮门禁深浅双主题渲染通过;`theme.js` 主题运行时 + tokens.css 语义 token 即 Web 端换肤层,无需独立 Web 页面批次。
@@ -235,8 +235,9 @@ Scanline 窗口
 **画布**:`.mstage` 390×844(组件 css 布局原语);风格 = Material 3 表面(§7.0 映射),结构唯一。
 **触控纪律**:行/钮触控目标 ≥44px;块内快捷动作与桌面逐项一致,不因端裁功能。
 **触控键位栏**(终端会话页;Termux 范式):
-**触控手势表**(全局,§7.6 各页通用):双击 Tab 图标 = 该目的地内返回上一级(push 栈弹出);双指捏合 = 终端字号档位;长按块 = 进选择模式;边缘左滑 = 边缘滑返(iOS 同语义,Android 版);上滑输入行 = 展开全屏草稿。手势与触控键位栏互补:手势管导航,键位栏管字节。NL 输入行之下、Tab Bar 之上常驻一条 34px 键位栏——Esc / Ctrl / Tab / ←↑↓→ / 常用符号(`-` `|` 等),补软键盘缺失的修饰与方向键;点按直发字节**不抢输入焦点**(铁律 8);Ctrl 为粘滞修饰键(点按武装高亮,下一键组合,Esc 或再点解除);物理键盘接入时自动隐藏;键位集随 TOML 可配置(特性 7),桌面 §10.3 总表不适用于触控端。iOS 同范式 → 输入附件视图(input accessory view,§7.0)。
-**页面**:`terminal-mobile.html`(Tab 1 终端)· `sessions-file-mobile.html`(文件会话:路径条 + 单列文件表 + 队列收起单行 + 上传 FAB)· `sessions-tunnel-mobile.html`(隧道会话:横幅卡 + 规则卡栈 + 近期事件)· `sessions-hosts-mobile.html`(Tab 2 主机库,列表 + FAB)· `blocks-history-mobile.html`(Tab 3 块历史,检索/筛选/块卡窄列)· `settings-mobile.html`(Tab 4 组列表,点组 push 组内容)· `block-detail-mobile.html`(块历史 Tab 内 push,审计轨迹只读回放)· `agent-pane-mobile.html`(agent 全屏 cover,‹ 关闭一步回终端)· `palette-mobile.html`(命令面板悬浮球展开态:全屏 dim + 底部 sheet,三合一输入与桌面同源)。
+**触控手势表**(全局,§7.6 各页通用):
+**键位集编辑器**(push 子页):入口 = 终端键位栏长按(或设置›终端行为「键位集」行);预设三档(默认/vi 模式/自定义)+ 实时预览条 + 键位行列表(名称/行为/✕ 移除,拖拽排序,上限 12 槽);保存写入 scanline.toml 键位集小节(特性 7)。**文件**:`keybar-editor-mobile.html`。双击 Tab 图标 = 该目的地内返回上一级(push 栈弹出);双指捏合 = 终端字号档位;长按块 = 进选择模式;边缘左滑 = 边缘滑返(iOS 同语义,Android 版);上滑输入行 = 展开全屏草稿。手势与触控键位栏互补:手势管导航,键位栏管字节。NL 输入行之下、Tab Bar 之上常驻一条 34px 键位栏——Esc / Ctrl / Tab / ←↑↓→ / 常用符号(`-` `|` 等),补软键盘缺失的修饰与方向键;点按直发字节**不抢输入焦点**(铁律 8);Ctrl 为粘滞修饰键(点按武装高亮,下一键组合,Esc 或再点解除);物理键盘接入时自动隐藏;键位集随 TOML 可配置(特性 7),桌面 §10.3 总表不适用于触控端。iOS 同范式 → 输入附件视图(input accessory view,§7.0)。
+**页面**:`terminal-mobile.html`(Tab 1 终端)· `sessions-file-mobile.html`(文件会话:路径条 + 单列文件表 + 队列收起单行 + 上传 FAB)· `sessions-tunnel-mobile.html`(隧道会话:横幅卡 + 规则卡栈 + 近期事件)· `sessions-hosts-mobile.html`(Tab 2 主机库,列表 + FAB)· `blocks-history-mobile.html`(Tab 3 块历史,检索/筛选/块卡窄列)· `settings-mobile.html`(Tab 4 组列表,点组 push 组内容)· `block-detail-mobile.html`(块历史 Tab 内 push,审计轨迹只读回放)· `agent-pane-mobile.html`(agent 全屏 cover,‹ 关闭一步回终端)· `palette-mobile.html`(命令面板悬浮球展开态:全屏 dim + 底部 sheet,四合一输入与桌面同源)· `keybar-editor-mobile.html`(键位集编辑器 push 子页)。
 
 ## 8. 数据模型与实现要点
 
@@ -260,6 +261,8 @@ SyncCfg { endpoint, devices[], scope: { hosts, key_meta, settings_toml },
 ```
 
 关键规则:
+- **vi 键盘复制模式**:块输出选区支持 vi 语义(v/Ctrl+v 进入,`hjkl`/`w`/`b` 移动,`y` 复制,`Esc` 回块流)——与鼠标选择并存,鼠标优先;模式态在状态栏标注(「COPY:v」),与全屏接管(§3)同为键盘语义层,不新增导航层。
+- **富预览与远程文件编辑(v1.x 方向)**:`Block.output_media.kind` 扩展枚举(image 之外增 text-diff/mermaid/终端录屏等富块类型,同协议降级纪律);远程文件编辑 = 编辑器插件(经 SFTP 会话落盘,走同一审批闸与审计)——插件化架构(特性 29)的视图扩展位,UI 形态随插件注册,不预设计。
 1. **块生命周期**:回车/确认执行 → 创建块(running)→ 输出流入 → 退出码落档 → 审计追加;NL 生成的命令必须带 `origin=nl_confirmed` 且执行前过审批。
 2. **AI 上下文组装顺序**:当前块 → 当前会话最近 N 块摘要 → 无任何全局隐式上下文;每次调用在 UI 标注来源。
 3. **审批链路**:插件请求执行 → 影响预览 → 三选 → 写审计 → allowlist 存本地可撤销。
@@ -290,7 +293,7 @@ SyncCfg { endpoint, devices[], scope: { hosts, key_meta, settings_toml },
 
 ### 10.2 资产索引(域词表登记)
 域词表(8):`terminal / blocks / palette / trust / agent / settings / themes / sessions`。
-当前资产:`01-ia-flow.svg`(§2)· `rail-terminal-view.html`(§4 基准)· `blocks-history.html`(§5)· `block-detail.html`(§5)· `blocks-history-empty.html` / `blocks-history-noresult.html`(§5 空态)· `sessions-hosts.html` / `sessions-hosts-keys.html` / `sessions-keygen.html` / `host-import.html`(§6.2 迁移动线) / `sessions-host-detail.html`(§6.2)· `settings.html`(§3/§5)· `settings-appearance.html`(§3.2)· `settings-behavior.html` / `settings-keys.html` / `settings-about.html`(§3.3)· `settings-sync.html`(§3.5)· `themes-tryon.html`(§6.3)· `palette.html`(§6/§6.0 片段)· `trust-approval.html`(§6)· `trust-rules.html`(§6 信任规则管理)· `quake.html`(§6 全局热键窗口)· `sessions-file.html` / `sessions-tunnel.html` / `sessions-rdp.html` / `agent-pane.html`(§6.1)· `terminal-{idle,streaming,ghost,block-fail,ai-explain,disconnect,takeover}.html`(§4 矩阵)· `terminal-image.html`(§4.3 图片输出)· `terminal-search.html`(§4.1)· `terminal-hud.html`(§4.2)· `terminal-mobile.html` / `sessions-file-mobile.html` / `sessions-tunnel-mobile.html` / `sessions-hosts-mobile.html` / `blocks-history-mobile.html` / `settings-mobile.html` / `block-detail-mobile.html` / `agent-pane-mobile.html` / `palette-mobile.html`(§7.6 Android 派生容器)· `terminal-mobile-ios.html`(§7.0 iOS HIG 对照稿)。探索稿(不作交付):`_drafts/settings-plugins.html`(§3.4)。
+当前资产:`01-ia-flow.svg`(§2)· `rail-terminal-view.html`(§4 基准)· `blocks-history.html`(§5)· `block-detail.html`(§5)· `blocks-history-empty.html` / `blocks-history-noresult.html`(§5 空态)· `sessions-hosts.html` / `sessions-hosts-keys.html` / `sessions-keygen.html` / `host-import.html`(§6.2 迁移动线) / `sessions-host-detail.html`(§6.2)· `settings.html`(§3/§5)· `settings-appearance.html`(§3.2)· `settings-behavior.html` / `settings-keys.html` / `settings-about.html`(§3.3)· `settings-sync.html`(§3.5)· `themes-tryon.html`(§6.3)· `palette.html`(§6/§6.0 片段)· `trust-approval.html`(§6)· `trust-rules.html`(§6 信任规则管理)· `quake.html`(§6 全局热键窗口)· `settings-security.html`(§3.1 安全组)· `keybar-editor-mobile.html`(§7.6 键位集编辑器)· `sessions-file-dual.html`(§6.1 双栏变体)· `sessions-hosts-mobile-ios.html` / `blocks-history-mobile-ios.html` / `settings-mobile-ios.html` / `block-detail-mobile-ios.html`(§7.0 iOS 铺开)· `sessions-file.html` / `sessions-tunnel.html` / `sessions-rdp.html` / `agent-pane.html`(§6.1)· `terminal-{idle,streaming,ghost,block-fail,ai-explain,disconnect,takeover}.html`(§4 矩阵)· `terminal-image.html`(§4.3 图片输出)· `terminal-search.html`(§4.1)· `terminal-hud.html`(§4.2)· `terminal-mobile.html` / `sessions-file-mobile.html` / `sessions-tunnel-mobile.html` / `sessions-hosts-mobile.html` / `blocks-history-mobile.html` / `settings-mobile.html` / `block-detail-mobile.html` / `agent-pane-mobile.html` / `palette-mobile.html`(§7.6 Android 派生容器)· `terminal-mobile-ios.html`(§7.0 iOS HIG 对照稿)。探索稿(不作交付):`_drafts/settings-plugins.html`(§3.4)。
 命名法:`{域}-{语义名}[-{状态}][-{端}]`;基准端 = Windows 桌面(偏离技能默认 iPhone 的理由:开发/验收主平台 + 终端主力形态;手机容器为 Android 派生)。
 
 ### 10.3 快捷键总表(桌面;已查重)
@@ -310,4 +313,4 @@ SyncCfg { endpoint, devices[], scope: { hosts, key_meta, settings_toml },
 
 ### 10.4 待办批次(确认第一批后)
 插件管理页(探索稿已绘 `_drafts/`,待插件功能设计定型后收编,§3.3)
-(已完成:v1.0 波的类型选择菜单 / SFTP / 隧道 / RDP 视图;2026-11-22 增补主机库三页(§6.2)与主题试穿批次(§3.2/§6.3);2026-11-23 增补回滚搜索(§4.1)与 Android 派生容器三页(§7.6);2026-11-24 增补块历史空态两页(§5)并完成 Web 同形核验(§7.0 结论:HTML 原型即 Web 同形基准,无需独立批次);2026-11-26 完成 Android 动线收口与 iOS HIG 对照稿批次(§7.6/§7.0);**2026-11-27 范围修订(v1.6)**:产品确认 **Scanline 不做 TUI 应用**——删除映射表 TUI(fast-follow) 行与铁律 5 的「(预留)TUI 菜单」;终端内运行 TUI 应用的兼容行为(§3 全屏接管)不受影响;页面计数校正 29→37;**2026-11-27 竞品审计五批(v1.7,docs/research/ui-pattern-audit.md)**:片段库决策定案并落地(§6.0,Warp+Termius 范式;面板四合一/参数表单注入/TOML+同步第4开关;原文「挂产品决策」解除):批A 规格六条(§6.2 首连指纹 / §10.3 全局热键 Alt+` / §4 异步感知 / 幽灵补全降级 / §7.3 热重载 / §6 信任规则管理面)+ 批B1 信任规则页与密钥生成(§6.2)+ 批B2 SSH 导入(§6.2)+ 触控键位栏(§7.6)+ 批B3 Android 文件/隧道两页;片段/参数化命令库挂产品决策;**2026-11-28 审计收尾批(v1.7)**:A 类规格九条(标签进度/Quick Select/粘贴保护/⇧Enter 草稿/SFTP 冲突策略/隧道持久化+等效 ssh/身份条目/触控手势表/应用锁)+ 导入配色行 + 会话抽屉 + quake 页,审计 23 条建议动作全部落地(除 v1.x 候选 4 条与「有意不做」)
+(已完成:v1.0 波的类型选择菜单 / SFTP / 隧道 / RDP 视图;2026-11-22 增补主机库三页(§6.2)与主题试穿批次(§3.2/§6.3);2026-11-23 增补回滚搜索(§4.1)与 Android 派生容器三页(§7.6);2026-11-24 增补块历史空态两页(§5)并完成 Web 同形核验(§7.0 结论:HTML 原型即 Web 同形基准,无需独立批次);2026-11-26 完成 Android 动线收口与 iOS HIG 对照稿批次(§7.6/§7.0);**2026-11-27 范围修订(v1.6)**:产品确认 **Scanline 不做 TUI 应用**——删除映射表 TUI(fast-follow) 行与铁律 5 的「(预留)TUI 菜单」;终端内运行 TUI 应用的兼容行为(§3 全屏接管)不受影响;页面计数校正 29→37;**2026-11-27 竞品审计五批(v1.7,docs/research/ui-pattern-audit.md)**:片段库决策定案并落地(§6.0,Warp+Termius 范式;面板四合一/参数表单注入/TOML+同步第4开关);**2026-11-28~29 v1.x 清账批(v1.8)**:批1 安全组页(§3.1,八组,rail×6+手机组行)/批2 键位集编辑器(§7.6 子页)/批3 双栏 SFTP 变体(§6.1)+vi 复制模式+富预览方向(§8)/批4 iOS 核心动线铺开 4 页(§7.0 决策修订:对照稿+4 页,其余仍映射不出稿);**2026-11-27 竞品审计五批(v1.7,docs/research/ui-pattern-audit.md)**:批A 规格六条(§6.2 首连指纹 / §10.3 全局热键 Alt+` / §4 异步感知 / 幽灵补全降级 / §7.3 热重载 / §6 信任规则管理面)+ 批B1 信任规则页与密钥生成(§6.2)+ 批B2 SSH 导入(§6.2)+ 触控键位栏(§7.6)+ 批B3 Android 文件/隧道两页;片段/参数化命令库挂产品决策;**2026-11-28 审计收尾批(v1.7)**:A 类规格九条(标签进度/Quick Select/粘贴保护/⇧Enter 草稿/SFTP 冲突策略/隧道持久化+等效 ssh/身份条目/触控手势表/应用锁)+ 导入配色行 + 会话抽屉 + quake 页,审计 23 条建议动作全部落地(除 v1.x 候选 4 条与「有意不做」)
