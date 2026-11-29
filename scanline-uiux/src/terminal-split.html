@@ -2,30 +2,26 @@
 <html lang="zh-CN" data-theme="dark">
 <head>
 <meta charset="UTF-8">
-<title>状态矩阵 · 终端分屏(双窗格)— HTML 轨</title>
+<title>状态矩阵 · 终端分屏(标签条随窗格)— HTML 轨</title>
 <link rel="stylesheet" href="assets/tokens.css">
 <link rel="stylesheet" href="assets/components.css">
-<style>/* 仅本页样式:终端分屏(VSCode 式:每个窗格 = 完整终端缩影;特性 10) */
-.split{position:absolute;top:146px;left:48px;right:0;bottom:28px;display:flex}
-.pane{position:relative;flex:1;display:flex;flex-direction:column;background:var(--bg-term);overflow:hidden}
-.pane-head{height:30px;display:flex;align-items:center;gap:8px;padding:0 12px;
-  font:600 12px var(--font-mono);color:var(--term-ink-2);background:var(--term-elev);
-  border-bottom:1px solid var(--term-sep-row)}
-.pane.focus .pane-head{color:var(--term-ink);background:color-mix(in srgb,var(--c-brand) 14%,var(--term-elev))}
-.focus-dot{width:7px;height:7px;border-radius:50%;background:var(--c-brand);flex:none}
-.pane:not(.focus) .focus-dot{background:var(--term-sep)}
-/* 窗格输入行(每窗格自带;置顶范式与单窗格页同构) */
-.pane-in{height:44px;display:flex;align-items:center;gap:8px;padding:0 12px;
-  background:var(--bg-card);border-bottom:1px solid var(--sep)}
-.pane-in .bigfield{flex:1;min-height:0;box-sizing:border-box;border-radius:var(--r-input);
-  background:var(--fill-input);padding:6px 12px;font:13px/1.5 var(--font-mono);color:var(--ink-1);
-  display:flex;align-items:center}
-.pane.focus .pane-in{border-bottom-color:color-mix(in srgb,var(--c-brand) 40%,var(--sep))}
-.pane:not(.focus) .cursor{opacity:.35}
-.pane-stream{flex:1;position:relative;padding:8px 12px;display:flex;flex-direction:column;gap:6px;overflow:hidden}
+<style>/* 仅本页样式:终端分屏(VSCode editor group 式:分屏 = 标签条变多,每窗格自带标签条/输入区/块流;特性 10) */
+.split{position:absolute;top:36px;left:48px;right:0;bottom:28px;display:flex}
+.pane{position:relative;flex:1;display:flex;flex-direction:column;overflow:hidden}
+.pane.focus{box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--c-brand) 55%,transparent)}
+/* 窗格级标签条:组件几何在窗格内重排(单窗格页 left:48 是活动栏偏移,窗格内归零) */
+.pane .tabstrip{top:0;left:0;right:0}
+.pane-in{position:absolute;top:38px;left:0;right:0;height:72px}
+.pane-in .bigfield{min-height:0;box-sizing:border-box;border-radius:0;
+  background:var(--bg-base);border-bottom:1px solid var(--sep);padding:10px 14px;font-size:13px}
+.pane-stream{position:absolute;top:110px;left:0;right:0;bottom:0;overflow:hidden;padding:8px 12px;
+  display:flex;flex-direction:column;gap:6px}
 .pdiv{width:5px;flex:none;background:var(--bg-elevated);border-left:1px solid var(--sep);
-  border-right:1px solid var(--sep);display:flex;align-items:center;justify-content:center}
+  border-right:1px solid var(--sep);display:flex;align-items:center;justify-content:center;z-index:6}
 .grip{width:3px;height:38px;border-radius:2px;background:var(--chevron)}
+.pane:not(.focus) .cursor{opacity:.35}
+.splitmark{font-size:10.5px;color:var(--c-primary);border:1px solid color-mix(in srgb,var(--c-primary) 40%,transparent);
+  border-radius:5px;padding:1px 5px;flex:none}
 </style>
 <script src="assets/theme.js"></script>
 <script src="assets/vendor/vue.global.prod.js"></script>
@@ -41,54 +37,58 @@
 
   <sl-actbar active="terminal"></sl-actbar>
 
-  <sl-tabstrip>
-    <sl-wtab active icon="terminal">dev</sl-wtab>
-    <sl-wtab icon="terminal">ssh home</sl-wtab>
-    <sl-iconbtn icon="plus" size="17"></sl-iconbtn>
-    <span class="grow"></span>
-    <sl-iconbtn icon="split" size="17"></sl-iconbtn>
-    <sl-chip>Ctrl + K</sl-chip>
-  </sl-tabstrip>
-
-  <!-- 分屏区:每窗格 = 完整终端缩影(窗格头 + 置顶输入行 + 块流)——VSCode editor group 心智 -->
+  <!-- 分屏区:每窗格 = 自带标签条 + 输入区 + 块流(完整终端视图)——分屏 = 标签条变多 -->
   <div class="split">
+    <div class="pane">
+      <sl-tabstrip>
+        <sl-wtab active icon="terminal">dev</sl-wtab>
+        <sl-iconbtn icon="plus" size="17"></sl-iconbtn>
+        <span class="grow"></span>
+        <sl-iconbtn icon="split" size="17"></sl-iconbtn>
+      </sl-tabstrip>
+      <sl-inputzone send class="pane-in">
+        <template v-slot:prefix><sl-chip style="background:var(--c-brand-tint);color:var(--c-brand)">NL</sl-chip></template><span class="cursor" style="opacity:.35"></span>
+      </sl-inputzone>
+      <div class="pane-stream termsurface">
+        <sl-block status="ok" title="cargo test" cmd="cargo test --release" clamp="2"><template v-slot:meta><span style="color:var(--term-ink-2);font-weight:400">3.8s</span></template>test result: ok. 12 passed; 0 failed</sl-block>
+        <div class="tline"><span class="prompt">~/dev ❯</span> <span class="cursor" style="opacity:.35"></span></div>
+      </div>
+    </div>
+    <div class="pdiv"><span class="grip"></span></div>
     <div class="pane focus">
-      <div class="pane-head"><span class="focus-dot"></span>dev<span class="grow"></span><sl-chip>Ctrl + W 关窗格</sl-chip></div>
-      <div class="pane-in"><span class="cursor"></span></div>
+      <sl-tabstrip>
+        <sl-wtab active icon="terminal">dev<span class="splitmark">分屏</span></sl-wtab>
+        <sl-iconbtn icon="plus" size="17"></sl-iconbtn>
+        <span class="grow"></span>
+        <sl-iconbtn icon="split" size="17"></sl-iconbtn>
+      </sl-tabstrip>
+      <sl-inputzone send class="pane-in">
+        <template v-slot:prefix><sl-chip style="background:var(--c-brand-tint);color:var(--c-brand)">NL</sl-chip></template><span class="cursor"></span>
+      </sl-inputzone>
       <div class="pane-stream termsurface">
         <sl-block status="ok" title="cargo test" cmd="cargo test --release" clamp="2"><template v-slot:meta><span style="color:var(--term-ink-2);font-weight:400">3.8s</span></template>test result: ok. 12 passed; 0 failed</sl-block>
         <div class="tline"><span class="prompt">~/dev ❯</span> <span class="cursor"></span></div>
       </div>
     </div>
-    <div class="pdiv"><span class="grip"></span></div>
-    <div class="pane">
-      <div class="pane-head"><span class="focus-dot"></span>ssh home<span class="grow"></span></div>
-      <div class="pane-in"><span class="cursor" style="opacity:.35"></span></div>
-      <div class="pane-stream termsurface">
-        <sl-block status="run" title="htop" cmd="htop" clamp="4"><template v-slot:meta><span style="color:var(--term-ink-2);font-weight:400">运行中</span></template>CPU [|||||     42%]
-MEM [||||||||  61%]  Load 0.42</sl-block>
-        <div class="tline"><span class="prompt">home ❯</span> <span class="cursor" style="opacity:.35"></span></div>
-      </div>
-    </div>
   </div>
 
   <sl-statusbar>
-    <span>dev</span><span> main</span><span>输入延迟 12ms</span><span>分屏 2 · 焦点 dev</span>
+    <span>dev · 分屏视图</span><span> main</span><span>输入延迟 12ms</span><span>分屏 2 · 焦点右窗格</span>
     <span class="grow"></span><span>Phosphor CRT</span></sl-statusbar>
 
-  <sl-pin n="1" style="top:75px;left:1140px"></sl-pin>
-  <sl-pin n="2" style="top:118px;left:620px"></sl-pin>
-  <sl-pin n="3" style="top:196px;left:260px"></sl-pin>
-  <sl-pin n="4" style="top:196px;left:940px"></sl-pin>
-  <sl-pin n="5" style="top:666px;left:400px"></sl-pin>
+  <sl-pin n="1" style="top:88px;left:660px"></sl-pin>
+  <sl-pin n="2" style="top:150px;left:340px"></sl-pin>
+  <sl-pin n="3" style="top:88px;left:1145px"></sl-pin>
+  <sl-pin n="4" style="top:118px;left:700px"></sl-pin>
+  <sl-pin n="5" style="top:700px;left:400px"></sl-pin>
 </div>
 
-<sl-notes wide title="编号说明(与图内 pin 一一对应)—— 状态 · 终端分屏(双窗格;特性 10 分屏半边;VSCode 式)">
-  <li>分屏入口 = 标签条右端 split 图标 → 菜单:分屏右(Ctrl+\)/ 分屏下(Ctrl+Shift+\)/ 关闭焦点窗格(Ctrl+W)——与类型菜单同范式;特性 10「标签 + 分屏」的分屏半边,与标签(会话维度)正交:<b>分屏是同一标签内的视图切分</b></li>
-  <li>输入区置顶:输入与快捷键<b>路由至焦点窗格</b>;分隔条可拖拽调宽(把手示意)</li>
-  <li><b>每个窗格 = 完整终端缩影</b>(VSCode editor group 心智):窗格头 + 置顶输入行 + 块流——各自独立可输入,与单窗格页(rail-terminal-view)同一结构按窗格缩印</li>
-  <li>焦点窗格(左):头部品牌底色 + 输入行描边;非焦点窗格(右):光标半透明,点击窗格即获焦;块流照常流入(铁律 1),块仍各归各的会话存储(铁律 3)</li>
-  <li>状态栏 = 窗格指示(分屏 2 · 焦点 dev);布局随会话记忆,关窗格回单窗格;上限 4 窗格(防导航死角);agent 窗格 = 同一窗格模型特例(Ctrl+Shift+A,可再分屏)</li>
+<sl-notes wide title="编号说明(与图内 pin 一一对应)—— 状态 · 终端分屏(标签条随窗格变多;特性 10;VSCode editor group 式)">
+  <li>分屏入口 = 每条标签条右端 split 图标 → 菜单:分屏右(Ctrl+\)/ 分屏下(Ctrl+Shift+\)/ 关闭焦点窗格(Ctrl+W)——<b>分屏 = 标签条变多</b>:每个窗格自带完整标签条,与标签(会话维度)正交</li>
+  <li>左窗格:原有标签条(dev),标签继续在此增减——单窗格 = 现状一个标签条,分屏后随窗格变多</li>
+  <li>右窗格(焦点):split 时继承当前标签 = 同一 PTY 的<b>分屏视图</b>(镜像同步,标记「分屏」chip)——块照常流入两侧(铁律 1),输入路由至焦点窗格</li>
+  <li>此后各窗格标签独立管理:任一侧 Ctrl+T 新建、标签可<b>拖拽跨窗格迁移</b>(迁移 = 视图搬家,会话不销毁);关窗格时其标签<b>合并回相邻窗格</b>(铁律 1:会话永不因分屏操作销毁)</li>
+  <li>焦点窗格 = 品牌内描边 + 光标实显;非焦点光标半透明;上限 4 窗格;状态栏 = 窗格指示;agent 窗格 = 同一窗格模型特例(Ctrl+Shift+A,可再分屏)</li>
 </sl-notes>
 
 </div>
