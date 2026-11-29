@@ -116,6 +116,7 @@ Scanline 窗口
 | 断线重连 | `terminal-disconnect.html` | 黄横幅+倒计时+手动重连;内容 .faded 保留;输入闸门 |
 | 全屏程序(网格接管) | `terminal-takeover.html` | 会话表面切换为传统网格(vim/htop 100%);活动栏/标签条/状态栏常驻;Esc 退出回块流 |
 | 图片输出 | `terminal-image.html` | kitty/Sixel/imgcat 解码为**图片面**入块输出(§4.3);块模型不变;点图 lightbox |
+| 终端分屏 | `terminal-split.html` | 同一标签内切出多窗格(§4.4);视图切分非会话合并;焦点路由 |
 
 **设计理由**:块流吸收 C 方案的 AI-native 优势;「全屏接管」守住 TUI 应用兼容红线(vim/htop 等跑在终端内的程序,与「Scanline 自身不做 TUI 应用」无关,见 §10.4);两者由 VT 序列自动切换(应用不可配置)。
 
@@ -141,6 +142,14 @@ Scanline 窗口
 **降级**:终端不支持某协议时该输出降级为占位行(文件名 + 尺寸),不阻塞块流;三协议全支持 = 特性 24 验收口径(全支持者为零的竞品空位)。
 **渲染出口**:桌面走自定义渲染器组件、Web 端 Canvas 叠层——与扫描线滤镜(特性 23)共用同一原生逃生舱。
 **文件**:`terminal-image.html`(状态矩阵新增态;`sl-block` 新增 `media` 档——媒体块输出容器切普通块盒,绕开行盒嵌套限制)。
+
+### 4.4 终端分屏(特性 10 分屏半边)
+
+**触发**:标签条 split 图标 → 菜单:分屏右(Ctrl+\)/ 分屏下(Ctrl+Shift+\)/ 关闭焦点窗格(Ctrl+W)——与类型菜单同范式;agent 窗格 = 同一窗格模型的特例(Ctrl+Shift+A),可再分屏。
+**结构**:窗格 = 窗格头(焦点圆点 + 会话名 + 状态)+ 块流;分隔条可拖拽调宽;**输入区只有一个**,贴焦点窗格——点击窗格即获焦,输入与快捷键路由至焦点窗格;非焦点窗格块流照常流入(铁律 1),输入光标半透明。
+**语义红线**:分屏是**同一标签内的视图切分**,不是会话合并——块仍各归各的会话存储(铁律 3);标签(会话维度)与分屏(视图维度)正交。
+**上限 4 窗格**(防键盘/触控导航死角);分屏布局随会话记忆,关窗格回单窗格;Esc 级联:关浮层 → 退全屏接管 → 关焦点窗格。
+**文件**:`terminal-split.html`(状态矩阵新增态)。
 
 ## 5. 块历史视图 + 块详情
 
@@ -293,7 +302,7 @@ SyncCfg { endpoint, devices[], scope: { hosts, key_meta, settings_toml },
 
 ### 10.2 资产索引(域词表登记)
 域词表(8):`terminal / blocks / palette / trust / agent / settings / themes / sessions`。
-当前资产:`01-ia-flow.svg`(§2)· `rail-terminal-view.html`(§4 基准)· `blocks-history.html`(§5)· `block-detail.html`(§5)· `blocks-history-empty.html` / `blocks-history-noresult.html`(§5 空态)· `sessions-hosts.html` / `sessions-hosts-keys.html` / `sessions-keygen.html` / `host-import.html`(§6.2 迁移动线) / `sessions-host-detail.html`(§6.2)· `settings.html`(§3/§5)· `settings-appearance.html`(§3.2)· `settings-behavior.html` / `settings-keys.html` / `settings-about.html`(§3.3)· `settings-sync.html`(§3.5)· `themes-tryon.html`(§6.3)· `palette.html`(§6/§6.0 片段)· `trust-approval.html`(§6)· `trust-rules.html`(§6 信任规则管理)· `quake.html`(§6 全局热键窗口)· `settings-security.html`(§3.1 安全组)· `keybar-editor-mobile.html`(§7.6 键位集编辑器)· `sessions-file-dual.html`(§6.1 双栏变体)· `sessions-hosts-mobile-ios.html` / `blocks-history-mobile-ios.html` / `settings-mobile-ios.html` / `block-detail-mobile-ios.html`(§7.0 iOS 铺开)· `sessions-file.html` / `sessions-tunnel.html` / `sessions-rdp.html` / `agent-pane.html`(§6.1)· `terminal-{idle,streaming,ghost,block-fail,ai-explain,disconnect,takeover}.html`(§4 矩阵)· `terminal-image.html`(§4.3 图片输出)· `terminal-search.html`(§4.1)· `terminal-hud.html`(§4.2)· `terminal-mobile.html` / `sessions-file-mobile.html` / `sessions-tunnel-mobile.html` / `sessions-hosts-mobile.html` / `blocks-history-mobile.html` / `settings-mobile.html` / `block-detail-mobile.html` / `agent-pane-mobile.html` / `palette-mobile.html`(§7.6 Android 派生容器)· `terminal-mobile-ios.html`(§7.0 iOS HIG 对照稿)。探索稿(不作交付):`_drafts/settings-plugins.html`(§3.4)。
+当前资产:`01-ia-flow.svg`(§2)· `rail-terminal-view.html`(§4 基准)· `blocks-history.html`(§5)· `block-detail.html`(§5)· `blocks-history-empty.html` / `blocks-history-noresult.html`(§5 空态)· `sessions-hosts.html` / `sessions-hosts-keys.html` / `sessions-keygen.html` / `host-import.html`(§6.2 迁移动线) / `sessions-host-detail.html`(§6.2)· `settings.html`(§3/§5)· `settings-appearance.html`(§3.2)· `settings-behavior.html` / `settings-keys.html` / `settings-about.html`(§3.3)· `settings-sync.html`(§3.5)· `themes-tryon.html`(§6.3)· `palette.html`(§6/§6.0 片段)· `trust-approval.html`(§6)· `trust-rules.html`(§6 信任规则管理)· `quake.html`(§6 全局热键窗口)· `settings-security.html`(§3.1 安全组)· `keybar-editor-mobile.html`(§7.6 键位集编辑器)· `sessions-file-dual.html`(§6.1 双栏变体)· `sessions-hosts-mobile-ios.html` / `blocks-history-mobile-ios.html` / `settings-mobile-ios.html` / `block-detail-mobile-ios.html`(§7.0 iOS 铺开)· `sessions-file.html` / `sessions-tunnel.html` / `sessions-rdp.html` / `agent-pane.html`(§6.1)· `terminal-{idle,streaming,ghost,block-fail,ai-explain,disconnect,takeover}.html`(§4 矩阵)· `terminal-image.html`(§4.3 图片输出)· `terminal-split.html`(§4.4 终端分屏)· `terminal-search.html`(§4.1)· `terminal-hud.html`(§4.2)· `terminal-mobile.html` / `sessions-file-mobile.html` / `sessions-tunnel-mobile.html` / `sessions-hosts-mobile.html` / `blocks-history-mobile.html` / `settings-mobile.html` / `block-detail-mobile.html` / `agent-pane-mobile.html` / `palette-mobile.html`(§7.6 Android 派生容器)· `terminal-mobile-ios.html`(§7.0 iOS HIG 对照稿)。探索稿(不作交付):`_drafts/settings-plugins.html`(§3.4)。
 命名法:`{域}-{语义名}[-{状态}][-{端}]`;基准端 = Windows 桌面(偏离技能默认 iPhone 的理由:开发/验收主平台 + 终端主力形态;手机容器为 Android 派生)。
 
 ### 10.3 快捷键总表(桌面;已查重)
@@ -310,6 +319,9 @@ SyncCfg { endpoint, devices[], scope: { hosts, key_meta, settings_toml },
 | Tab / Esc | 采纳 / 忽略幽灵补全 |
 | Esc | 关闭浮层 / 退出全屏接管 |
 | Alt + ` | 全局热键窗口(Quake 式:任意应用上方下拉召唤/再按收起;系统级注册,可改键) |
+| Ctrl + \ / Ctrl + Shift + \ | 分屏右 / 分屏下(§4.4) |
+| Ctrl + W | 关闭焦点窗格(单窗格时关闭会话标签) |
+| Alt + ←→↑↓ | 焦点窗格切换(§4.4) |
 
 ### 10.4 待办批次(确认第一批后)
 插件管理页(探索稿已绘 `_drafts/`,待插件功能设计定型后收编,§3.3)
