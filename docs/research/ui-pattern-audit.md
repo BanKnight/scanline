@@ -302,3 +302,33 @@
 - **Xshell**:[NetSarang 官网特性页](https://www.netsarang.com/en/xshell/)(Session manager/Quick commands/Compose pane/Script recording/Triggers/Auth profiles/per-session color schemes/内置 RDP)
 - **Ghostty(基线复核)**:[1.2.0 release notes](https://ghostty.org/docs/install/release-notes/1-2-0)(unsafe paste/命令面板/OSC 9;4 标签进度)· [1.3.0 release notes](https://ghostty.org/docs/install/release-notes/1-3-0)(scrollback search/滚动条/可点击链接)
 - **未单列说明**:JuiceSSH 一手来源不可达(官网拒连、无公开仓库),其「快捷键栏」范式已由 Scanline 触控键位栏(§7.6)覆盖,不构成差距;本次审计期间 ghostty.org 与 WebSearch/WebReader 配额受限,已按上文方式处理。
+
+
+---
+
+## 五、Rex 增补(2026-12-01,第三轮竞品调研)
+
+> Rex = Superlogical 出品「the multiplexer for all work」(closed beta):server/client 架构终端工作区——会话活在 Rex Server(Linux/FreeBSD/Windows),客户端(macOS/Windows/iOS + 生态三方 Linux/Android/Web)随时 attach,全历史恢复。Lua 全栈自定义(init.lua / rex.action / rex.ui.input/pick / rex.on)+ 自文档化 Server API。已形成生态:awesome-rex 381★,三方 iOS/Android/Linux/Web 客户端,面向 Claude Code/Codex/OpenCode/Pi 的工具链。
+> 来源:https://www.superlogical.com/rex · https://docs(w superlogical.com/rex/docs)· https://github.com/beejmaxx/awesome-rex · https://github.com/shuv1337/rex-rune
+
+### 5.1 范式对照(逐条 → Scanline 现状 → 动作)
+
+| Rex 范式 | 竞品做法 | Scanline 现状 | 动作 |
+|---|---|---|---|
+| Program Status Protocol 五态 | idle/working/waiting-on-user/finished/failed 程序自报;驱动 UI 状态 | 已有 OSC 9;4 进度+完成通知,**缺五态枚举与 waiting-on-user 高亮** | ✅ 已采:§4 程序状态协议五态 + 标签角标 + Agent 活动板取数 |
+| Agent 活动板(rex-radar 系:menu bar/iPhone/Watch 三形态) | 跨会话 agent 状态总览:工作中/等待你/已完成;tokens 用量;点行接管 | **缺失**:agent 窗格是每会话的,无跨会话总览(生态为此建了 3+ 个工具,需求最强信号) | ✅ 已采:agent-radar.html 浮层(§6;状态栏「Agent」段点开;等待行→审批;tokens 汇总) |
+| Resume Rules | 会话恢复时哪些程序自动恢复,规则配置 | 已有「恢复上次会话」开关,**无恢复规则粒度** | 规格行:§3.3 会话启动组加「恢复规则」行(白名单式,哪些程序恢复后自动重启;Resume Protocol 提示非保证) |
+| Agent 可操作 UI(agent skill:开标签/分屏/读屏/控制已连应用) | Claude Code 等 agent 经 skill 直接操作 Rex 本体 | 缺失:agent 只能经审批闸执行 shell,不能操作应用 UI | 架构注记:依赖「命令注册表+Server API」形态,与特性 29 微内核契合,v1.x |
+| 自定义动作+自定义 UI(rex.action / rex.ui.input/pick:动作可中途暂停向用户提问) | Lua 动作可绑键、进命令面板、中途弹输入/选择 | 插件可注册命令(§3.4),**无 UI 提问扩展点** | 规格行:§3.4 探索稿补「插件 UI 扩展点:可注册窗格类型/浮层/动作,动作可中途发起输入/选择提问(信任闸同范式)」 |
+| MCP server(Discord 认证/OAuth 2.1)+ Telegram 发 prompt + 麦克风听写 | agent 触达面延伸到聊天与语音 | 缺失 | v1.x 候选(触达面),不进本版 |
+| 终端仿真基线(Ghostty 内核:Kitty graphics/OSC 52/括号粘贴/同步输出) | rex-rune 实测清单 | 已对齐:Quick Select/图片输出/括号粘贴/连字(特性 5/18/24/25) | 无动作(能力清单互证) |
+| 主题:50 内置调色板 + Ghostty/.itermcolors 导入 | 三方方案映射 | ✅ 已采:导入第三方配色行(上批落地) | 无动作 |
+| 跨服务器/共享服务器(rex 系统账户 vs 每人独立账户)/Tailscale 发现 | 会话活在服务器,设备纯 attach | **架构差异**:Scanline 会话活在桌面,移动端 SSH 连主机 | ⚑ 架构候选(v2 级,产品决策):Rex 式「服务端常驻+客户端纯视图」会重定义移动端能力上限,不进本轮 |
+
+### 5.2 Rex 增补落地清单
+
+- ✅ 本批:程序状态五态协议(§4)+ agent-radar.html(Agent 活动板,§6)+ 移动端角标/通知注记
+- ✅ 已对齐(互证):Quick Select/图片输出/主题导入/命令面板/分屏/无遥测立场
+- ⚑ 规格行(随下版):Resume Rules 恢复规则行(§3.3)/ 插件 UI 扩展点(§3.4)
+- ⚑ 架构候选(产品决策):服务端常驻+客户端纯视图(Rex 核心差异,重定义移动端)
+- v1.x 候选:MCP server / Telegram prompt / 麦克风听写 / 跨服务器 attach

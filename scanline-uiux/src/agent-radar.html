@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<title>状态矩阵 · Agent 活动板 — HTML 轨</title>
+<link rel="stylesheet" href="assets/tokens.css">
+<link rel="stylesheet" href="assets/components.css">
+<style>/* 仅本页样式:终端骨架 + Agent 活动板浮层(跨会话 agent 状态总览;状态栏「Agent」段点开,与 HUD 同范式) */
+.stream{top:146px;left:48px;right:0}
+.radar{position:absolute;right:14px;bottom:40px;z-index:8;width:340px;
+  background:var(--bg-elevated);border:1px solid color-mix(in srgb,var(--c-brand) 40%,transparent);
+  border-radius:var(--r-input);padding:10px 14px;box-shadow:0 12px 40px color-mix(in srgb,var(--shadow-color) 45%,transparent)}
+.r-h{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600;color:var(--c-brand);margin-bottom:4px}
+.r-h .grow{flex:1}
+.r-h .meta{font-size:11px;color:var(--ink-3);font-weight:400}
+.rrow{display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--sep-row);font-size:12px;color:var(--ink-2)}
+.rrow:last-child{border-bottom:none}
+.rdot{width:8px;height:8px;border-radius:50%;flex:none}
+.rdot.work{background:var(--c-primary);animation:none}
+.rdot.wait{background:var(--c-warning)}
+.rdot.done{background:var(--c-success)}
+.rdot.fail{background:var(--c-danger)}
+.rmain{flex:1}
+.rname{color:var(--ink-1);font-weight:600}
+.ract{color:var(--ink-3);font-size:11px}
+.st{flex:none;font-size:11px;padding:1px 7px;border-radius:9px}
+.st.work{background:color-mix(in srgb,var(--c-primary) 14%,transparent);color:var(--c-primary)}
+.st.wait{background:color-mix(in srgb,var(--c-warning) 16%,transparent);color:var(--c-warning-text)}
+.st.done{background:color-mix(in srgb,var(--c-success) 14%,transparent);color:var(--c-success-text)}
+.rfoot{display:flex;align-items:center;gap:10px;padding-top:8px;font-size:11px;color:var(--ink-3)}
+.rfoot .grow{flex:1}
+</style>
+<script src="assets/theme.js"></script>
+<script src="assets/vendor/vue.global.prod.js"></script>
+<script src="assets/vendor/tailwind.browser.js"></script>
+</head>
+<body>
+
+<div id="app">
+
+<div class="stagewin">
+
+  <sl-captionbar title="Scanline"></sl-captionbar>
+  <sl-actbar active="terminal"></sl-actbar>
+  <sl-tabstrip>
+    <sl-wtab active icon="terminal">dev</sl-wtab>
+    <sl-wtab icon="terminal">ssh home</sl-wtab>
+    <sl-iconbtn icon="plus" size="17"></sl-iconbtn>
+    <span class="grow"></span>
+    <sl-iconbtn icon="split" size="17"></sl-iconbtn>
+    <sl-chip>Ctrl + K</sl-chip>
+  </sl-tabstrip>
+  <sl-inputzone send style="top:74px;left:48px;right:0">
+    <span class="cursor"></span>
+  </sl-inputzone>
+  <div class="stream termsurface">
+    <sl-block status="ok" title="git pull" cmd="git pull --rebase"><template v-slot:meta><span style="color:var(--term-ink-2);font-weight:400">0.8s</span></template>Already up to date.</sl-block>
+  </div>
+
+  <!-- Agent 活动板浮层:跨会话 agent 状态总览(状态栏「Agent」段点开;Rex rex-radar 范式) -->
+  <div class="radar">
+    <div class="r-h"><sl-icon name="sparkles" size="14"></sl-icon>Agent 活动<span class="grow"></span><span class="meta">2 个会话 · 3 个 agent</span></div>
+    <div class="rrow"><span class="rdot wait"></span><span class="rmain"><span class="rname">Claude Code</span> · dev<br><span class="ract">等待审批:cargo bench --bench latency</span></span><span class="st wait">等待你</span></div>
+    <div class="rrow"><span class="rdot work"></span><span class="rmain"><span class="rname">Codex CLI</span> · ssh home<br><span class="ract">重构 grid.rs 测试桩</span></span><span class="st work">工作中</span></div>
+    <div class="rrow"><span class="rdot done"></span><span class="rmain"><span class="rname">Claude Code</span> · ssh home<br><span class="ract">解释 docker logs 失败原因</span></span><span class="st done">已完成</span></div>
+    <div class="rfoot"><span>今日 tokens 41.2k</span><span class="grow"></span><span>批准 → trust-approval</span><span class="chev">管理规则 ›</span></div>
+  </div>
+
+  <sl-statusbar>
+    <span>~/dev</span>
+    <span> main</span>
+    <span style="color:var(--c-warning)">Agent 1 等待审批</span>
+    <span class="grow"></span>
+    <span>Phosphor CRT</span></sl-statusbar>
+
+  <sl-pin n="1" style="top:100px;left:860px"></sl-pin>
+  <sl-pin n="2" style="top:190px;left:860px"></sl-pin>
+  <sl-pin n="3" style="top:250px;left:860px"></sl-pin>
+  <sl-pin n="4" style="top:310px;left:860px"></sl-pin>
+  <sl-pin n="5" style="top:375px;left:700px"></sl-pin>
+</div>
+
+<sl-notes wide title="编号说明(与图内 pin 一一对应)—— 状态 · Agent 活动板(跨会话总览浮层;Rex rex-radar 范式)">
+  <li>触发 = 状态栏「Agent」段点开(与性能 HUD 同范式:悬浮可见不抢焦点,铁律 8);跨会话总览——agent 是一等公民,不该挨个会话翻找</li>
+  <li>状态五态(程序状态协议 idle/working/waiting-on-user/finished/failed 的 agent 映射):工作中 / 等待你 / 已完成 / 失败——「等待你」= 品牌/警示高亮,点击行 → 审批浮层就地展开(信任闸不绕过)</li>
+  <li>行 = agent 名 + 所在会话 + 最近动作一句话;点行跳对应会话/块详情;状态来源 = agent hooks 写入(§4 异步感知同通道)</li>
+  <li>底部 = 今日 tokens 汇总(BYOK 场景用户自付,用量透明)+ 管理规则入口(→ trust-rules.html)</li>
+  <li>移动端:同板收敛为 Tab Bar 角标 + 通知(rex-radar 的 iPhone/Watch 对应);agent 状态变化触发 OS 通知(§4 完成通知同通道)</li>
+</sl-notes>
+
+</div>
+<script src="assets/components.js"></script>
+</body>
+</html>

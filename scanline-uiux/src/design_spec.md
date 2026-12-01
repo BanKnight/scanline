@@ -104,6 +104,7 @@ Scanline 窗口
 **草稿态**:⇧Enter 换行起草(输入区自动增高,右上角行数标),回车整块下发——与 NL 输入同一输入区,不分两套。
 **异步感知**:命令经 OSC 9;4 上报进度 → 写入块元数据并在运行块头部显示进度条;命令完成且会话**失焦/后台** → OS 级完成通知(点通知一步回会话,铁律 2);同会话通知 5s 合并,前台不通知。
 同会话标签下缘同步显示细进度条(标签切走后进度仍一眼可见)——块头与标签双锚点,异步感知不依赖停留位置。
+**程序状态协议**:采纳五态枚举(idle / working / waiting-on-user / finished / failed,程序经转义序列自报)——working 驱动进度条,waiting-on-user = 标签角标品牌脉冲 + 状态栏「Agent N 等待审批」段(§6 Agent 活动板),failed = 标签红点;五态写入块元数据,供块历史筛选与 Agent 活动板(§6)取数。
 **状态矩阵**(骨架不变,每态一页):
 
 | 状态 | 文件 | 要点 |
@@ -168,6 +169,7 @@ Scanline 窗口
 **移动端**:面板第四段点片段行 → 底部 sheet 填参数 → 注入(Termius 移动注入范式;触控键位栏旁不打架,键位栏只放字节键)。
 **执行审批**(`trust-approval.html`):触发 = agent/插件请求执行需审批命令。结构:红头(来源+会话+任务依据)→ 命令 → 影响预览(自然语言+事实)→ 三选(本次允许/加入白名单(可撤销)/拒绝)→ 审计落档。阻塞执行但输出可见(铁律 8)。
 **信任规则管理**(push):入口 = 审批弹层「加入白名单」后的 toast「管理规则」+ 命令面板「信任规则」;结构 = 规则列表(命令模式[正则] + 作用域[全局|会话类型] + 来源[审批时加入|手动] + 最近命中时间)+ 增删改(编辑走录制态同范式)+ 危险宽匹配模式警示(如 `.*`);点规则 → 命中记录(审计轨迹互链);**下半场承诺:白名单「只进不出」到此为止——规则可删可改,删除后命中该命令恢复审批**。**文件**:`trust-rules.html`。
+**Agent 活动板**(`agent-radar.html`;浮层,Rex rex-radar 范式):触发 = 状态栏「Agent」段点开——跨会话 agent 状态总览,agent 是一等公民不该挨个会话翻找。行 = agent 名 + 所在会话 + 最近动作 + 状态(五态映射:工作中/等待你/已完成/失败);「等待你」行点击 → 审批浮层就地展开;底部 = 今日 tokens 汇总(BYOK 用户自付,用量透明)+ 管理规则入口。**移动端** = Tab Bar 角标 + OS 通知(状态变化走 §4 完成通知同通道)。**文件**:`agent-radar.html`。
 **全局热键窗口(Quake)**:§10.3 Alt+` 的对应页——系统级迷你终端浮层(顶部下拉 660px,任意应用上方),显示**与主窗口同一会话**(同一 PTY/块存储,铁律 3);唤起即聚焦,NL/审批浮层就地展开不绕闸。**文件**:`quake.html`。
 **设计理由**:对抗 agent 幻觉/谎报(P11;行业空位 G5)——解释可以随便给,执行必须过闸。
 
@@ -302,7 +304,7 @@ SyncCfg { endpoint, devices[], scope: { hosts, key_meta, settings_toml },
 
 ### 10.2 资产索引(域词表登记)
 域词表(8):`terminal / blocks / palette / trust / agent / settings / themes / sessions`。
-当前资产:`01-ia-flow.svg`(§2)· `rail-terminal-view.html`(§4 基准)· `blocks-history.html`(§5)· `block-detail.html`(§5)· `blocks-history-empty.html` / `blocks-history-noresult.html`(§5 空态)· `sessions-hosts.html` / `sessions-hosts-keys.html` / `sessions-keygen.html` / `host-import.html`(§6.2 迁移动线) / `sessions-host-detail.html`(§6.2)· `settings.html`(§3/§5)· `settings-appearance.html`(§3.2)· `settings-behavior.html` / `settings-keys.html` / `settings-about.html`(§3.3)· `settings-sync.html`(§3.5)· `themes-tryon.html`(§6.3)· `palette.html`(§6/§6.0 片段)· `trust-approval.html`(§6)· `trust-rules.html`(§6 信任规则管理)· `quake.html`(§6 全局热键窗口)· `settings-security.html`(§3.1 安全组)· `keybar-editor-mobile.html`(§7.6 键位集编辑器)· `sessions-file-dual.html`(§6.1 双栏变体)· `sessions-hosts-mobile-ios.html` / `blocks-history-mobile-ios.html` / `settings-mobile-ios.html` / `block-detail-mobile-ios.html`(§7.0 iOS 铺开)· `sessions-file.html` / `sessions-tunnel.html` / `sessions-rdp.html` / `agent-pane.html`(§6.1)· `terminal-{idle,streaming,ghost,block-fail,ai-explain,disconnect,takeover}.html`(§4 矩阵)· `terminal-image.html`(§4.3 图片输出)· `terminal-split.html`(§4.4 终端分屏)· `terminal-search.html`(§4.1)· `terminal-hud.html`(§4.2)· `terminal-mobile.html` / `sessions-file-mobile.html` / `sessions-tunnel-mobile.html` / `sessions-hosts-mobile.html` / `blocks-history-mobile.html` / `settings-mobile.html` / `block-detail-mobile.html` / `agent-pane-mobile.html` / `palette-mobile.html`(§7.6 Android 派生容器)· `terminal-mobile-ios.html`(§7.0 iOS HIG 对照稿)。探索稿(不作交付):`_drafts/settings-plugins.html`(§3.4)。
+当前资产:`01-ia-flow.svg`(§2)· `rail-terminal-view.html`(§4 基准)· `blocks-history.html`(§5)· `block-detail.html`(§5)· `blocks-history-empty.html` / `blocks-history-noresult.html`(§5 空态)· `sessions-hosts.html` / `sessions-hosts-keys.html` / `sessions-keygen.html` / `host-import.html`(§6.2 迁移动线) / `sessions-host-detail.html`(§6.2)· `settings.html`(§3/§5)· `settings-appearance.html`(§3.2)· `settings-behavior.html` / `settings-keys.html` / `settings-about.html`(§3.3)· `settings-sync.html`(§3.5)· `themes-tryon.html`(§6.3)· `palette.html`(§6/§6.0 片段)· `trust-approval.html`(§6)· `trust-rules.html`(§6 信任规则管理)· `quake.html`(§6 全局热键窗口)· `agent-radar.html`(§6 Agent 活动板)· `settings-security.html`(§3.1 安全组)· `keybar-editor-mobile.html`(§7.6 键位集编辑器)· `sessions-file-dual.html`(§6.1 双栏变体)· `sessions-hosts-mobile-ios.html` / `blocks-history-mobile-ios.html` / `settings-mobile-ios.html` / `block-detail-mobile-ios.html`(§7.0 iOS 铺开)· `sessions-file.html` / `sessions-tunnel.html` / `sessions-rdp.html` / `agent-pane.html`(§6.1)· `terminal-{idle,streaming,ghost,block-fail,ai-explain,disconnect,takeover}.html`(§4 矩阵)· `terminal-image.html`(§4.3 图片输出)· `terminal-split.html`(§4.4 终端分屏)· `terminal-search.html`(§4.1)· `terminal-hud.html`(§4.2)· `terminal-mobile.html` / `sessions-file-mobile.html` / `sessions-tunnel-mobile.html` / `sessions-hosts-mobile.html` / `blocks-history-mobile.html` / `settings-mobile.html` / `block-detail-mobile.html` / `agent-pane-mobile.html` / `palette-mobile.html`(§7.6 Android 派生容器)· `terminal-mobile-ios.html`(§7.0 iOS HIG 对照稿)。探索稿(不作交付):`_drafts/settings-plugins.html`(§3.4)。
 命名法:`{域}-{语义名}[-{状态}][-{端}]`;基准端 = Windows 桌面(偏离技能默认 iPhone 的理由:开发/验收主平台 + 终端主力形态;手机容器为 Android 派生)。
 
 ### 10.3 快捷键总表(桌面;已查重)
