@@ -150,7 +150,7 @@
 | AI 能力 | 无任何 AI 功能(官方无相关路线)。 |
 | 定价 | 免费,无商业化。 |
 | 用户抱怨 | 无 Windows 官方支持([#12290](https://github.com/ghostty-org/ghostty/discussions/12290)、[#437](https://github.com/ghostty-org/ghostty/issues/437));部分平台启动时间偏长(HN 用户报告 NixOS 上秒级启动,待核实样本);macOS-first 批评([HN 1.0 讨论](https://news.ycombinator.com/item?id=42712738));1.2.x 补丁密集(死锁、标签栏问题)。 |
-| 2025–2026 动态 | 1.2.0(2025-09-15,unsafe paste 确认、集成标签、命令面板等)→ 1.2.1–1.2.3(2025-10);**1.3.0(2026-03-09):滚动回看搜索、原生滚动条、可点击链接、AppleScript**;1.3.1(2026-03-13);**1.4.0(2026-10-27):glass 风格原生标签栏等**([release notes](https://ghostty.org/docs/install/release-notes))。**2026-04-28 宣布离开 GitHub,迁至自托管基础设施**([mitchellh.com](https://mitchellh.com/writing/ghostty-leaving-github)、[r/commandline](https://www.reddit.com/r/commandline/comments/1sykf0w/ghostty_terminal_is_leaving_github))。 |
+| 2025–2026 动态 | 1.2.0(2025-09-15,unsafe paste 确认、集成标签、命令面板等)→ 1.2.1–1.2.3(2025-10);**1.3.0(2026-03-09):滚动回看搜索、原生滚动条、可点击链接、AppleScript**;1.3.1(2026-03-13);**1.4.0(2026-10-27):glass 风格原生标签栏等**([release notes](https://ghostty.org/docs/install/release-notes))。**2026-04-28 宣布离开 GitHub,迁至自托管基础设施**([mitchellh.com](https://mitchellh.com/writing/ghostty-leaving-github)、[r/commandline](https://www.reddit.com/r/commandline/comments/1sykf0w/ghostty_terminal_is_leaving_github))。Mitchell Hashimoto 联合创立 **Superlogical**,发布商业终端工作区 **Rex**(beta;服务端常驻 + 多端 attach + 内置 agent skill,客户端嵌入 libghostty;[superlogical.com/rex](https://www.superlogical.com/rex))——Ghostty OSS 与 Rex 并行:仿真内核同源,商业化在复用器层。详见 ui-pattern-audit.md §5。 |
 
 ### 2.2 Warp(Warp 2.0)
 

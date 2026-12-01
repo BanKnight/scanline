@@ -309,6 +309,7 @@
 ## 五、Rex 增补(2026-12-01,第三轮竞品调研)
 
 > Rex = Superlogical 出品「the multiplexer for all work」(closed beta):server/client 架构终端工作区——会话活在 Rex Server(Linux/FreeBSD/Windows),客户端(macOS/Windows/iOS + 生态三方 Linux/Android/Web)随时 attach,全历史恢复。Lua 全栈自定义(init.lua / rex.action / rex.ui.input/pick / rex.on)+ 自文档化 Server API。已形成生态:awesome-rex 381★,三方 iOS/Android/Linux/Web 客户端,面向 Claude Code/Codex/OpenCode/Pi 的工具链。
+> **归属确认(2026-12-01,官网与 mitchellh.com 双源)**:Rex 出自 **Mitchell Hashimoto**(Ghostty/libghostty 作者)联合创立的 **Superlogical**——团队含 HashiCorp 首位员工 Jack Pearkes、前 Vercel 设计 VP Alasdair Monk;投资方含 Notable Capital/Amplify 与 Patrick Collison、Tobias Lütke、Guillermo Rauch、Armon Dadgar。Ghostty OSS 未停摆(1.4.0 2026-10-27),Rex 客户端嵌入 **libghostty**(仿真内核与 Ghostty 同源)——**Ghostty 作者的商业续作,本节参考权重上调**。
 > 来源:https://www.superlogical.com/rex · https://docs(w superlogical.com/rex/docs)· https://github.com/beejmaxx/awesome-rex · https://github.com/shuv1337/rex-rune
 
 ### 5.1 范式对照(逐条 → Scanline 现状 → 动作)
