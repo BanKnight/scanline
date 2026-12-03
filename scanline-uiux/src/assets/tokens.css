@@ -43,7 +43,7 @@
       --c-on-accent:#FFFFFF; --c-on-success:#05230F; --shadow-color:#000000;
 
       /* 代码语法高亮(内容图像组,恒定;vim 接管态示意) */
-      --syn-keyword:#C792EA; --syn-string:#9FD68A; --syn-func:#82AAFF; --syn-comment:#5C6370; --fb-letterbox:#000000;
+      --syn-keyword:#C792EA; --syn-string:#9FD68A; --syn-func:#82AAFF; --syn-comment:#5C6370;
 
   /* typography */
   --font-ui:-apple-system,'SF Pro Text','Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;

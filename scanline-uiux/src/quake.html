@@ -28,6 +28,8 @@
   background:var(--bg-card);font:13px var(--font-mono);color:var(--ink-1)}
 .qstat{height:24px;display:flex;align-items:center;gap:10px;padding:0 12px;background:var(--bg-elevated);
   border-top:1px solid var(--sep);font-size:11px;color:var(--ink-3)}
+/* qcap 属 chrome 非终端面:chip 从整窗 termsurface 覆写中捞回 chrome 配色(浅色主题下黑底脱节修正) */
+.qcap .chip{background:var(--bg-elevated-2);color:var(--ink-1)}
 </style>
 <script src="assets/theme.js"></script>
 <script src="assets/vendor/vue.global.prod.js"></script>
@@ -47,13 +49,13 @@
     <div class="qcap"><span class="glyph">❯</span>Scanline · Quake<span class="grow"></span><sl-chip>Alt + ` 收起</sl-chip></div>
     <div class="qstream">
       <sl-block status="ok" title="git status" cmd="git status -sb" clamp="1"><template v-slot:meta><span style="color:var(--term-ink-2);font-weight:400">0.2s</span></template>## main...origin/main</sl-block>
-      <div class="tline"><span class="prompt">~/dev ❯</span> <span class="cursor"></span></div>
+      <div class="tline"><span class="prompt">~/dev ❯</span></div>
     </div>
     <div class="qin"><span class="cursor"></span></div>
-    <div class="qstat"><span>dev 会话(与主窗口同一会话)</span><span class="grow"></span><span>Phosphor CRT</span></div>
+    <div class="qstat"><span>dev 会话</span><span class="grow"></span><span>Phosphor CRT</span></div>
   </div>
 
-  <sl-pin n="1" style="top:60px;left:960px"></sl-pin>
+  <sl-pin n="1" style="top:60px;left:1010px"></sl-pin>
   <sl-pin n="2" style="top:180px;left:1010px"></sl-pin>
   <sl-pin n="3" style="top:300px;left:1010px"></sl-pin>
   <sl-pin n="4" style="top:420px;left:1010px"></sl-pin>
@@ -62,7 +64,7 @@
 <sl-notes wide title="编号说明(与图内 pin 一一对应)—— 全局热键窗口(Quake;§10.3 Alt+` 对应页)">
   <li>系统级浮层:任何应用上方下拉召唤(注册 OS 全局热键,可改键);背景 = 被召唤前的桌面工作区,Scanline 主窗口原位不动、不抢焦点</li>
   <li>迷你窗 = 顶部下拉惯例(占上半屏宽 660px):迷你 caption + 块流 + 输入行 + 状态条——Esc/Alt+` 再按收起,回原应用零成本</li>
-  <li>**同一会话**:Quake 窗显示的就是主窗口的当前会话(同一 PTY/同一块存储,铁律 3)——这里敲一半,回主窗口接着看块流,不是第二个终端</li>
+  <li><b>同一会话</b>:Quake 窗显示的就是主窗口的当前会话(同一 PTY/同一块存储,铁律 3)——这里敲一半,回主窗口接着看块流,不是第二个终端</li>
   <li>键盘优先:唤起即聚焦输入行;NL chip 照常可用(前缀注入),审批浮层在 Quake 窗内就地展开(信任闸不因窗口小而绕过)</li>
 </sl-notes>
 
