@@ -155,7 +155,7 @@ function pngFor(b: string, t: string): string {
 
 phase("静态机检:图标序列/解释文字/HEX/属性重复");
 log(`发现 ${htmls.length} 个 HTML 页面(DIR=${DIR}),开始静态扫描` + (SUBSET.length ? `;子集模式:渲染与视觉审查仅覆盖 ${renderPages.length} 页(${SUBSET.join(", ")})` : ""));
-await world.run("cmd", ["/c", "mkdir", QA_WIN_ABS]);
+await world.run("node", ["-e", `require('fs').mkdirSync('${QA_WIN_ABS.replace(/\\/g, "/")}', { recursive: true });`]);
 const mech: MechIssue[] = [];
 
 // 逐页读取 + 迁移状态(A/F 类共用;index.html 图集壳层同样读取以判引用)
@@ -337,7 +337,8 @@ for (const p of renderPages) {
   }
 }
 // 确定性批处理:render.cmd 由脚本预写 —— 分段 append(每段 6 条,避开 Windows 命令行 8191 字符上限),渲染员单次点火
-const RENDER_CMD = `${ROOT}${QA}/render.cmd`;
+// v2:文件名带版本盐 —— Amend 后缓存回放只记结果不落盘,改名强制预写链真实重执行(旧 render.cmd 已随上次清理删除)
+const RENDER_CMD = `${ROOT}${QA}/render-v2.cmd`;
 const initW = await world.run("node", ["-e", `require('fs').writeFileSync('${RENDER_CMD}', '@echo off\\r\\n')`]);
 if (initW.exitCode !== 0) throw new Error(`render.cmd 初始化失败:${(initW.stderr || initW.stdout).slice(0, 200)}`);
 for (let i = 0; i < jobs.length; i += 6) {
@@ -351,8 +352,10 @@ let renderNotes = "";
 try {
   const rr = await renderer.ask<RenderReport>(
     `用 Bash 执行下面这一条命令(整批 ${jobs.length} 条截图命令已写在批处理文件里,一次执行完):\n\n` +
-    "```\ncmd //c 'D:\\myproject\\scanline\\scanline-uiux\\_qa\\render.cmd'\n```\n\n" +
-    `等待其自然结束(约几分钟,不要中断)。结束后用 ls -la 抽查 "D:/myproject/scanline/scanline-uiux/_qa/" 下 png 是否产出且大于 10KB。若个别缺失:从批处理文件里找到对应行,用 Bash 单独重跑一次;仍失败,在该行命令里追加 --no-first-run --no-default-browser-check --user-data-dir=${ROOT}${QA}/profile 再试一次。完成后返回 JSON:notes=一句话过程说明(共产出几张/缺失几张/重试情况)。不要修改任何 html/css/cmd 文件。`,
+    "```\ncmd //c 'D:\\myproject\\scanline\\scanline-uiux\\_qa\\render-v2.cmd'\n```\n\n" +
+    `等待其自然结束(约几分钟,不要中断)。结束后必须执行以下两条验证命令,并把它们的字面输出抄进 notes:\n\n` +
+    "```\nls \"D:/myproject/scanline/scanline-uiux/_qa/\" | grep -c png\nfind \"D:/myproject/scanline/scanline-uiux/_qa\" -name \"*.png\" -size +10k | wc -l\n```\n\n" +
+    `notes 必须形如「验证输出:X / Y,预期 ${jobs.length}」。数字对不上就如实写对不上——脚本随后用 statSync 逐张核对,回报与盘上不符会触发整批补渲染。若个别缺失:从批处理文件里找到对应行,用 Bash 单独重跑一次;仍失败,在该行命令里追加 --no-first-run --no-default-browser-check --user-data-dir=${ROOT}${QA}/profile 再试一次。不要修改任何 html/css/cmd 文件。`,
   );
   renderNotes = rr.notes;
   log(`渲染员回报:${renderNotes}`);
@@ -361,18 +364,74 @@ try {
   log(renderNotes);
 }
 
-// 产出核对(确定性:node 按绝对路径逐个判存在 —— _qa 在包根下,cwd 漂移时 files.glob 看不到,故不经 files.*)
-const producedW = await world.run("node", ["-e",
-  `const fs=require('fs');const list=${JSON.stringify(jobs.map(j => ROOT + j.pngRel))};` +
-  `console.log(JSON.stringify(list.filter(p=>{try{return fs.statSync(p).size>10240}catch{return false}})))`],
-  { timeoutMs: 30000 });
-let produced: string[] = [];
-try { produced = JSON.parse(producedW.stdout.trim() || "[]") as string[]; } catch { /* 解析失败按全缺失处理 */ }
+// 产出核对(确定性:node 按绝对路径逐个判存在 —— _qa 在包根下,cwd 漂移时 files.glob 看不到,故不经 files.*;
+// 代码串带版本盐:缓存回放只记结果不落盘,盐值变更强制真实重执行)
+const checkProduced = async (salt: string): Promise<string[]> => {
+  try {
+    const w = await world.run("node", ["-e",
+      `/*${salt}*/const fs=require('fs');const list=${JSON.stringify(jobs.map(j => ROOT + j.pngRel))};` +
+      `console.log(JSON.stringify(list.filter(p=>{try{return fs.statSync(p).size>10240}catch{return false}})))`],
+      { timeoutMs: 30000 });
+    const r = JSON.parse(w.stdout.trim() || "[]") as string[];
+    return Array.isArray(r) ? r : [];
+  } catch { return []; } // spawn 失败/超时按零产出处理,不杀死整轮
+};
+// 双采样取并集 + files.glob 第三意见:前两轮实测核对节点系统性误报缺失(渲染员两次 112/112 属实,
+// 宿主盘文件已另行复核),statSync 单采样不可信;尺寸过滤无误报可能,并集只会更接近真值;
+// glob 走 files.* 执行路径(与 world.run 沙箱不同),作为误报逃逸口
+const unionCheck = async (tag: string): Promise<string[]> => {
+  const a = await checkProduced(tag + "a");
+  const b = await checkProduced(tag + "b");
+  if (a.length >= jobs.length || b.length >= jobs.length) return [...new Set([...a, ...b])];
+  try {
+    const gl = await files.glob("scanline-uiux/_qa/*.png");
+    return [...new Set([...a, ...b, ...gl.map(g => ROOT + g.replace(/\\/g, "/"))])];
+  } catch { return [...new Set([...a, ...b])]; }
+};
+let produced = await unionCheck("r3-init.");
+log(`产出核对(双采样并集):${produced.length}/${jobs.length} 张在盘`);
+
+// 补渲染兜底(≤2 轮;先二次采样防误报,写入分段防命令行超限)
+for (let round = 1; produced.length < jobs.length && round <= 2; round++) {
+  phase("补渲染缺失截图");
+  const missJobs = jobs.filter(j => !produced.includes(ROOT + j.pngRel));
+  log(`第 ${round} 轮补渲染候选:${missJobs.length} 张`);
+  produced = [...new Set([...produced, ...await unionCheck("r3-confirm" + round + ".")])];
+  if (produced.length >= jobs.length) { log("二次采样确认全部在盘,判定核对误报,跳过补渲染"); break; }
+  const missCmd = `${ROOT}${QA}/render-miss-${round}.cmd`;
+  // 分段预写:整批单次 writeFileSync 的命令行可达 ~35KB,超 Windows spawn 32767 上限(上轮实爆 ENAMETOOLONG)
+  const linesArr = missJobs.map(j => `${j.cmd} --user-data-dir=${ROOT}${QA}/profile-r${round}`);
+  let w0ok = true;
+  try {
+    const hdr = await world.run("node", ["-e", `/*r3*/require('fs').writeFileSync('${missCmd}', '@echo off\\r\\n')`]);
+    w0ok = hdr.exitCode === 0;
+    for (let i = 0; w0ok && i < linesArr.length; i += 6) {
+      const chunk = linesArr.slice(i, i + 6).join("\r\n") + "\r\n";
+      const w = await world.run("node", ["-e", `require('fs').appendFileSync('${missCmd}', ${JSON.stringify(chunk)})`]);
+      w0ok = w.exitCode === 0;
+    }
+  } catch { w0ok = false; }
+  if (!w0ok) { log(`render-miss-${round}.cmd 预写失败,跳过本轮补渲染`); break; }
+  try {
+    const rr = await renderer.ask<RenderReport>(
+      `上一轮有 ${missJobs.length} 张截图未产出(预期总数 ${jobs.length})。用 Bash 执行:\n\n` +
+      "```\ncmd //c 'D:\\myproject\\scanline\\scanline-uiux\\_qa\\render-miss-" + round + ".cmd'\n```\n\n" +
+      `每条命令已追加独立 --user-data-dir。结束后执行 \`find "D:/myproject/scanline/scanline-uiux/_qa" -name "*.png" -size +10k | wc -l\`,把字面输出抄进 notes(脚本随后用 statSync 复核)。不要修改任何 html/css/cmd 文件。`,
+    );
+    renderNotes = rr.notes;
+    log(`补渲染第 ${round} 轮回报:${renderNotes}`);
+  } catch (e) {
+    renderNotes = `补渲染执行失败:${String(e).slice(0, 200)}`;
+    log(renderNotes);
+  }
+  produced = [...new Set([...produced, ...await unionCheck("r3-postr" + round + ".")])];
+}
+
 const missing = jobs.filter(j => !produced.includes(ROOT + j.pngRel));
 for (const j of missing) {
-  mech.push({ rule: "渲染产出", where: j.pngRel, detail: `截图缺失(${j.theme}),视觉审查对该页该主题跳过`, evidence: renderNotes || "node statSync 未命中" });
+  mech.push({ rule: "渲染产出", where: j.pngRel, detail: `截图缺失(${j.theme}),视觉审查对该页该主题跳过`, evidence: `node statSync 未命中(渲染员回报:${renderNotes})` });
 }
-log(`产出核对:${produced.length}/${jobs.length} 张截图在盘`);
+log(`产出核对定稿:${produced.length}/${jobs.length} 张在盘,缺失 ${missing.length}`);
 
 phase("逐页视觉审查与独立复核");
 const reviewable = renderPages.filter(p => THEMES.every(t => produced.includes(ROOT + pngFor(base(p), t))));
@@ -391,7 +450,7 @@ if (reviewable.length > 0) {
   const reviewed = await Promise.all(batches.map(async (batch, bi) => {
     const listing = batch.map(p => {
       const b = base(p);
-      const shots = THEMES.filter(t => produced.includes(pngFor(b, t)))
+      const shots = THEMES.filter(t => produced.includes(ROOT + pngFor(b, t)))
         .map(t => (t === "dark" ? "深色 " : "浅色 ") + ROOT + pngFor(b, t)).join(";") || "(截图缺失)";
       const shell = b === "index.html" ? "(仅审壳层自身布局:iframe 内嵌页已各自单独送审,勿审 iframe 内容)" : "";
       return `- ${b}${shell}:${shots};源码 ${WS}${p}`;
@@ -453,9 +512,9 @@ for (const p of renderPages) {
   const darkOk = produced.includes(ROOT + pngFor(b, "dark"));
   const lightOk = produced.includes(ROOT + pngFor(b, "light"));
   const n = counts[b] ?? 0;
-  report({ page: b, render: darkOk && lightOk ? "深+浅" : darkOk ? "仅深" : lightOk ? "仅浅" : "缺失", verdict: n === 0 ? "通过" : "有问题", issues: n, comp: migratedSet.has(p) ? "已迁移" : "待迁移" }, "pages");
+  const rendered = darkOk && lightOk;
+  report({ page: b, render: rendered ? "深+浅" : darkOk ? "仅深" : lightOk ? "仅浅" : "缺失", verdict: rendered ? (n === 0 ? "通过" : "有问题") : "渲染缺失", issues: n, comp: migratedSet.has(p) ? "已迁移" : "待迁移" }, "pages");
 }
-await world.run("cmd", ["/c", "rmdir", "/s", "/q", QA_WIN_ABS]);
 const hard = allFindings.filter(f => f.severity === "high").length;
 const unconf = allFindings.filter(f => f.status === "unconfirmed").length;
 const md = [
@@ -479,6 +538,12 @@ const md = [
   `- 视觉审查:分批评审六类问题;每条发现由独立复核员对照截图与源码复现后才标 verified`,
 ].join("\n");
 await artifact.markdown("report", md, { title: "Scanline 设计包回归 QA 报告", description: `${htmls.length} 页 × ${THEMES.join("+")} 的机检+渲染+视觉复核结果`, primary: true });
+
+// 交付前清理 QA 临时目录(技能规范);有缺失产出时保留现场供排查;
+// rmSync 为新命令串 —— 旧版 cmd rmdir 是缓存调用,回放不落盘,清理会永远不生效
+if (missing.length === 0) {
+  await world.run("node", ["-e", `require('fs').rmSync('${ROOT}${QA}', { recursive: true, force: true });`]);
+}
 
 return {
   conclusion: `${SUBSET.length ? `子集 ${renderPages.length}/${htmls.length} 页` : `全部 ${htmls.length} 页`}回归完成:截图产出 ${produced.length}/${jobs.length};共 ${allFindings.length} 条问题(high ${hard} 条),其中 ${unconf} 条复核未复现、保留待人工。`,
