@@ -25,6 +25,13 @@
   background:repeating-linear-gradient(0deg,transparent 0 2px,color-mix(in srgb,var(--shadow-color) 16%,transparent) 2px 3px)}
 .pvl{display:flex;align-items:center;gap:8px}
 .pvname{font-size:13.5px;font-weight:600;color:var(--ink-title);letter-spacing:.5px}
+/* ANSI 16 色标条 = 该主题的槽位实况(色值全部来自 --ansi-*,页面零散值) */
+.pvan{display:flex;gap:2px}
+.pvan i{flex:1;height:10px;border-radius:2px}
+.pvlab{font-size:9.5px;color:var(--term-ink-2);letter-spacing:.3px}
+/* 256 色/真彩直通段:这是程序指定的颜色(非设计 token),正是「不重映射」的证明 */
+.rawbar{flex:none;width:52px;height:7px;border-radius:4px;
+  background:linear-gradient(90deg,rgb(255,95,95),rgb(255,215,95),rgb(95,255,135),rgb(90,190,255),rgb(195,120,255))}
 </style>
 <script src="assets/theme.js"></script>
 <script src="assets/vendor/vue.global.prod.js"></script>
@@ -52,28 +59,43 @@
   <div class="tgal">
     <div class="cards">
       <div class="pvcard">
-        <div class="pv termsurface" style="--pv:var(--c-brand)">
+        <div class="pv termsurface" data-crt="phosphor" style="--pv:var(--ansi-2)">
           <div class="pvline"><span class="pvprompt">~/dev ❯</span> <span class="cursor"></span></div>
           <sl-block status="ok" title="cargo test" cmd="cargo test --release"><template v-slot:meta><span style="color:var(--term-ink-2);font-weight:400">3.8s</span></template>test result: ok. 12 passed; 0 failed</sl-block>
+          <div class="pvline"><span style="color:var(--ansi-4)">src/</span><span style="color:var(--ansi-2)">main.rs</span><span style="color:var(--ansi-8)">target/</span><span style="color:var(--ansi-1)">error.log</span><span style="color:var(--ansi-3)">warn.txt</span></div>
+          <div class="pvline"><span style="color:var(--ansi-10)">+12</span><span style="color:var(--ansi-9)">−3</span><span style="color:var(--ansi-13)">branch</span><span style="color:var(--ansi-7)">main</span></div>
           <div class="pvline"><span class="pvprompt">~/dev ❯</span> <span class="pvghost">cargo b</span></div>
+          <div class="pvlab">ANSI 0–15 · 主题查表</div>
+          <div class="pvan"><i style="background:var(--ansi-0)"></i><i style="background:var(--ansi-1)"></i><i style="background:var(--ansi-2)"></i><i style="background:var(--ansi-3)"></i><i style="background:var(--ansi-4)"></i><i style="background:var(--ansi-5)"></i><i style="background:var(--ansi-6)"></i><i style="background:var(--ansi-7)"></i><i style="background:var(--ansi-8)"></i><i style="background:var(--ansi-9)"></i><i style="background:var(--ansi-10)"></i><i style="background:var(--ansi-11)"></i><i style="background:var(--ansi-12)"></i><i style="background:var(--ansi-13)"></i><i style="background:var(--ansi-14)"></i><i style="background:var(--ansi-15)"></i></div>
+          <div class="pvline pvlab"><span>256 色 / 真彩</span><span class="rawbar"></span><span>直通不映射</span></div>
           <div class="scan"></div>
         </div>
         <div class="pvl"><span class="pvname">磷光 CRT</span><sl-chip>当前</sl-chip></div>
       </div>
       <div class="pvcard">
-        <div class="pv termsurface" style="--pv:var(--c-warning)">
+        <div class="pv termsurface" data-crt="amber" style="--pv:var(--ansi-3)">
           <div class="pvline"><span class="pvprompt">~/dev ❯</span> <span class="cursor"></span></div>
           <sl-block status="ok" title="cargo test" cmd="cargo test --release"><template v-slot:meta><span style="color:var(--term-ink-2);font-weight:400">3.8s</span></template>test result: ok. 12 passed; 0 failed</sl-block>
+          <div class="pvline"><span style="color:var(--ansi-4)">src/</span><span style="color:var(--ansi-2)">main.rs</span><span style="color:var(--ansi-8)">target/</span><span style="color:var(--ansi-1)">error.log</span><span style="color:var(--ansi-3)">warn.txt</span></div>
+          <div class="pvline"><span style="color:var(--ansi-10)">+12</span><span style="color:var(--ansi-9)">−3</span><span style="color:var(--ansi-13)">branch</span><span style="color:var(--ansi-7)">main</span></div>
           <div class="pvline"><span class="pvprompt">~/dev ❯</span> <span class="pvghost">cargo b</span></div>
+          <div class="pvlab">ANSI 0–15 · 主题查表</div>
+          <div class="pvan"><i style="background:var(--ansi-0)"></i><i style="background:var(--ansi-1)"></i><i style="background:var(--ansi-2)"></i><i style="background:var(--ansi-3)"></i><i style="background:var(--ansi-4)"></i><i style="background:var(--ansi-5)"></i><i style="background:var(--ansi-6)"></i><i style="background:var(--ansi-7)"></i><i style="background:var(--ansi-8)"></i><i style="background:var(--ansi-9)"></i><i style="background:var(--ansi-10)"></i><i style="background:var(--ansi-11)"></i><i style="background:var(--ansi-12)"></i><i style="background:var(--ansi-13)"></i><i style="background:var(--ansi-14)"></i><i style="background:var(--ansi-15)"></i></div>
+          <div class="pvline pvlab"><span>256 色 / 真彩</span><span class="rawbar"></span><span>直通不映射</span></div>
           <div class="scan"></div>
         </div>
         <div class="pvl"><span class="pvname">琥珀 CRT</span><span class="grow"></span><sl-chip style="background:var(--c-tint);color:var(--c-primary)">应用</sl-chip></div>
       </div>
       <div class="pvcard">
-        <div class="pv termsurface" style="--pv:var(--c-primary)">
+        <div class="pv termsurface" data-crt="ice" style="--pv:var(--ansi-6)">
           <div class="pvline"><span class="pvprompt">~/dev ❯</span> <span class="cursor"></span></div>
           <sl-block status="ok" title="cargo test" cmd="cargo test --release"><template v-slot:meta><span style="color:var(--term-ink-2);font-weight:400">3.8s</span></template>test result: ok. 12 passed; 0 failed</sl-block>
+          <div class="pvline"><span style="color:var(--ansi-4)">src/</span><span style="color:var(--ansi-2)">main.rs</span><span style="color:var(--ansi-8)">target/</span><span style="color:var(--ansi-1)">error.log</span><span style="color:var(--ansi-3)">warn.txt</span></div>
+          <div class="pvline"><span style="color:var(--ansi-10)">+12</span><span style="color:var(--ansi-9)">−3</span><span style="color:var(--ansi-13)">branch</span><span style="color:var(--ansi-7)">main</span></div>
           <div class="pvline"><span class="pvprompt">~/dev ❯</span> <span class="pvghost">cargo b</span></div>
+          <div class="pvlab">ANSI 0–15 · 主题查表</div>
+          <div class="pvan"><i style="background:var(--ansi-0)"></i><i style="background:var(--ansi-1)"></i><i style="background:var(--ansi-2)"></i><i style="background:var(--ansi-3)"></i><i style="background:var(--ansi-4)"></i><i style="background:var(--ansi-5)"></i><i style="background:var(--ansi-6)"></i><i style="background:var(--ansi-7)"></i><i style="background:var(--ansi-8)"></i><i style="background:var(--ansi-9)"></i><i style="background:var(--ansi-10)"></i><i style="background:var(--ansi-11)"></i><i style="background:var(--ansi-12)"></i><i style="background:var(--ansi-13)"></i><i style="background:var(--ansi-14)"></i><i style="background:var(--ansi-15)"></i></div>
+          <div class="pvline pvlab"><span>256 色 / 真彩</span><span class="rawbar"></span><span>直通不映射</span></div>
           <div class="scan"></div>
         </div>
         <div class="pvl"><span class="pvname">冰蓝 CRT</span><span class="grow"></span><sl-chip style="background:var(--c-tint);color:var(--c-primary)">应用</sl-chip></div>
@@ -98,7 +120,7 @@
   <li>cover 动线:入口 = 设置›外观主题行 / 终端 ⋯ / Ctrl+Shift+T;‹ 完成 一步回外观——跨层只走 cover,工作状态全程不销毁(铁律 1)</li>
   <li>⋯ = 对象级菜单(应用当前试穿 / 恢复默认 / 导出配置)——主题作为对象管理,与「导航 ⋯ 管对象」一致</li>
   <li>chrome 常驻:cover 只换内容层,活动栏/状态栏保留——整窗接管语义归远程桌面会话独享(铁律 5 外的硬边界)</li>
-  <li>三主题并排即试穿:预览 = 完整终端表面,强调色/光标/扫描线随主题重映射(皮肤层=语义 token 重映射,结构零改动)</li>
+  <li>三主题并排即试穿:预览 = 完整终端表面,同一段输出换调色板——提示符/光标/扫描线随主题,<b>且 16 个 ANSI 槽位整条换值</b>(色标条 = 槽位实况);末行 256 色/真彩直通不映射,证明只解释「调色板槽位」而不染色程序指定的颜色</li>
   <li>「当前」标记与「应用」:应用才写入 scanline.toml(特性 7 TOML 单文件)——试穿可以随便看,生效必须显式确认(与执行审批同一信任范式)</li>
 </sl-notes>
 

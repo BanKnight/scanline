@@ -45,6 +45,13 @@
       /* 代码语法高亮(内容图像组,恒定;vim 接管态示意) */
       --syn-keyword:#C792EA; --syn-string:#9FD68A; --syn-func:#82AAFF; --syn-comment:#5C6370;
 
+      /* 程序输出的 ANSI 16 索引色槽位(默认 = 磷光 CRT;[data-crt] 换值不换名)。
+         规格:主题族按索引查表替换 0–15;256 色索引与 24-bit 真彩直通不重映射(§7.3) */
+      --ansi-0:#0A0A0C;  --ansi-1:#E0554F;  --ansi-2:#5AF78E;  --ansi-3:#E6C46B;
+      --ansi-4:#6C8CFF;  --ansi-5:#C792EA;  --ansi-6:#56D4DD;  --ansi-7:#C9C9CE;
+      --ansi-8:#6B6B73;  --ansi-9:#FF7B72;  --ansi-10:#79F2A8; --ansi-11:#F2D98A;
+      --ansi-12:#8AA8FF; --ansi-13:#E0A8F5; --ansi-14:#8CEBEF; --ansi-15:#F5F5F7;
+
   /* typography */
   --font-ui:-apple-system,'SF Pro Text','Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;
   --font-web:system-ui,-apple-system,'SF Pro Text','PingFang SC',Roboto,'Noto Sans SC','Microsoft YaHei',sans-serif;
@@ -71,6 +78,21 @@
   --ink-title:#000000; --ink-1:#1C1C1E; --ink-2:#3A3A3C; --ink-3:#6D6D72;
   --ink-dis:#B8B8BC; --chevron:#C7C7CC;
   --fill-search:#E9E9EB; --fill-input:#ECECF0;
+}
+/* CRT 主题族:底色与 ANSI 槽位一起换值不换名(终端面恒深,故无 $light 变体) */
+[data-crt="amber"]{
+  --bg-term:#0F0D08;
+  --ansi-0:#0F0D08;  --ansi-1:#C9503C;  --ansi-2:#C9A227;  --ansi-3:#FFB000;
+  --ansi-4:#8A7BB8;  --ansi-5:#B77BA0;  --ansi-6:#7FB3A8;  --ansi-7:#D6C7A8;
+  --ansi-8:#6A6252;  --ansi-9:#E8765C;  --ansi-10:#E0C04A; --ansi-11:#FFD24A;
+  --ansi-12:#A79BD0; --ansi-13:#D49FC0; --ansi-14:#A3D2C6; --ansi-15:#FFF3DC;
+}
+[data-crt="ice"]{
+  --bg-term:#080D11;
+  --ansi-0:#080D11;  --ansi-1:#E06C75;  --ansi-2:#5FD3A8;  --ansi-3:#D9E8A0;
+  --ansi-4:#5B8DEF;  --ansi-5:#A78BFA;  --ansi-6:#6FE3F5;  --ansi-7:#C4D4DE;
+  --ansi-8:#5C6E7A;  --ansi-9:#F08A92;  --ansi-10:#7FE8BF; --ansi-11:#EAF2B8;
+  --ansi-12:#84B4FF; --ansi-13:#C4A8FF; --ansi-14:#9AF0FA; --ansi-15:#EAF6FA;
 }
 
 /* —— 基础画布兜底(单源;防 tailwind 运行时偶发剥除 components.css 首规则——palette/blocks-history 门禁实测)——
