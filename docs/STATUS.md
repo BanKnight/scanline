@@ -26,6 +26,8 @@
 ## 当前焦点
 
 - Harness 骨架与架构裁决已落地；下一步进入 **M0 技术验证尖刺（Windows）**。
+- 优先级：先完成内置模拟器缺口 / OSC 133 路径、Terminal + ConPTY、插件内核与 `nshpkg` 隔离三项核心裁决，再补插件契约、SSH 栈、shell integration 与信任层 ADR。
+- 远程桌面（IronRDP）排期**待定**，不列入当前 v1.0 强制清单。
 
 ## 指引
 

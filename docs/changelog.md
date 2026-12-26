@@ -3,6 +3,12 @@
 > 项目变更 / 交付 / 规则进化的**唯一流水账**（倒序追加）。
 > 当前状态快照见 [STATUS.md](STATUS.md)；待办见 [gtd/next-actions.md](gtd/next-actions.md)；会话交接见 [handoff/current.md](handoff/current.md)。
 
+## 2026-12-26 — 🧭 远程桌面改待定 + 确认 M0 优先级
+
+- **远程桌面（RDP / IronRDP）排期改为待定**：用户拍板；从 `docs/feature-roadmap.md` 的 v1.0 强制清单与当前完整性承诺中移除相关强制表述，保留会话类型插件化接缝和 IronRDP 候选路线。同步清理路线图内「v1.0 强制 / 1.x 待定」的口径冲突。
+- **M0 优先级确认**：先完成三个核心裁决——① NSH 内置模拟器缺口与 OSC 133 适配路径；② Terminal + ConPTY 接线；③ 插件内核与 `nshpkg` 隔离。三项有结论后，再补插件契约、SSH 栈、shell integration 与信任层 ADR。
+- **文档同步**：`docs/feature-roadmap.md`、`docs/gtd/next-actions.md`、`docs/gtd/projects/m0-tech-validation.md`、`docs/STATUS.md`、`docs/handoff/current.md`。
+
 ## 2026-12-26 — 📦 安装 NSH 官方 skill 与 Rust 构建磁盘策略
 
 - **官方 skill**：将 `longbridge/nsh` 官方 `skills/nsh/` 原样安装到 `.claude/skills/nsh/`——`SKILL.md` + 9 个 `references/`（`coding-guides`、`mixed`、`rust`、`rust-ui`、`rust-recipe`、`rust-testing`、`tooling`、`tsx`、`tsx-recipe`）；后续 NSH 开发/评估先加载该 skill，避免凭记忆下判断。官方安装入口为 `npx skills add longbridge/nsh`，本次按项目 `.claude/skills/` 约定落盘且未改动内容。

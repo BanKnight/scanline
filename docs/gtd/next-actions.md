@@ -7,6 +7,8 @@
 
 项目档案：[projects/m0-tech-validation.md](projects/m0-tech-validation.md)
 
+> **优先级（2026-12-26 拍板）**：先完成三个核心裁决——① NSH 内置模拟器缺口与 OSC 133 适配路径；② Terminal + ConPTY 接线；③ 插件内核与 `nshpkg` 隔离。三项有结论后，再补插件契约、SSH 栈、shell integration 与信任层 ADR。
+
 - [ ] nsh Windows hello app 跑通：`nsh run --target windows`
 - [ ] Rust 构建工具链：安装 huacnlee/cargo（NSH 官方推荐），验证跨项目共享构建产物与 build 目录体积限制
 - [ ] NSH Terminal + ConPTY 最小接线 spike：Rust nshm 封装 portable-pty / ConPTY，`write_bytes` / `onData` / `onResize` 通路；重输出场景（cat 大文件 / yes / htop）测延迟与吞吐；验证非 UTF-8 字节分片与多会话
