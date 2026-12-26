@@ -8,6 +8,7 @@
 项目档案：[projects/m0-tech-validation.md](projects/m0-tech-validation.md)
 
 - [ ] nsh Windows hello app 跑通：`nsh run --target windows`
+- [ ] Rust 构建工具链：安装 huacnlee/cargo（NSH 官方推荐），验证跨项目共享构建产物与 build 目录体积限制
 - [ ] NSH Terminal + ConPTY 最小接线 spike：Rust nshm 封装 portable-pty / ConPTY，`write_bytes` / `onData` / `onResize` 通路；重输出场景（cat 大文件 / yes / htop）测延迟与吞吐；验证非 UTF-8 字节分片与多会话
 - [ ] NSH 内置模拟器能力清单实测：OSC 133 适配路径（内置事件 vs 原生 tee 解析）、鼠标上报（htop / vim）、结构化网格/文本访问、回滚 reflow；逐项记录「通过 / 缺口 / 替代方案」
 - [ ] 命令块适配层 spike：PTY 原始字节 tee + OSC 133 A/B/C/D 解析 + 块存储原型，验证与 NSH Terminal 输出的映射；确认是否触发 `TerminalEmulator` swap API 接成熟库

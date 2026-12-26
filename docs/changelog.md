@@ -3,6 +3,13 @@
 > 项目变更 / 交付 / 规则进化的**唯一流水账**（倒序追加）。
 > 当前状态快照见 [STATUS.md](STATUS.md)；待办见 [gtd/next-actions.md](gtd/next-actions.md)；会话交接见 [handoff/current.md](handoff/current.md)。
 
+## 2026-12-26 — 📦 安装 NSH 官方 skill 与 Rust 构建磁盘策略
+
+- **官方 skill**：将 `longbridge/nsh` 官方 `skills/nsh/` 原样安装到 `.claude/skills/nsh/`——`SKILL.md` + 9 个 `references/`（`coding-guides`、`mixed`、`rust`、`rust-ui`、`rust-recipe`、`rust-testing`、`tooling`、`tsx`、`tsx-recipe`）；后续 NSH 开发/评估先加载该 skill，避免凭记忆下判断。官方安装入口为 `npx skills add longbridge/nsh`，本次按项目 `.claude/skills/` 约定落盘且未改动内容。
+- **Rust 构建空间**：按 NSH 官方文档记录：使用 `huacnlee/cargo` 作为 `~/.cargo/bin/cargo` 的 drop-in 替代（跨项目与 Git worktree 共享依赖构建产物，并自动限制 build 目录体积），避免 Rust 编译占满磁盘；已写入 `AGENTS.md` 技术栈基线与 GTD M0 待办。
+- **文档同步**：更新 `AGENTS.md`（技术栈、工具优先、目录索引）、`docs/gtd/next-actions.md`（新增 Rust 构建工具链动作）、`docs/handoff/current.md`。
+- **验证**：官方 skill 10 个文件已落盘（`find` 核对列表与大小）；`.zcode` 等未改动。
+
 ## 2026-12-26 — 🏗️ 架构定案：NSH 官方能力优先 + 全插件化（ADR 0001）
 
 用户拍板三条核心原则：模拟器不自研、NSH 官方组件与内置能力优先；插件由 TS/TSX 编写且可改 UI、增删功能；整个产品按插件化组成。据此形成 [ADR 0001](decisions/0001-plugin-architecture.md) 并同步项目记忆与执行队列。
