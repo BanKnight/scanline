@@ -6,27 +6,30 @@
 ## 当前阶段
 
 - **设计阶段基本完成**：`scanline-uiux/src/` 已到设计规格 v1.10（54 个 HTML 轨页面原型 + `index.html` 图集 + `design_spec.md` + `tokens.json` + 组件层）；文档调研与路线图已就位。
+- **架构方向已定案**：NSH 官方能力优先（内置 `Terminal` 模拟器、`nsh/base` / `nsh/desktop`）+ 全插件化（[ADR 0001](decisions/0001-plugin-architecture.md)）。
 - **实现代码尚未开始**（仓库状态：pre-development）。
 
 ## 里程碑基线
 
-- **当前目标**：M0 — 技术验证尖刺（仅 Windows）。出口标准见 [feature-roadmap.md](feature-roadmap.md) 的 M0 清单。
+- **当前目标**：M0 — 技术验证尖刺（仅 Windows）。裁决范围见 [feature-roadmap.md](feature-roadmap.md) M0；具体动作见 GTD。
 - **后续路径**：M1 Alpha A「First light」→ M2 Alpha B「Daily driver」→ M3 Alpha C「AI surfaces」→ M4 Beta / MVP。
 
 ## 健康度 / 阻塞风险
 
-- **[风险] nsh Windows 基础能力未验证**：Terminal 元素 + ConPTY 接线、重输出场景延迟与吞吐尚未 spike。
-- **[风险] 渲染能力待验证**：自定义 ANSI 配色、连字（DirectWrite）表现未确认。
-- **[风险] 鼠标上报缺口**：nsh Terminal 元素尚未覆盖鼠标上报，需上游 issue / PR 评估。
+- **[风险] NSH 内置模拟器能力边界未实测**：OSC 133 适配、鼠标上报、结构化网格/文本访问、回滚 reflow 是否需要 `TerminalEmulator` swap 尚无结论。
+- **[风险] NSH Terminal + ConPTY 接线未验证**：Rust nshm 封装 PTY、`write_bytes` 非 UTF-8 分片、重输出场景延迟与吞吐待 spike。
+- **[风险] 插件体系底层未验证**：Cordis 在 NSH QuickJS 的兼容性、`nshpkg` 第三方加载 / capability 收窄 / 多插件隔离与重载回滚待验证。
+- **[风险] 渲染能力待验证**：自定义 ANSI 配色（16 色 / 256 色）与连字（DirectWrite）表现未确认。
 - **[风险] Android 出包可行性未确认**：nsh Android 样例 APK 能否出包、Terminal 元素能否连 SSH 会话待验证（发布门槛相关）。
 - **[风险] 尚无实现代码与自动化验证基线**：除现有 UIUX 原型门禁外，VT/延迟/性能基准尚未建立。
 
 ## 当前焦点
 
-- Harness 骨架已落地；下一步进入 **M0 技术验证尖刺（Windows）**。
+- Harness 骨架与架构裁决已落地；下一步进入 **M0 技术验证尖刺（Windows）**。
 
 ## 指引
 
 - 具体待办：`docs/gtd/next-actions.md`
+- 架构裁决：[decisions/0001-plugin-architecture.md](decisions/0001-plugin-architecture.md)
 - 里程碑定义：`docs/feature-roadmap.md`
 - 最近变更：`docs/changelog.md`

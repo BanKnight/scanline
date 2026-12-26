@@ -3,6 +3,20 @@
 > 项目变更 / 交付 / 规则进化的**唯一流水账**（倒序追加）。
 > 当前状态快照见 [STATUS.md](STATUS.md)；待办见 [gtd/next-actions.md](gtd/next-actions.md)；会话交接见 [handoff/current.md](handoff/current.md)。
 
+## 2026-12-26 — 🏗️ 架构定案：NSH 官方能力优先 + 全插件化（ADR 0001）
+
+用户拍板三条核心原则：模拟器不自研、NSH 官方组件与内置能力优先；插件由 TS/TSX 编写且可改 UI、增删功能；整个产品按插件化组成。据此形成 [ADR 0001](decisions/0001-plugin-architecture.md) 并同步项目记忆与执行队列。
+
+- **模拟器与组件**：默认使用 NSH 内置 `Terminal`（Rust + `vte`）与 `nsh/base` / `nsh/desktop`；废弃自研 `ScanlineCore` / 替换内置模拟器的旧路线。仅当 M0 实测发现硬缺口时，经 `TerminalEmulator` swap API 接成熟库（如 libghostty-vt）或以原生组件逃生舱补齐；不自研模拟器。
+- **全插件化**：内核仅保留 NSH host / TSX runtime / `nshpkg` 沙箱桥接、组合内核（service / inject / typed events / effects / commands）、原生终端热路径（PTY / VT / 网格 / OSC 133 / 块存储 / 渲染）与信任持久化底座。第一方功能与第三方插件统一走公开扩展 API；第三方 `nshpkg` 只扩展、不替换核心服务；热路径不经过插件边界。
+- **参考吸收**：Pi 官方客户端的 TS 扩展开发者体验（事件、命令、工具、UI、热重载），DeepSeek Harness / Cordis 的组合语义（context service、inject、typed events、reversible effects、profile / bundle / layer、durable/live/capability 事件域）；安全模型采用 NSH 沙箱与 Scanline 信任链路，不照搬 Pi 的全权限进程内扩展。
+- **文档同步**：更新根 `AGENTS.md` 技术栈 / 产品骨架 / nsh 风险对冲 / 不做清单；更新 `docs/feature-roadmap.md` 架构前提、特性 12（命令块核心适配层）、特性 29（全插件化）、M0 裁决范围、M2 出口标准与决策记录（新增第 6 条）；更新 `docs/STATUS.md` 阶段 / 风险 / 焦点；更新 `docs/gtd/next-actions.md` 与 `projects/m0-tech-validation.md`（NSH 内置模拟器能力、PTY、命令块适配、Cordis/nshpkg 插件内核等 M0 动作）；`docs/decisions/README.md` 增加 ADR 索引。
+- **未改动**：`.zcode/workflows/uiux-regression-qa.dwf.ts`、`scanline-uiux/`、`docs/research/`。
+
+### 规则 / 流程进化
+
+- 架构类裁决以 ADR 承载背景与权衡；`AGENTS.md` 只保留长期稳定结论，路线图与 GTD 同步删除被替代的旧路线（自研 `ScanlineCore`），避免文档间冲突。M0 路线图的检查项改为裁决范围，具体动作与勾选统一归 GTD。
+
 ## 2026-12-26 — 🧰 Harness 骨架落地（AGENTS.md + docs 五视角 + skills/agents/hooks）
 
 按讨论定案落地 Scanline 的工程 harness，去除对 Claude 生态目录的依赖（除 skills / agents / hooks 外）。

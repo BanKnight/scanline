@@ -8,3 +8,7 @@
 - 文件名：`NNNN-kebab-title.md`（四位递增编号，如 `0001-vt-core-boundary.md`）。
 - 结构：`状态（提议/已接受/已废弃）` · `背景` · `决策` · `选项与权衡` · `后果`。
 - 已废弃的 ADR 保留原文并标注状态，不直接删除；变更在 `docs/changelog.md` 留记录。
+
+## 当前 ADR
+
+- [0001-plugin-architecture.md](0001-plugin-architecture.md) — NSH 官方能力优先与全插件化架构（已接受）

@@ -2,7 +2,7 @@
 
 > 依据:[competitive-landscape.md](research/competitive-landscape.md)(2026-11-08 调研)。
 > 编号约定:P# = 调研文档痛点编号,G# = 机会缺口编号。
-> 架构前提:nsh 应用外壳 + nsh Terminal 元素(平台原生文字引擎)+ ScanlineCore(自研 `TerminalEmulator`,v0.2 起)+ portable-pty(ConPTY)+ 可插拔本地优先 AI。
+> 架构前提:nsh 应用外壳 + nsh 官方组件(nsh/base、nsh/desktop)+ NSH 内置 Terminal 模拟器(Rust/vte，平台原生文字引擎)+ portable-pty(ConPTY)/SSH 传输 + 微内核 + 全插件化(见 [ADR 0001](decisions/0001-plugin-architecture.md))+ 可插拔本地优先 AI。
 
 ---
 
@@ -34,7 +34,7 @@
 |---|---|---|---|
 | 10 | 标签 + 分屏 | P4 | nsh 原生控件成本低;键盘优先导航 |
 | 11 | 回滚搜索 | P4 | Ghostty 2026-03 才补上的 most-requested,我们不能缺 |
-| 12 | **ScanlineCore** 上线(替换内置模拟器) | G5 | 自研 `TerminalEmulator`:自有 grid/scrollback 模型 + OSC 133 命令块解析 |
+| 12 | **命令块核心适配层** 上线 | G5 | 在原生层 tee PTY 字节流并解析 OSC 133，建立命令块 / 会话日志与 AI 上下文模型；沿用 NSH 内置 Terminal 模拟器，缺口时才经 `TerminalEmulator` swap API 接入成熟库 |
 | 13 | **命令块 UI**:每条命令一块,可复制/重跑/解释 | G5 | 所有 AI 特性的地基 |
 | 14 | **解释这段输出**(块级) | P11 | 第一个 AI 特性:选块→LLM 解释,零执行风险 |
 | 15 | 幽灵补全(prompt 处内联建议) | — | 灰字建议,Tab 采纳 |
@@ -56,7 +56,7 @@
 | 26 | SSH 会话管理(主机库/密钥库,本地加密)+ **端口映射/隧道管理** + **SFTP 文件传输**(Xshell 式) | G9 | Termius 核心付费点的开源替代;本地 vault,不绑云;隧道与 SFTP 为用户明确需求(2026-11-09) |
 | 27 | 性能 HUD(延迟/帧/单元格每秒) | P5 | 面向极客的透明度,也是我们自己的回归测试工具 |
 | 28 | 自托管同步(可选) | P12、G9 | 端到端加密,服务端可自架;反 Termius 云锁定 |
-| 29 | **微内核 + 全插件化组成**(2026-11-09 升格):整个产品 = 内核(视图路由/会话注册表/事件总线/命令注册表/块存储/设置存储/插件加载与沙箱/权限模型)+ 插件。内置插件(同进程、只走公开 API):会话类型×4(终端/文件/隧道/远程桌面)、视图(块流/块历史/设置/agent/主题试穿)、AI 层(NL/解释/BYOK provider 各为独立插件)、信任基础设施、主题包(CRT 族)、命令面板/HUD/同步;外部插件(v1.x):nsh 签名 TSX 包(UI)+ 进程外 provider(协议引擎),沙箱隔离。红线:VT 解析/网格/块存储留内核(热路径不过插件边界);内核 API 先窄后宽 | — | Xshell/Termius 模式(2026-11-09 拍板)为基础,当日升格为全产品插件化(Obsidian/VS Code 先例;与 nsh 运行时签名模块系统天然契合)。收益:API 纪律(v1.0 插件稳定性承诺从第一天为真)、生态、许可证隔离、按用户开关功能(可达「AI-optional」) |
+| 29 | **微内核 + 全插件化组成**(2026-11-09 升格;2026-12-26 架构定案,见 [ADR 0001](decisions/0001-plugin-architecture.md)):内核 = NSH host / TSX runtime / `nshpkg` 沙箱桥接 + 组合内核(service/inject/typed events/effects/commands)+ 原生终端热路径(PTY/VT/网格/OSC 133/块存储/渲染)+ 信任与持久化底座。第一方功能(会话类型/视图/AI/主题/命令面板/审批等)与第三方插件统一走公开扩展 API;第三方插件走 `nshpkg` 签名 TSX + QuickJS + capabilities,只扩展不替换核心服务;支持 profile/bundle 分层组合。红线:热路径不经过插件边界;宿主 API 先窄后宽 | — | Xshell/Termius 模式(2026-11-09 拍板)为基础,当日升格为全产品插件化;参考 Pi 官方客户端与 DeepSeek Harness/Cordis 的插件化组成。收益:API 纪律(v1.0 插件稳定性承诺从第一天为真)、生态、许可证隔离、按用户开关功能(可达「AI-optional」) |
 | 30 | **远程桌面**会话类型集成(**v1.0 强制清单**,2026-11-09 拍板) | — | 技术路线(已查证):**IronRDP**(Rust 原生 RDP,模块化、为嵌入设计,含 WASM/Web 组件——与 Web 目标同屏复用);网易 UU 远程无公开 SDK(已证伪),**作为后续扩展**:插件机制就绪后经商务合作做 provider 插件;RustDesk 为 AGPL 仅作参考实现;VNC 走现成 crate |
 
 ### 明确不做(现阶段)
@@ -73,19 +73,17 @@
 > 风险对冲:为避免「发布太晚、反馈太迟」,Alpha A 起即建 3–5 人 dogfood 圈,反馈闭环照常运转。
 
 ### M0 — 技术验证尖刺(现在,1–2 周当量,**仅 Windows**)
-**目的:在写正式代码前,用一次性 spike 裁决风险。全程只在 Windows 上做。**
-- [ ] nsh Windows hello app 跑通(`nsh run --target windows`)
-- [ ] Terminal 元素 + ConPTY 接线 spike:重输出场景(cat 大文件/yes/htop)测延迟与吞吐
-- [ ] 自定义 ANSI 配色能力验证(CRT 主题的前提)
-- [ ] 连字能力验证(DirectWrite 表现)
-- [ ] 鼠标上报缺口:向上游提 issue 并评估 PR 可行性
-- [ ] (仅可行性验证,非移植,约半天)nsh Android 样例 APK 能否出包、Terminal 元素能否连 SSH 会话——Android 已进发布门槛,此风险必须尽早确认;若失败立即上报重议发布门槛,不展开任何 Android 开发
+**目的:在写正式代码前,用一次性 spike 裁决风险。全程只在 Windows 上做。执行动作与勾选见 `docs/gtd/next-actions.md` 的 `@m0-tech-validation`;本节只定义裁决范围。**
+- NSH 内置 Terminal 元素 + PTY/ConPTY 接线:重输出场景测延迟与吞吐,验证 `write_bytes` 与非 UTF-8 字节分片
+- NSH 内置模拟器能力边界:OSC 133、鼠标上报、结构化网格/文本访问、自定义 ANSI 配色、连字;确认缺口是否触发 `TerminalEmulator` swap 成熟库
+- 插件体系:NSH `nshpkg` 第三方加载 / capability 收窄 / 多插件隔离;组合内核能否复用 Cordis 核心或需轻量自建
+- Android 样例 APK 可行性与 Terminal 元素能否连 SSH 会话(仅可行性,非移植;失败立即上报重议发布门槛)
 
 ### M1 = Alpha A「First light」(内部,**仅 Windows**)
 P0 九项(打包仅 Windows)。不公开发布;自用 + dogfood 圈。出口标准:Windows 上开发者愿意拿它当日常 shell 窗口,延迟预算达标。
 
 ### M2 = Alpha B「Daily driver」(内部,**仅 Windows**)
-特性 10–12 + 19(标签/分屏、回滚搜索、ScanlineCore、命令块 UI、CRT 主题族)。出口标准:自家模拟器驱动全部界面,命令块数据模型落地。
+特性 10–12 + 19(标签/分屏、回滚搜索、命令块核心适配层、命令块 UI、CRT 主题族)。出口标准:NSH 内置 Terminal 模拟器驱动全部界面(硬缺口时经 swap API 接成熟库),命令块数据模型落地。
 
 ### M3 = Alpha C「AI surfaces」(内部,**仅 Windows**)
 特性 13–17(解释输出、幽灵补全、Ctrl+K、BYOK 三端点)。出口标准:纯本地模型路径零云依赖可用。
@@ -120,6 +118,7 @@ iOS、图片协议四项全支持、kitty keyboard protocol、SSH 主机库(含�
 2. **完整性承诺**(2026-11-08 拍板,2026-11-09 扩充):**最终版本(v1.0)必须完整**,P2 特性无一豁免(现 30 项)。图片协议/键盘协议/SSH vault(含文件/隧道/会话类型)/同步/HUD 为「发布后 → v1.0 强制清单」,不是可选 fast-follow,不允许无限期拖延。远程桌面建议排 v1.0 后第一波(1.x)——产品级工程量,待定。
 3. **平台策略**(2026-11-09 拍板):**Windows 为唯一开发与验收平台**——开发、测试、打磨全部在 Windows 完成,达到出口标准后才逐一兼容其他平台(顺序:macOS/Linux → Web → Android;iOS 发布后跟进)。不做多平台并行开发;每进入一个新平台,以「功能对齐 + 性能预算达标」为移植完成标准。
 4. **RDP 与会话插件**(2026-11-09 拍板):远程桌面进 v1.0 强制清单(路线 = IronRDP);UU 远程作为后续扩展——会话插件机制(阶段二)就绪后,以 provider 插件形式接入;会话类型从 MVP 起走 SessionType trait 注册表,为插件化预留接缝。
-5. **全产品插件化**(2026-11-09 拍板):Scanline = 微内核 + 插件组成(见特性 29)——AI 层、主题、视图、会话类型全部插件化;热路径(VT 解析/网格/块存储)留内核;外部插件走 nsh 签名包 + 进程外 provider,许可证隔离;「AI-optional」成为可能(整组 AI 插件可关闭)。
+5. **全产品插件化**(2026-11-09 拍板,2026-12-26 细化):Scanline = 微内核 + 插件组成(见特性 29 与 [ADR 0001](decisions/0001-plugin-architecture.md))——第一方功能同走公开扩展 API,第三方插件走 `nshpkg` 且只扩展不替换核心服务;热路径(VT 解析/网格/块存储/渲染)留原生内核;「AI-optional」成为可能(整组 AI 插件可关闭)。
+6. **NSH 官方能力优先与不自研模拟器**(2026-12-26 拍板):默认使用 NSH 内置 `Terminal` 模拟器与 `nsh/base` / `nsh/desktop` 官方组件;不自研模拟器;仅当 M0 验证发现硬缺口时,才通过 `TerminalEmulator` swap API 接入成熟库或以原生组件逃生舱补齐。详见 [ADR 0001](decisions/0001-plugin-architecture.md)。
 
 > 已作废的旧决策点:标签/CRT 主题「进不进 MVP」——P2 全量视角下自然在列,无需再议。

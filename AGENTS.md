@@ -22,12 +22,12 @@
 ## 项目大局记忆（稳定裁决）
 
 - **定位**：六平台原生（非 Electron）、MIT 开源、BYOK/本地优先 AI、免订阅、CRT 美学作为第一设计语言的终端。
-- **技术栈基线**：Rust + NSH 原生外壳 + 平台原生文字引擎 + portable-pty（ConPTY）+ 自研 ScanlineCore（v0.2 起替换内置模拟器）+ 可插拔 AI 后端。
+- **技术栈基线**：Rust + NSH 原生外壳 + 平台原生文字引擎 + NSH 内置 `Terminal` 模拟器（Rust + `vte`；缺口时才经 `TerminalEmulator` swap API 接入成熟库）+ portable-pty（ConPTY）+ 可插拔 AI 后端。
 - **平台策略**：Windows 为唯一开发与验收平台；M0–M3 仅 Windows，之后按 macOS/Linux → Web → Android → iOS 铺开。
-- **产品骨架**：命令块（OSC 133）是所有 AI 特性的数据地基；信任基础设施 = 差异预览 → 本地审批 → 可撤销白名单 → 审计回放；微内核 + 全插件化，VT 解析/网格/块存储留在内核热路径；agent 分屏只承载第三方 agent，不做自家 agent。
+- **产品骨架**：命令块（OSC 133）是所有 AI 特性的数据地基；信任基础设施 = 差异预览 → 本地审批 → 可撤销白名单 → 审计回放；微内核 + 全插件化（ADR 0001）：第一方功能同走公开扩展 API，第三方插件走 NSH `nshpkg`（TSX/QuickJS/capabilities）且只扩展不替换核心服务，VT 解析/网格/块存储/渲染留在原生热路径、不经过插件边界；agent 分屏只承载第三方 agent，不做自家 agent。
 - **设计权威**：`scanline-uiux/src/design_spec.md`（冲突时：文字 > HTML 原型 > SVG > 旧文档）；结构唯一、风格随平台；`tokens.json` 是唯一数值源。
-- **nsh 风险对冲**：`TerminalEmulator` swap API + 原生组件逃生舱；仅当 nsh 能力验证失败时才重新评估自研渲染。
-- **不做**：自家云/账号/遥测、团队协作、自研 mux、自研 GPU 渲染（M0 裁决前）、自家 Agent、Scanline 自身做 TUI 应用。
+- **nsh 风险对冲**：官方内置能力优先；不自研模拟器。仅当 NSH 能力验证发现硬缺口时，才通过 `TerminalEmulator` swap API 接入成熟库，或以原生组件逃生舱补齐；视图与事件仍留在 NSH。
+- **不做**：自家云/账号/遥测、团队协作、自研 mux、自研模拟器、自研 GPU 渲染（M0 裁决前）、自家 Agent、Scanline 自身做 TUI 应用。
 
 ## 文档职责（单一事实源）
 
