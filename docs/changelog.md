@@ -49,8 +49,9 @@
   - `nsh test`：**45 项（44 通过 + 1 跳过 release 基准；7 Rust 通过 + 37 TS）**通过——Rust：7 项通过 + `latency_benchmark` 跳过；TS：`App` 5、`Settings/Config` 8、`Settings/Watcher` 5、`Settings/Runtime` 3、`Terminal/Clipboard` 2、`Terminal/Latency` 1、`Terminal/Paste` 9、`Terminal/Scrollback` 2、`Terminal/Settings` 1、`Ui/Controls` 1。
   - release 基准重跑（`/bin/sh`，200 样本）：`keystroke_echo` p50 0.043ms / p99 0.072ms；`shell_builtin_roundtrip` p50 0.064ms / p99 0.110ms。
   - GTK 截图采集：`xvfb-run -a nsh test .visual/Capture.test.tsx --target linux --headless` 1/1 通过，六张 PNG 覆盖并查看（amber/ice 背景像素分别为 `#0F0D08`/`#080D11`）；code 复审仅加 `testID` 与内部修复，无可见 UI 变化，截图沿用。
-- **残余 / 后续**：app id 仍占位 `com.example.scanline`（待用户）；`scrollback` 配置变更下次挂载生效（上游 emulator 创建参数）；输入延迟未含显示帧绘制与 Windows 真机；security 与 code reviewer 已完成本轮复审（code 10 项已修复），perf/design 尚未复跑；`Latency.test` 维持 5/10ms 门禁（实测余量约 10x/15x，极端高负载可能需复跑）；括号粘贴旁路跟踪与 capability 共享 Access 为已知残余；原生 `Pty` 授权/审计边界、Windows Job Object、signal 退出码、字节精确 `write_bytes` 仍待后续；打包按裁决发布前处理。
-- **未改动**：`.zcode/workflows/uiux-regression-qa.dwf.ts`、`scanline-uiux/`、官方 `.claude/skills/nsh/`；所有改动未提交（等待用户验收）。
+- **残余 / 后续**：app id 仍占位 `com.example.scanline`（待用户）；`scrollback` 配置变更下次挂载生效（上游 emulator 创建参数）；输入延迟未含显示帧绘制与 Windows 真机；security 与 code reviewer 已完成本轮复审（code 10 项已修复），perf/design 复跑中；`Latency.test` 维持 5/10ms 门禁（实测余量约 10x/15x，极端高负载可能需复跑）；括号粘贴旁路跟踪与 capability 共享 Access 为已知残余；原生 `Pty` 授权/审计边界、Windows Job Object、signal 退出码、字节精确 `write_bytes` 仍待后续；打包按裁决发布前处理。
+- **未改动**：`.zcode/workflows/uiux-regression-qa.dwf.ts`、`scanline-uiux/`、官方 `.claude/skills/nsh/`；本轮已合并 `main` 并 push（`e64ab0d`）；perf / design reviewer 复跑中。
+- **工作方式调整（用户反馈 2026-12-28）**：用户认为应「不间断开发里程碑，现在总是打断的感觉」；在 `AGENTS.md` 启动纪律新增「里程碑内连续推进」——已认领任务连续完成实现/验证/reviewer/文档/汇报，仅在不可逆动作需确认、需求裁决或里程碑出口时停下（提交/推送仍需用户指令）；后续进入 M2 Alpha B。
 
 ## 2026-12-27 — 🛡️ M1 reviewer 结论修复、PTY 第二轮硬化与清洁截图
 

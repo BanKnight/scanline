@@ -1,10 +1,10 @@
 # 当前状态（current.md — 滚动更新）
 
-> 最后更新：2026-12-28（M1 P0 余项：复制/粘贴、TOML 配置、CRT amber/ice、回滚缓冲、输入延迟基线；code 复审 10 项已修复；`nsh check/build` 通过，`nsh test` 45 项 44 通过 + 1 跳过基准；已提交分支 feat/m1-p0-remainder，未 push）
+> 最后更新：2026-12-28（M1 P0 余项：复制/粘贴、TOML 配置、CRT amber/ice、回滚缓冲、输入延迟基线；code 复审 10 项已修复；`nsh check/build` 通过，`nsh test` 45 项 44 通过 + 1 跳过基准；已合并 main 并 push e64ab0d；perf/design 复跑中）
 
 ## 一句话状态
 
-Harness、ADR 0001/0002、官方 `nsh` skill、`dev-loop` 与 M0 Linux 验证均已落地；Windows 真机实测延后到发布前再议（2026-12-27 用户裁决）。当前处于 M1 早期实现：`app/` 已落地终端壳层第一片（主题 tokens、`ui` 层、`DESIGN.md`、硬化 Rust `Pty`、真实 shell、多语言 en/zh-CN、响应式 compact）以及 P0 余项（复制/粘贴与括号粘贴、`scanline.toml` 解析/校验/轮询热重载及文件/解析上限、CRT phosphor/amber/ice 切换、回滚缓冲行为验证、输入延迟基线）；`nsh check` / `nsh build`（无 warning）/ `nsh test` **45 项（44 通过 + 1 跳过 release 延迟基准；7 Rust 通过 + 37 TS）**通过；security 与 code reviewer 本轮复审已完成并修复；`docs/screenshots/` 为六张清洁 GTK 截图（light/dark/compact/zh-CN/amber/ice）。改动已提交到分支 `feat/m1-p0-remainder`（未 push）；app id 仍为占位 `com.example.scanline`。
+Harness、ADR 0001/0002、官方 `nsh` skill、`dev-loop` 与 M0 Linux 验证均已落地；Windows 真机实测延后到发布前再议（2026-12-27 用户裁决）。当前处于 M1 早期实现：`app/` 已落地终端壳层第一片（主题 tokens、`ui` 层、`DESIGN.md`、硬化 Rust `Pty`、真实 shell、多语言 en/zh-CN、响应式 compact）以及 P0 余项（复制/粘贴与括号粘贴、`scanline.toml` 解析/校验/轮询热重载及文件/解析上限、CRT phosphor/amber/ice 切换、回滚缓冲行为验证、输入延迟基线）；`nsh check` / `nsh build`（无 warning）/ `nsh test` **45 项（44 通过 + 1 跳过 release 延迟基准；7 Rust 通过 + 37 TS）**通过；security 与 code reviewer 本轮复审已完成并修复；`docs/screenshots/` 为六张清洁 GTK 截图（light/dark/compact/zh-CN/amber/ice）。改动已合并到 `main` 并 push 远端（`e64ab0d`）；app id 仍为占位 `com.example.scanline`。
 
 ## 本 session 焦点
 
@@ -40,7 +40,7 @@ Harness、ADR 0001/0002、官方 `nsh` skill、`dev-loop` 与 M0 Linux 验证均
 ## 进度
 
 - **已提交**：ADR 0001（`601fb19`）；官方 `nsh` skill 与 Rust 构建策略（`8863244`）；远程桌面待定、M0 优先级、插件信任模型、TSX 无编译边界与 Windows 文档确认（`da97490`）；Linux PTY/portable-pty/nshpkg 宿主路径等尖刺证据（`049ca12`）；M1 终端壳层第一片、多语言响应式与 PTY 硬化（`d3a4746`）。
-- **本次提交（分支 `feat/m1-p0-remainder`，基于 `d3a4746`，未 push）**：
+- **本次提交（已合并 `main` 并 push，`e64ab0d`）**：
   - 修改：`app/.visual/Capture.test.tsx`、`app/ext/scanline-native/src/pty.rs`（基准测试）、`app/locales/app.yml`、`app/nsh.json`、`app/terminal/TerminalScreen.tsx`、`app/tsconfig.json`、`app/ui/StatusBar.tsx`、`app/ui/Surface.tsx`（`testID` 透传）、`docs/screenshots/current-{light,dark,zh-CN}.png`、`docs/changelog.md`、`docs/STATUS.md`、`docs/gtd/next-actions.md`、`docs/handoff/current.md`、`app/README.md`、`app/DESIGN.md`、`docs/screenshots/README.md`。
   - 新增：`app/settings/{config,watcher,runtime}.ts` + `{Config,Watcher,Runtime}.test.tsx`；`app/terminal/{paste,crt}.ts`、`{Paste,Clipboard,Latency,Scrollback,Settings}.test.tsx`、`{LatencyFixture,ScrollbackHarness,ScrollbackFixture,ScrollbackSmallFixture,ScrollbackZeroFixture,SettingsFixture}.tsx`；`app/.visual/{ThemeEntry,AmberApp,IceApp}.tsx`；`docs/screenshots/current-{amber,ice}.png`；handoff 快照。
 - **已完成并验证**：M1 P0 九项中 #2–#9 在 Linux 无头开发宿主落地（#1 Windows 打包按裁决发布前）；证据与残余见 `docs/changelog.md` 2026-12-28 条目。
@@ -72,7 +72,7 @@ Harness、ADR 0001/0002、官方 `nsh` skill、`dev-loop` 与 M0 Linux 验证均
 ## 待用户讨论 / 验收
 
 1. **app id / 局域网访问**：已查证 app id 是本地 bundle identifier（非联网/域名/LAN 需求）；用户说 app id 不着急、局域网直连 IP/主机名不需域名；占位 `com.example.scanline` 待以后定案。
-2. **本轮改动验收与提交**：本轮（P0 余项 + docs/截图/基准 + code 复审修复）已提交至分支 `feat/m1-p0-remainder`（未 push），等待用户验收并决定是否合入 main/推送；security/code 本轮已复审，提交前建议复跑 perf/design reviewer（并可视需要复跑 code/security）。
+2. **本轮改动验收与提交**：本轮（P0 余项 + docs/截图/基准 + code 复审修复）已合并 `main` 并 push（`e64ab0d`）；security/code 已复审，perf/design 正在复跑；后续按用户要求不间断推进里程碑。
 3. **字节精确 PTY**：已查证 `write_bytes` 为 Rust-only；是否接受当前 `write(string)` + 流式 `TextDecoder` 边界，或走 Rust 侧接线/向上游提 raw bytes API。
 4. **设计权威偏差**：`light.term` vs `ansi-0`、白字对比度、line-height token 消费、caption bar 副标题临时位置待裁决。
 5. **Windows 真机 / 打包**：按 2026-12-27 裁决发布前再议，不阻塞当前开发。
