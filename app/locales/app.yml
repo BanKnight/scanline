@@ -35,3 +35,11 @@ status.pid:
 theme.phosphorCrt:
   en: Phosphor CRT
   zh-CN: Phosphor CRT
+
+theme.amberCrt:
+  en: Amber CRT
+  zh-CN: Amber CRT
+
+theme.iceCrt:
+  en: Ice CRT
+  zh-CN: Ice CRT

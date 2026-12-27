@@ -7,7 +7,10 @@ Every value in `app/theme.json` maps to those tokens; presentation code uses sem
 ## Targets
 
 - Desktop primary (Windows delivery target; Linux headless dev verification), compact pointer density.
-- Terminal surface is always dark (`bg-term`), in both appearances, with the CRT phosphor ANSI palette.
+- Terminal surface is always dark (`bg-term`), in both appearances. The default Phosphor CRT palette comes from
+  `theme.json`; Amber CRT and Ice CRT are selectable (`scanline.toml` `theme`, tests/previews) and remap only
+  the terminal surface (`term`) and ANSI 0–15 exactly as `scanline-uiux/src/tokens.json` `$amber`/`$ice`
+  specify. Chrome tokens and direct 256/24-bit program colors are untouched.
 - No activity rail, tab strip, command input or block stream until their features exist: M1 renders only
   the caption bar, the terminal surface and the status strip.
 - Responsive: layout follows `horizontalSizeClass()`. Regular (window width ≥ 600pt) shows the caption
@@ -17,7 +20,12 @@ Every value in `app/theme.json` maps to those tokens; presentation code uses sem
   full width and the PTY size still follows the layout.
 - Language: every user-visible string comes from `locales/app.yml` through `nsh/i18n` `t()`; currently
   `en` and `zh-CN`, following the user's preferred languages (`setLocale` overrides). Brand names
-  (`Scanline`, `Phosphor CRT`) and OS/PTY error text stay as returned.
+  (`Scanline`, `Phosphor CRT` / `Amber CRT` / `Ice CRT`) and OS/PTY error text stay as returned.
+- Configuration file: `<dataDir>/scanline.toml` (optional; polling reload) sets theme, font family/size,
+  line height and scrollback. Unknown keys/tables are ignored; invalid edits keep the last valid config.
+  Theme/font/size/line-height apply live to the current session; NSH `Terminal` reads its `scrollback`
+  capacity once when creating the emulator, so a scrollback edit applies on the next mount without
+  disturbing the session.
 
 ## Theme tokens (`app/theme.json`)
 
@@ -81,13 +89,17 @@ composed by the terminal screen because it has no styled wrapper needed yet.
 | Long subtitle / error detail | Single-line ellipsis (`truncate`), width constrained by `flex: 1; minWidth: 0` | static |
 | Terminal cursor | Brand-colored block cursor (`cursorClass="bg-brand"`), native blink while focused | `cursorBlink`; Terminal disables blink under reduced motion |
 | Terminal surface | `px-3 py-2` inset inside `bg-term`; fills remaining height | static layout |
+| CRT theme change (phosphor/amber/ice) | Whole-app palette swap (`setTheme` with full `theme.json` merge); status label updates in place | no motion; instant recolor |
+| Config reload (font/size/line-height/theme) | Terminal reflows and PTY resizes on the next layout; scrollback capacity stays until next mount | instant; no session restart |
+| Selection copy / context-menu paste | Clipboard write on release; bracketed paste text enters at the cursor | no motion; terminal owns selection and cursor |
 | Window resize | Terminal reflows to its layout size and `onResize` resizes the PTY; no animation | — |
 | Title bar | Static; window dragging handled by the platform | — |
 
-Verification: inspect the running shell in light and dark, hover/press/focus controls, resize the window
-(regular and compact), switch locale (`zh-CN`), run a command, and exit the shell (`exit 3`) to see the
-status transition. Reduced-motion preference is reported by the Terminal cursor-blink behavior; verify
-via a `reducedMotion: true` test open when possible. Current screenshots live in `docs/screenshots/`.
+Verification: inspect the running shell in light and dark (plus amber/ice screenshots), hover/press/focus
+controls, resize the window (regular and compact), switch locale (`zh-CN`), run a command, select and paste
+text, and exit the shell (`exit 3`) to see the status transition. Reduced-motion preference is reported by the
+Terminal cursor-blink behavior; verify via a `reducedMotion: true` test open when possible. Current
+screenshots live in `docs/screenshots/`.
 
 ## Finishing checklist
 
@@ -106,7 +118,8 @@ via a `reducedMotion: true` test open when possible. Current screenshots live in
 ## Known design-authority follow-ups (not changed in app; tokens/spec are upstream)
 
 - `light.term` (`#0C0C0E`) differs from `light.ansi-0` (`#0A0A0C`) in `tokens.json`/`design_spec`; the app
-  uses `term` for the surface and `ansi-0` for palette entry 0.
+  uses `term` for the surface and `ansi-0` for palette entry 0 under Phosphor. Amber and Ice follow their
+  token palettes where `ansi-0` equals the theme background (`#0F0D08` / `#080D11`).
 - `on-accent` is `#FFFFFF`; white text on `primary`/`danger` is below 4.5:1 in light appearance. Fixing it
   requires a token/spec decision (e.g. a darker on-accent or darker light primary).
 - `dark.ink-3` is 3.09:1 on `elevated`; M1 secondary text uses `ink-2` instead of `ink-3`.

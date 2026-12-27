@@ -5,7 +5,11 @@
   "build": 1,
   "theme": "theme.json",
   "capabilities": {
-    "windows": true
+    "windows": true,
+    "clipboard": true,
+    "fs": {
+      "read": ["${dataDir}"]
+    }
   },
   "dependencies": {
     "scanline-native": {

@@ -1,6 +1,6 @@
 # Scanline — 项目记忆入口（AGENTS.md）
 
-> AI-native、原生跨平台终端（类 Xshell + 现代 SSH 管理）。当前处于 M1 早期实现阶段（`app/` 为 NSH mixed 应用，M1 终端壳层第一片已落地）。
+> AI-native、原生跨平台终端（类 Xshell + 现代 SSH 管理）。当前处于 M1 早期实现阶段（`app/` 为 NSH mixed 应用，M1 终端壳层第一片与 P0 余项已落地）。
 > 本文件是唯一常驻入口：全局底线 + 影响大局的项目记忆 + 目录索引。局部方法论在 `.claude/skills/` 按需加载。
 
 ## 启动纪律（每次开干前）

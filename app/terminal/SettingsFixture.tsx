@@ -1,0 +1,65 @@
+import { mount, signal, View } from "nsh";
+import { Window } from "nsh/desktop";
+
+import { DEFAULT_CONFIG, type AppConfig, type CrtTheme } from "../settings/config";
+import { Button } from "../ui/Button";
+import { applyCrtTheme } from "./crt";
+import { TerminalScreen } from "./TerminalScreen";
+
+const config = signal<AppConfig>({ ...DEFAULT_CONFIG });
+
+function selectTheme(theme: CrtTheme) {
+  // Settings previews own applying a CRT palette before the config signal
+  // updates; production does this in settings/runtime.ts on file changes.
+  applyCrtTheme(theme);
+  config.update((current) => ({ ...current, theme }));
+}
+
+function SettingsFixture() {
+  return (
+    <Window
+      id="main"
+      title="Scanline"
+      defaultSize={{ width: 1240, height: 710 }}
+      titleBar={{ style: "hidden", height: 36 }}
+    >
+      <View class="flex-1">
+        <TerminalScreen config={config} />
+        <View class="absolute right-2 top-2 flex-row gap-1">
+          <Button
+            label="theme-amber"
+            testID="theme-amber"
+            size="sm"
+            onPress={() => selectTheme("amber")}
+          />
+          <Button
+            label="theme-ice"
+            testID="theme-ice"
+            size="sm"
+            onPress={() => selectTheme("ice")}
+          />
+          <Button
+            label="theme-phosphor"
+            testID="theme-phosphor"
+            size="sm"
+            onPress={() => selectTheme("phosphor")}
+          />
+          <Button
+            label="font-large"
+            testID="font-large"
+            size="sm"
+            onPress={() =>
+              config.update((current) => ({
+                ...current,
+                fontSize: 24,
+                lineHeight: 34,
+              }))
+            }
+          />
+        </View>
+      </View>
+    </Window>
+  );
+}
+
+mount(() => <SettingsFixture />);

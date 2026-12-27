@@ -474,7 +474,7 @@ impl Pty {
 mod tests {
     use super::*;
     use std::sync::mpsc;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     #[test]
     fn buffered_output_is_returned_before_eof() {
@@ -553,6 +553,165 @@ mod tests {
         assert!(!is_allowed_env("GITHUB_TOKEN"));
         assert!(!is_allowed_env("SSH_AUTH_SOCK"));
         assert!(!is_allowed_env("SCANLINE_AI_API_KEY"));
+    }
+
+    fn percentile(sorted: &[u128], fraction: f64) -> u128 {
+        if sorted.is_empty() {
+            return 0;
+        }
+        let rank = ((sorted.len() - 1) as f64 * fraction).round() as usize;
+        sorted[rank]
+    }
+
+    fn report(name: &str, samples: &mut Vec<u128>) {
+        samples.sort_unstable();
+        let count = samples.len();
+        let sum: u128 = samples.iter().sum();
+        let p50 = percentile(samples, 0.50);
+        let p95 = percentile(samples, 0.95);
+        let p99 = percentile(samples, 0.99);
+        let max = samples.last().copied().unwrap_or(0);
+        let min = samples.first().copied().unwrap_or(0);
+        println!(
+            "{name}: n={count} min={:.3}ms p50={:.3}ms p95={:.3}ms p99={:.3}ms max={:.3}ms mean={:.3}ms",
+            min as f64 / 1e6,
+            p50 as f64 / 1e6,
+            p95 as f64 / 1e6,
+            p99 as f64 / 1e6,
+            max as f64 / 1e6,
+            sum as f64 / count as f64 / 1e6,
+        );
+    }
+
+    /// Bounded variant of `wait_output` for benchmark waits: returns
+    /// `Ok(None)` if no output arrives before `timeout`.
+    fn wait_output_timeout(
+        shared: &Shared,
+        timeout: Duration,
+    ) -> Result<Option<Vec<u8>>, String> {
+        let deadline = Instant::now() + timeout;
+        let mut state = shared.state.lock().unwrap();
+        loop {
+            if !state.data.is_empty() {
+                let take = state.data.len().min(READ_CHUNK);
+                let chunk: Vec<u8> = state.data.drain(..take).collect();
+                drop(state);
+                shared.ready.notify_all();
+                return Ok(Some(chunk));
+            }
+            if let Some(error) = &state.error {
+                return Err(error.clone());
+            }
+            if state.eof || state.closed {
+                return Ok(Some(Vec::new()));
+            }
+            let now = Instant::now();
+            if now >= deadline {
+                return Ok(None);
+            }
+            let (guard, _) = shared
+                .ready
+                .wait_timeout(state, deadline - now)
+                .unwrap();
+            state = guard;
+        }
+    }
+
+    /// Waits until `needle` appears in PTY output, accumulating read chunks.
+    fn wait_for(shared: &Shared, needle: &[u8], timeout: Duration) -> Vec<u8> {
+        let deadline = Instant::now() + timeout;
+        let mut acc = Vec::new();
+        while !acc.windows(needle.len()).any(|window| window == needle) {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            match wait_output_timeout(shared, remaining) {
+                Ok(Some(chunk)) if chunk.is_empty() => panic!("PTY closed before {needle:?}"),
+                Ok(Some(chunk)) => acc.extend(chunk),
+                Ok(None) => panic!("timed out waiting for {needle:?}"),
+                Err(error) => panic!("PTY error: {error}"),
+            }
+        }
+        acc
+    }
+
+    /// Measures the production PTY path off the render loop: keystroke echo
+    /// (writer thread -> PTY line discipline -> reader thread -> condvar wake)
+    /// and shell command roundtrip (no echo, shell executes and prints).
+    /// Run in release for representative numbers:
+    ///   cargo test --release latency_benchmark -- --ignored --nocapture
+    #[ignore = "latency benchmark; run with --release -- --ignored --nocapture"]
+    #[test]
+    fn latency_benchmark() {
+        if cfg!(target_os = "windows") {
+            println!("latency_benchmark: skipped on Windows (POSIX shell benchmark)");
+            return;
+        }
+        const WARMUP: usize = 20;
+        const SAMPLES: usize = 200;
+        let shell = "/bin/sh";
+        let mut pty = Pty::new();
+        pty.spawn(shell.to_owned(), Vec::new(), BTreeMap::new(), 80, 24)
+            .expect("spawn shell");
+        // The output marker is composed with an octal escape so it is not
+        // matched in the line-discipline echo of the setup command itself.
+        pty.write(b"PS1=''; PROMPT_COMMAND=; printf 'BENCH\\137READY\\n'\n".to_vec())
+            .expect("queue setup command");
+        wait_for(&pty.shared, b"BENCH_READY", Duration::from_secs(5));
+        std::thread::sleep(Duration::from_millis(20));
+        let _ = pty.drain();
+        println!(
+            "latency_benchmark: profile={}, shell={shell}",
+            if cfg!(debug_assertions) { "debug" } else { "release" }
+        );
+
+        // Keystroke echo: line discipline echoes as soon as the byte arrives.
+        let mut echo_samples = Vec::with_capacity(SAMPLES);
+        for i in 0..(WARMUP + SAMPLES) {
+            let ch = b'a' + (i % 26) as u8;
+            let start = Instant::now();
+            pty.write(vec![ch]).expect("queue echo byte");
+            let deadline = Instant::now() + Duration::from_secs(2);
+            let mut chunk = Vec::new();
+            while !chunk.contains(&ch) {
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                match wait_output_timeout(&pty.shared, remaining) {
+                    Ok(Some(next)) if next.is_empty() => {
+                        panic!("PTY closed during echo measurement")
+                    }
+                    Ok(Some(next)) => chunk.extend(next),
+                    Ok(None) => panic!("timed out waiting for echo of {:?}", ch as char),
+                    Err(error) => panic!("PTY error: {error}"),
+                }
+            }
+            let elapsed = start.elapsed().as_nanos();
+            if i >= WARMUP {
+                echo_samples.push(elapsed);
+            }
+        }
+        pty.write(vec![0x03]).expect("cancel echoed line");
+        std::thread::sleep(Duration::from_millis(20));
+        let _ = pty.drain();
+        report("keystroke_echo", &mut echo_samples);
+
+        // Disable echo so only the command's own output can match.
+        pty.write(b"stty -echo\n".to_vec()).expect("disable echo");
+        std::thread::sleep(Duration::from_millis(30));
+        let _ = pty.drain();
+        let mut command_samples = Vec::with_capacity(SAMPLES);
+        for i in 0..(WARMUP + SAMPLES) {
+            let marker = format!("BENCH_CMD_{i}_OK");
+            // Built with an octal escape and %d so the marker text is not in
+            // the command itself even if line-discipline echo is still on.
+            let command = format!("printf 'BENCH\\137CMD_%d_OK\\n' {i}\n");
+            let start = Instant::now();
+            pty.write(command.into_bytes()).expect("queue command");
+            wait_for(&pty.shared, marker.as_bytes(), Duration::from_secs(5));
+            let elapsed = start.elapsed().as_nanos();
+            if i >= WARMUP {
+                command_samples.push(elapsed);
+            }
+        }
+        report("shell_builtin_roundtrip", &mut command_samples);
+        pty.close();
     }
 
     #[test]

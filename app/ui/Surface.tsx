@@ -13,6 +13,7 @@ export interface SurfaceProps {
   /** Which semantic background the surface paints. */
   variant?: SurfaceVariant;
   class?: string;
+  testID?: string;
   children?: JSX.Element;
 }
 
@@ -20,7 +21,7 @@ export interface SurfaceProps {
 export function Surface(props: SurfaceProps) {
   const variant = computed(() => props.variant ?? "base");
   return (
-    <View class={`${BACKGROUND[variant()]} ${props.class ?? ""}`}>
+    <View testID={props.testID} class={`${BACKGROUND[variant()]} ${props.class ?? ""}`}>
       {props.children}
     </View>
   );

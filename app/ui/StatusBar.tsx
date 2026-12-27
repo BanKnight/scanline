@@ -1,6 +1,8 @@
 import { horizontalSizeClass, Text, View } from "nsh";
 import { t, type TranslationKey } from "nsh/i18n";
 
+import type { CrtTheme } from "../settings/config";
+
 export type SessionStatus = "starting" | "running" | "exited" | "failed";
 
 export interface StatusBarProps {
@@ -16,6 +18,8 @@ export interface StatusBarProps {
   exitCode: number | null;
   /** Spawn or runtime error text, when the session failed. */
   error: string;
+  /** Active CRT palette shown as a label in the regular layout. */
+  theme: CrtTheme;
 }
 
 const STATUS: Record<SessionStatus, { dot: string; labelKey: TranslationKey }> = {
@@ -23,6 +27,12 @@ const STATUS: Record<SessionStatus, { dot: string; labelKey: TranslationKey }> =
   running: { dot: "bg-success", labelKey: "status.running" },
   exited: { dot: "bg-ink-3", labelKey: "status.exited" },
   failed: { dot: "bg-danger", labelKey: "status.failed" },
+};
+
+const THEME_LABEL: Record<CrtTheme, TranslationKey> = {
+  phosphor: "theme.phosphorCrt",
+  amber: "theme.amberCrt",
+  ice: "theme.iceCrt",
 };
 
 const isRegular = () => horizontalSizeClass() === "regular";
@@ -74,7 +84,7 @@ export function StatusBar(props: StatusBarProps) {
         </Text>
         <If when={isRegular()}>
           <Text class="text-(length:--text-caption) text-ink-2">
-            {t("theme.phosphorCrt")}
+            {t(THEME_LABEL[props.theme])}
           </Text>
         </If>
       </View>

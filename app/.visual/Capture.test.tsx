@@ -10,6 +10,7 @@ interface Shot {
   height: number;
   colorScheme: "light" | "dark";
   locale: string;
+  entry?: string;
 }
 
 // Printable characters that need Shift on a US keyboard. `keyboard.press`
@@ -57,7 +58,7 @@ async function typeKeys(
 }
 
 async function captureShot(shot: Shot) {
-  const app = await open("../App.tsx", {
+  const app = await open(shot.entry ?? "../App.tsx", {
     width: shot.width,
     height: shot.height,
     colorScheme: shot.colorScheme,
@@ -115,6 +116,22 @@ test(
       height: 710,
       colorScheme: "light",
       locale: "zh-CN",
+    });
+    await captureShot({
+      file: "current-amber.png",
+      entry: "./AmberApp.tsx",
+      width: 1240,
+      height: 710,
+      colorScheme: "light",
+      locale: "en-US",
+    });
+    await captureShot({
+      file: "current-ice.png",
+      entry: "./IceApp.tsx",
+      width: 1240,
+      height: 710,
+      colorScheme: "light",
+      locale: "en-US",
     });
   },
   120_000,

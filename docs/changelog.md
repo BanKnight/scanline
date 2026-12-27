@@ -3,6 +3,55 @@
 > 项目变更 / 交付 / 规则进化的**唯一流水账**（倒序追加）。
 > 当前状态快照见 [STATUS.md](STATUS.md)；待办见 [gtd/next-actions.md](gtd/next-actions.md)；会话交接见 [handoff/current.md](handoff/current.md)。
 
+## 2026-12-28 — ⌨️ M1 P0 余项：复制/粘贴、TOML 配置、CRT amber/ice、回滚缓冲与输入延迟基线
+
+- **触发 / 用户要求**：用户确认「不要停」继续开发，按已认可 P0 顺序推进（括号粘贴/复制粘贴 → TOML 配置 → CRT amber/ice → 输入延迟测量 → 回滚缓冲验证）；`docs/screenshots/` 保持与最新版本一致；app id 暂不着急、局域网访问不需要域名；本轮改动不自动提交。
+- **复制/粘贴与括号粘贴（`app/terminal/paste.ts`、`app/terminal/TerminalScreen.tsx`、`app/nsh.json`）**：
+  - `PasteModeTracker` 遵循 NSH 内置 vte 解析器状态机跟踪 DECSET 2004（CSI 数值参数，支持前导零与多参数如 `ESC[?2004;1h`/`ESC[?1;2004;1004h`；OSC/DCS/SOS/PM/APC 字符串由 ESC 或 CAN/SUB 结束；RIS `ESC c` 复位）并支持跨 chunk；`encodePaste(text, bracketed)` 将 `\r\n`/`\r`/`\n` 统一为 `\r`，bracketed 时外包 `ESC[200~`/`ESC[201~` 并剥离正文伪造标记（遵循 NSH `keys::encode_paste` 语义），同时丢弃除 Tab/CR/LF 外的 C0/C1 控制字符（ESC、Ctrl-C、DEL、C1）以防未启用括号粘贴时注入隐藏按键。
+  - 选中即复制：外层 `selectable` 的 `onSelectionChange` 在 `!dragging` 且文本非空时 `Clipboard.writeText`；右键菜单 `onContextMenu` 聚焦终端并以 `Clipboard.readText()` + `encodePaste(..., pasteMode.active)` 经 PTY 写入（headless `Menu.perform("paste")` 无效，改为应用自接线）。
+  - `nsh.json` capabilities 增加 `clipboard: true` 与 `fs: { read: ["${dataDir}"] }`（最小权限，无 `fs.write`；同 VM 扩展接入前仍须按 ADR 0002 做宿主业务授权/审计）；`Paste.test.tsx` 9 项（换行/包裹与剥离 markers/Unicode/跨 chunk tracker/RIS 与无关序列/多参数 DECSET/vte 字符串与数值参数/CAN-SUB/控制字符过滤）+ `Clipboard.test.tsx` 2 项（右键括号粘贴含换行等待 Enter、禁用括号模式后右键换行立即执行、拖选写入剪贴板）通过。
+- **TOML 配置（`app/settings/{config.ts,watcher.ts,runtime.ts}`、`TerminalScreen.tsx`、`app/tsconfig.json`）**：
+  - `<dataDir>/scanline.toml` 可选；支持扁平 `theme/font_family/font_size/line_height/scrollback` 或 `[appearance] theme` / `[terminal] ...` 分组；注释、basic/literal 字符串、转义、整数/小数/下划线；未知 key/表忽略（前向兼容），`[[...]]` 报错；校验 theme ∈ phosphor/amber/ice、font_size 6..72、line_height 8..96、scrollback 整数 0..100000、font_family 1..128 且无控制/bidi/零宽字符；错误带 1-based 行号与 key，限制 2000 行（不计末尾换行产生的空行）、单行 4096 字符、最多 50 条错误，错误消息经 `pushError` 统一清洗控制/bidi/零宽字符（含未知转义），不可信值截断到 64 字符。
+  - `ConfigWatcher` 1000ms 轮询（`schedule` 可注入）、`busy` 防重入、读错误去重报告（消息清理控制字符并限长 512）、文本未变跳过、文件缺失回默认、解析错误保留上一有效配置且 `onErrors`；读错误恢复后即便文本未变也重新解析并触发 `onChange`/`onErrors` 以清除旧错误。`runtime.ts` 读前 `lstat` 仅接受常规文件（拒绝符号链接/目录等，最大 64 KiB），将有效配置写入 `appConfig` 并调用 `applyCrtTheme`，`startSettingsWith` 提供测试缝；`startSettings` 以引用计数共享单 watcher（多 `TerminalScreen` 挂载互不顶替、最后卸载才停）；`TerminalScreen` 以 `computed` 响应字体/字号/行高/scrollback/主题，行高不小于字号。
+  - 字体/字号/行高/主题即时应用当前会话（`Settings.test.tsx` 验证字号变化导致终端布局与 `stty size` 同步）；`scrollback` 经查 NSH 源码 `term/mod.rs:613` 为创建 emulator 时 `props.scrollback.get_untracked()`，故配置变更下次挂载生效、不打断当前会话（已写入 `README.md`/`DESIGN.md`/代码注释）。
+  - `Config.test.tsx` 8 项 + `Watcher.test.tsx` 5 项 + `Runtime.test.tsx` 3 项通过。
+- **CRT 主题切换（`app/terminal/crt.ts`、`app/ui/StatusBar.tsx`、`app/locales/app.yml`、`app/.visual/{ThemeEntry,AmberApp,IceApp}.tsx`）**：
+  - 按 `scanline-uiux/src/tokens.json` 精确引入 amber（背景 `#0F0D08`）与 ice（背景 `#080D11`）的 ANSI 0–15；`setTheme` 为全量替换（实测部分 `cssVars` 会丢其他 token），故从 `theme.json` 导入完整主题并合并覆盖 `light`/`dark` 的 `term` 与 `ansi-0..15`；`phosphor` 调 `setTheme(null)` 恢复默认；`tsconfig.json` 加 `resolveJsonModule: true`。
+  - 仅重映射终端面与 16 色 palette，不改变 chrome tokens，也不重映射 256/24-bit 直通色。`applyCrtTheme` 放在 runtime 异步回调/事件中，避免 NSH debug「signal was written in an effect」警告。
+  - StatusBar 主题标签 i18n（`Phosphor CRT` / `Amber CRT` / `Ice CRT`，en/zh-CN）；`Settings.test.tsx` 验证切换三个主题与标签，并通过 `viewStyle("id:terminal-surface")` 与 `spanStyle` 校验终端背景及 ANSI 1/2 实际颜色在 phosphor/amber/ice/恢复 phosphor 下切换（`crtPalette` 为测试数据源）；GTK probe 像素确认 palette 切换（amber `#C9503C/#C9A227/#8A7BB8`、ice `#E06C75/#5FD3A8/#5B8DEF`）；`Capture.test.tsx` 增加 `current-amber.png`、`current-ice.png`（1240×710 light en-US），重采全部六张并解码确认背景像素。
+- **回滚缓冲验证（`app/terminal/ScrollbackHarness.tsx`、`ScrollbackFixture*.tsx`、`Scrollback.test.tsx`）**：
+  - 默认 1000 行上限（写入 1200 行保留 1000+screen 范围，first/last 连续）、配置 `scrollback=40` 截断到 40+screen、`scrollback=0` 仅保留屏幕；因容量是挂载参数，三个入口分别挂载验证，避免误测「动态 prop 生效」。
+  - 真实 App（`App.tsx`）验证：底部跟随新输出；`app.wheel` 向上滚到顶部后后台 `LATE_OUTPUT` 不改变视口，等待 1.2s 仍停驻顶部；滚回底部显示期间输出；输入命令后恢复跟随。
+- **输入延迟基线（`app/ext/scanline-native/src/pty.rs`、`app/terminal/LatencyFixture.tsx`、`Latency.test.tsx`）**：
+  - 新增 `#[ignore]` release 基准（`cd app/ext/scanline-native && cargo test --release latency_benchmark -- --ignored --nocapture`，`/bin/sh`，每项 200 样本）：`keystroke_echo` min 0.036 / p50 0.043 / p95 0.052 / p99 0.072 / max 0.143 / mean 0.044 ms；`shell_builtin_roundtrip` min 0.057 / p50 0.064 / p95 0.076 / p99 0.110 / max 0.195 / mean 0.067 ms（Linux 无头开发机，release；code 复审后重跑，超时等待生效）。
+  - TSX 管线（QuickJS debug + `Pty` + 流式 `TextDecoder` + `Terminal.write`，`LatencyFixture.tsx` 内 Date.now 聚合平均）：多次运行 echo 0.300–0.851ms、command 0.650–1.890ms；`Latency.test.tsx` 断言宽松回归门禁 echo < 5ms、command < 10ms（可捕获旧 5ms 轮询回归）。
+  - 局限：未测显示帧绘制（60Hz 一帧上限 ≈16.7ms 仅作参考）与 Windows ConPTY/DirectWrite 真机数据（发布前实测）；headless 测试 API `keyboard.press` 自带约 100ms 调度开销，不能作为端到端延迟数字（已记录于 README）。
+- **文档与截图**：`app/README.md`（结构/配置/复制粘贴/回滚/延迟命令与基线/测试数）、`app/DESIGN.md`（三主题/配置/复制粘贴 motion inventory 与验证）、`docs/screenshots/README.md`（amber/ice 与六张说明，刷新日期 2026-12-28）、`docs/STATUS.md`、`docs/gtd/next-actions.md`、`docs/changelog.md` 同步；截图：`current-{light,dark,compact,zh-CN,amber,ice}.png`。
+- **安全复审（security-reviewer，2026-12-28）**：未发现 High/Critical；3 Medium + 3 Low 已修复/评估：
+  - M1（括号粘贴跟踪与真实 VT 解析分歧）：`PasteModeTracker` 改为流式解析状态，支持多参数 DECSET；code 复审进一步对齐 NSH 内置 vte 状态机（OSC/DCS 由 ESC 或 CAN/SUB 结束、CSI 数值参数/前导零/上限）；`encodePaste` 丢弃除 Tab/CR/LF 外的 C0/C1 控制字符；残余：仍为独立于 NSH 模拟器的旁路跟踪，彻底消除需上游暴露 `TerminalModes` 或宿主统一 paste 入口。
+  - M2（capability 过宽）：删除未使用的 `fs.write`，仅保留 `fs.read: ["${dataDir}"]` 与 `clipboard: true`；同 VM 扩展接入前按 ADR 0002 做宿主业务授权/审计（残余）。
+  - M3（配置无大小/行数/错误上限）：读前 `lstat` 拒绝符号链接/非常规文件并限制 64 KiB；解析限制 2000 行/4096 字符行/50 条错误；错误消息值截断到 64 字符并清理控制/bidi/零宽字符；读错误消息清理控制字符并限长 512。
+  - L1（配置错误消息控制字符）、L2（OSC 标题 C0/C1/bidi/零宽与按码点截断）已修复；L3（选中即复制的敏感内容风险、剪贴板超大文本无上限）作为 Xshell 风格设计接受并记录残余。
+- **代码复审（code-reviewer，2026-12-28）**：复审 2026-12-28 新增 TSX/配置/基准改动，10 项发现全部处理：
+  1. `PasteModeTracker` 按 NSH 内置 vte 状态机重写（CSI 数值参数/前导零/多参数/private marker/intermediates/长度与数量上限、OSC/DCS/SOS/PM/APC 字符串由 ESC 或 CAN/SUB 结束、RIS 复位），修正原先错误的 OSC/DCS 测试并补 CAN/SUB 与 vte 字符串/数值参数用例（`Paste.test.tsx` 9 项）。
+  2. 配置未知转义清洗为 `unknown escape` 安全文本，`pushError` 统一清洗所有错误消息；补测试。
+  3. `ConfigWatcher` 读错误恢复后即便文本未变也重新解析并触发 `onChange`/`onErrors` 以清除旧错误；补 Watcher/Runtime 恢复测试。
+  4. release `latency_benchmark` 增加 `wait_output_timeout` 与 echo 每样本 2s deadline，超时/关闭/错误均失败而非挂起；Windows 上跳过 POSIX shell 基准。
+  5. 配置行数统计忽略末尾换行产生的空行，补 2000/2001 边界测试。
+  6. `startSettings` 以引用计数共享单 watcher（多 `TerminalScreen` 挂载互不顶替、最后卸载才停），`startSettingsWith` 替换/停用清理 `activeWatcher` 且 `stop` 幂等；`path === null` 不遗留 watcher。
+  7. CRT 测试改为校验终端 Surface 背景与 ANSI 实际颜色（`viewStyle("id:terminal-surface")` + `spanStyle`，覆盖 phosphor/amber/ice/恢复；`crtPalette` 为数据源；`Surface` 增加 `testID` 透传）。
+  8. `Clipboard.test.tsx` 增加禁用括号模式后右键粘贴换行立即执行用例（`bind 'set enable-bracketed-paste off'`），括号模式多行等待 Enter 仍覆盖。
+  9. OSC 标题清理改为按码点循环并在收集 256 个保留码点后立即停止，避免全量物化；`isUnsafeTitleChar` 保持原规则。
+  10. `Runtime.test.tsx` 改为手动 `schedule` 确定性驱动；移除 `SettingsFixture`/`ScrollbackHarness` 未用按钮；`Latency.test.tsx` 宽松阈值（5/10ms）保持不变（实测 0.30/0.65ms，低风险残余）。
+- **最终验证（Linux 无头，`app/`）**：
+  - `nsh check`：`scanline-native` 构建通过，TypeScript 0 错误。
+  - `nsh build`：`App.tsx` 70.8 KB js / 130.0 KB bytecode / 1 asset，无 warning。
+  - `nsh test`：**45 项（44 通过 + 1 跳过 release 基准；7 Rust 通过 + 37 TS）**通过——Rust：7 项通过 + `latency_benchmark` 跳过；TS：`App` 5、`Settings/Config` 8、`Settings/Watcher` 5、`Settings/Runtime` 3、`Terminal/Clipboard` 2、`Terminal/Latency` 1、`Terminal/Paste` 9、`Terminal/Scrollback` 2、`Terminal/Settings` 1、`Ui/Controls` 1。
+  - release 基准重跑（`/bin/sh`，200 样本）：`keystroke_echo` p50 0.043ms / p99 0.072ms；`shell_builtin_roundtrip` p50 0.064ms / p99 0.110ms。
+  - GTK 截图采集：`xvfb-run -a nsh test .visual/Capture.test.tsx --target linux --headless` 1/1 通过，六张 PNG 覆盖并查看（amber/ice 背景像素分别为 `#0F0D08`/`#080D11`）；code 复审仅加 `testID` 与内部修复，无可见 UI 变化，截图沿用。
+- **残余 / 后续**：app id 仍占位 `com.example.scanline`（待用户）；`scrollback` 配置变更下次挂载生效（上游 emulator 创建参数）；输入延迟未含显示帧绘制与 Windows 真机；security 与 code reviewer 已完成本轮复审（code 10 项已修复），perf/design 尚未复跑；`Latency.test` 维持 5/10ms 门禁（实测余量约 10x/15x，极端高负载可能需复跑）；括号粘贴旁路跟踪与 capability 共享 Access 为已知残余；原生 `Pty` 授权/审计边界、Windows Job Object、signal 退出码、字节精确 `write_bytes` 仍待后续；打包按裁决发布前处理。
+- **未改动**：`.zcode/workflows/uiux-regression-qa.dwf.ts`、`scanline-uiux/`、官方 `.claude/skills/nsh/`；所有改动未提交（等待用户验收）。
+
 ## 2026-12-27 — 🛡️ M1 reviewer 结论修复、PTY 第二轮硬化与清洁截图
 
 - **触发**：用户指示 reviewer 的 EOF 是临时问题可继续跑；网络恢复后 code / security / perf reviewer 均产出结论，按其结论完成一轮硬化并重跑门禁与截图。
