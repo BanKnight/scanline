@@ -3,6 +3,53 @@
 > 项目变更 / 交付 / 规则进化的**唯一流水账**（倒序追加）。
 > 当前状态快照见 [STATUS.md](STATUS.md)；待办见 [gtd/next-actions.md](gtd/next-actions.md)；会话交接见 [handoff/current.md](handoff/current.md)。
 
+## 2026-12-27 — 🧭 M0 范围调整：取消 Android/Windows 出包可行性验证
+
+- **用户裁决（2026-12-27）**：Android/Windows 出包可行性已由市场证明，不再作为 M0 验证项。
+- 同步删除 `docs/feature-roadmap.md` M0 的「Android 样例 APK 可行性与 Terminal 元素连 SSH」条目与 Windows 结论中的「打包」、`docs/gtd/next-actions.md` 的 Android APK 可行性条目、`docs/STATUS.md` 的 Android 出包风险；`AGENTS.md`「开发反馈与验收分离」、`docs/gtd/projects/m0-tech-validation.md` 与 `docs/handoff/current.md` 改为仅保留 ConPTY / DirectWrite / 性能 / 目标宿主行为验收，注明出包可行性不单列验证。
+
+## 2026-12-27 — 🧩 nshpkg 宿主路径验证：激活 / UI slot / 命令注册 / 升级回滚 / 持久化
+
+- **尖刺结构（`/tmp/nsh-host-ext-spike`）**：
+  - TSX 宿主 `com.example.scanlinehost`：`nsh.json` 声明 `extensions: { api: "1.0", roots: [root.pub] }` 与 capabilities（`fs.read` 包目录、`network.hosts` `api.example.com`）；`App.tsx` 启动调用 `Extensions.activate(api)`，宿主自建 registry（`commands.register(owner, { id, title, run })`、`ui.slot(owner, slot, id, text)`，均返回 disposer；另有 `record`/`report` 事件），按钮用 `fs/promises.readFile` 读取包字节后 `Extensions.install(bytes)` / `Extensions.uninstall(id)`，UI 用 signal 展示 slots/commands/extensions/events/reports/last-result。
+  - 扩展工程 `extensions/{tools-v1,tools-v2,tools-bad,clock-v1,cap-v1,cap-bad}` 用 `nsh publish --extension --host com.example.scanlinehost --api 1.0` 与 release 密钥/证书签成 `packages/*.nshpkg`。宿主 `.nsh/out/bundle.js` 由 `nsh build` 生成。
+  - Rust 测试 `/tmp/nsh-host-ext-spike/host-test/tests/host_ext.rs`：`Bundle::read` 宿主 bundle，注入 `updater_config` JSON、`support_dir`、`ui_sets = [nsh_base::registry()]`，启动前调用 `nsh_engine::updates::extensions_to_run(&mut bundle, None, Some(support_dir), &host_profile(&ui_sets))`，再 `nsh_testing::Headless::start`。首次编译 5m56s，`cargo test --test host_ext` **2/2 通过（1.12s）**。
+- **生命周期 / 回滚 / 多插件隔离（测试 1）**：
+  - 启动 `Extensions.activate` 返回 `[]`；安装 tools v1 → `{ok:true}`，slot `statusbar.left=Tools v1`、命令 `scanline.greet`、`Extensions.list()` 为 `tools@1:trial`，执行命令返回 `hello from v1`。
+  - 升级 tools v2 → 旧 disposer 先运行再激活 v2（事件 `tools-v1:down` → `tools-v2:up`），slot 切换到 `Tools v2`，命令返回 `hello from v2`，状态 `tools@2:trial`。
+  - 升级 tools bad（build 3 `throw new Error("v3-boom")`）→ 失败：`Extensions.install` resolve `{ok:false,error:Error: v3-boom}`（同时引擎上报扩展错误，Headless `press` 将其作为 `the app threw: Error: v3-boom` 抛出）；回滚先调用 v2 disposer、v3 激活失败后重新激活 v2（事件 `tools-v2:down` → `tools-v3:up` → `tools-v2:up`），slot/命令保持 v2，命令仍返回 `hello from v2`，列表恢复 `tools@2:trial`。
+  - 安装 clock v1 → 与 tools 共存（slot `statusbar.left=Tools v2,statusbar.right=Clock`，命令 `scanline.greet,scanline.time`，`scanline.time` 返回 `CLOCK-1`）；卸载 tools → 只移除 tools 的 slot/命令/扩展（事件 `tools-v2:down`），clock 保留且 `scanline.time` 仍返回 `CLOCK-1`，`scanline.greet` 变 `missing:scanline.greet`。
+- **capability 行为与边界（测试 1）**：
+  - cap-v1 仅声明 `network.hosts=["api.example.com"]`：`fetch("https://evil.example.com/")` 被拒 `ERR_ACCESS_DENIED`；`fetch("https://api.example.com/")` 通过 capability 门后因 headless 无网络栈失败（`Network request failed: this host has no network stack`，非 `ERR_ACCESS_DENIED`）；`readFile` 读取宿主授权目录 `/tmp/nsh-host-ext-spike/packages/...` 成功（`fs:unexpected-ok`）。证实官方 Extension 运行时**共享宿主 `Access`**，扩展自己声明的 capability 不做运行时收窄。
+  - cap-bad 声明 `network.hosts=["evil.example.com"]` 超出宿主声明：`Extensions.install` 直接 reject（`it declares network.hosts beyond what the app may reach`），未进入 `Extensions.list()`。即 capability 仅在安装/加载时做 ceiling 校验。
+- **重启持久化与启动加载（测试 2）**：
+  - 安装 tools v1 后正常退出，`support_dir/<app_id>/updates/extensions/tools/current.nshpkg` 保留；同一 `support_dir` 重启并调用 `extensions_to_run` 后，启动 `Extensions.activate(api)` 返回 `[{"id":"com.example.scanlinehost.tools","ok":true}]`，`Extensions.list()` 为 `tools@1:running`，slot/命令恢复，`scanline.greet` 返回 `hello from v1`。
+  - 对照：不调用 `extensions_to_run`、仅 `Engine::start` 时不会加载磁盘扩展（`activated:[]`、无 slot/命令）。嵌入宿主 launcher 必须先调用 `updates::extensions_to_run`（或走 `updates::launch` 路径）。
+- **对 Scanline 宿主 API 的结论**：
+  - `Extensions.activate(api)` 把同一个 `api` 对象传给所有扩展，不携带插件 id；UI slot 与命令注册必须由 Scanline 自建 registry（如 `commands.register(owner, cmd)` / `ui.slot(owner, slot, ...)` 返回 disposer，升级/卸载经 cleanup 回滚），扩展需自行传入 owner id 或由宿主另行绑定；同 VM 信任模型下自报 id 可伪造，不能作为安全边界。
+  - 扩展声明的 capability 只约束安装 ceiling，运行时与宿主共享 `Access`；Scanline 侧对敏感能力（fs/网络/命令执行/凭证）的业务授权与审计必须在宿主 API 中单独检查并记录，不能依赖扩展声明。
+  - `Extensions.install` 对验证/ceiling 拒绝会 reject Promise，对激活失败 resolve `{ok:false,error}` 并回滚上一代；`Extensions.uninstall` 调用 disposer 后删除磁盘状态；扩展激活/清理期间禁止重入 `install`。
+  - 宿主 `nsh.json` `fs.read` 绝对路径在 `nsh check` 报 Windows 警告（Windows 上 grants nothing），正式宿主应使用 `${dataDir}` 或应用内相对路径；`updates_dir(support_dir, app_id)` 为 `<support_dir>/<app_id>/updates`，而运行期安装写入 `<data_dir>/updates`，launcher 与 `EngineConfig` 的 `support_dir`/`data_dir` 必须按 `<support_dir>/<app_id>` 对应，否则重启找不到扩展。
+  - Windows 目标宿主行为仍待 Windows 实机确认；资源限制（扩展数量/注册项上限/禁用重载 UI）不在本轮。
+- **磁盘**：本轮后 `~/.cargo/targets/shared-deps` 约 9.6G（新增约 1G），测试 crate target 缓存约 429M，根分区 59G 余约 16G。
+- **文档同步**：更新 `docs/gtd/next-actions.md`（`nshpkg` 项）、`docs/STATUS.md`、`docs/gtd/projects/m0-tech-validation.md`、`docs/handoff/current.md`。
+- **未改动**：`.zcode/workflows/uiux-regression-qa.dwf.ts`、`scanline-uiux/`、官方 `.claude/skills/nsh/`。
+
+## 2026-12-27 — 🔌 portable-pty / mixed nshm PTY 桥接与 TSX Terminal 端到端验证
+
+- **portable-pty 独立尖刺（`/tmp/nsh-terminal-spike/tests/portable_pty.rs`）**：新增 `portable-pty = "0.9.0"`（Linux 下 `native_pty_system()` 为 `UnixPtySystem`，Windows 为 `ConPtySystem`）。`cargo test --test portable_pty` 2/2 通过（首次编译 2m57s，测试 0.18s）：真实 `/bin/bash --noprofile --rcfile … -i` 经 `openpty` + `spawn_command` 启动，`try_clone_reader` 读线程 + `take_writer` 双向通信，`stty size` 初始 `24 20`，`master.resize(40×24)` 后 `24 40`，`sh -c 'exit 42'` 经 OSC 133 D 得到退出码 42 且 `child.wait()` 非成功；`/bin/sh` 子进程 `kill()` 后 `/proc/{pid}` 消失。结论：`portable-pty` 0.9.0 在 Linux 真实 PTY 上的 spawn/读写/resize/退出/终止路径可用；Windows ConPTY 仍需实机验收。
+- **mixed nshm `Pty` 桥接尖刺（`/tmp/nsh-mixed-pty-spike`）**：
+  - `ext/nsh-mixed-pty-spike-native/src/lib.rs`：`#[native_module("nsh-mixed-pty-spike-native")]` 注册 `#[class] Pty`，同步方法 `new` / `spawn(program, args, env, cols, rows)` / `write(Vec<u8>)` / `drain() -> Vec<u8>` / `resize` / `close` + `#[getter] pid`；`Drop` 调 `close`。`spawn` 用 `openpty` → `CommandBuilder` → `spawn_command`，立刻 `drop(pair.slave)` 让子进程退出时读到 EOF，读线程把输出写入 `Arc<Mutex<VecDeque<u8>>>`；`close` 先 `child.kill()` + `wait()` 再释放 writer/master。移除未使用的 `nsh-base` 依赖后 `nsh check` 无 warning、无类型错误。
+  - **测试证据（Linux headless，debug 4/4）**：`App.test.tsx` 3 项——① 单会话 roundtrip/resize/退出码 42/close 后 `pid=null`；② 两个 `Pty` 实例独立输出、独立 resize（一个 40×24 另一个仍 24×20）、关闭一个不影响另一个继续执行命令；③ 吞吐/输入延迟基准：1,048,681 字节在 debug 80–123ms（约 8.1–12.5 MiB/s，多次运行有波动），20 次命令往返平均 5.2–5.3ms。`Terminal.test.tsx` 1 项——TSX `<Terminal>` + Rust `Pty` 端到端：`TextDecoder({stream:true})` 解码 `drain()` 后经 `TerminalRef.write(string)` 上屏，`onData` 回写 PTY，`onResize` 调 `pty.resize`；断言 headless 布局 `54×17` 传入 `stty size`、`echo HELLO_$((20+2))` 输出 `HELLO_22` 出现在 Terminal 文本快照。
+  - **release 证据**：`nsh test --release`（首次 release runner 编译约 8m26s）3/3 通过：roundtrip 80ms、双会话 132ms、基准 1,048,681 字节 79ms（12.66 MiB/s）、平均往返 5.2ms；`Terminal.test.tsx` 1/1 通过（6.1s）。输入往返 5.2ms 为测试轮询粒度 5ms 的下限，不代表真实推送延迟；后续产品应改为事件/帧驱动而非 JS 轮询。
+- **发现与边界**：
+  - TSX `TerminalRef` 只有 `write(data: string)`，无 `write_bytes`；mixed TSX 路径需在 JS 侧用流式 `TextDecoder` 把 PTY 字节解码为字符串，跨 chunk 的 UTF-8 可正确拼接，非法字节变为 U+FFFD；若需字节精确（任意非 UTF-8/二进制、查询应答原样）必须走 Rust `TerminalApi::write_bytes`。`onData`/`onResize` 事件在 TSX 侧可用。
+  - `<Terminal>` 必须参与 flex 布局（Terminal 自身和父容器加 `class="flex-1"`），否则 headless 下不会触发布局/`onResize`（首版漏加时 `pty-size` 一直为 `none`）。
+  - 当前 `Pty` 输出缓冲为无界 `VecDeque`，TSX 不 drain 会持续增长；产品化需加上限/背压策略。当前尖刺测试硬编码 Linux `/bin/bash` 与 `/tmp` rc 文件，Windows 需改为 PowerShell/cmd 与 ConPTY 实机验证。
+  - 磁盘：release 构建后 `~/.cargo/targets/shared-deps` 约 8.6G，根分区 59G 中余约 18G；首次编译/切 profile 仍需监控空间。
+- **文档同步**：更新 `docs/gtd/next-actions.md`（PTY 项进度与余项）、`docs/STATUS.md`（风险/焦点/磁盘）、`docs/gtd/projects/m0-tech-validation.md`（当前阶段）、`docs/handoff/current.md`。
+- **未改动**：`.zcode/workflows/uiux-regression-qa.dwf.ts`、`scanline-uiux/`、官方 `.claude/skills/nsh/`。
+
 ## 2026-12-27 — 🧭 插件信任模型定案、TSX 无编译边界与 Windows 文档确认
 
 - **插件隔离模型定案（用户拍板）**：接受 NSH 官方 Extension 与宿主同 VM、共享 `Access`、无每插件沙箱的现状——签名包按宿主代码同等信任，安装属于用户选择；capability ceiling 与 Scanline 宿主侧业务授权仍在原生层检查；更强隔离（独立引擎 mini app / 其他沙箱）作为可选增强移入 `docs/gtd/someday.md`。同步修订 `docs/decisions/0001-plugin-architecture.md`、`AGENTS.md`、`docs/feature-roadmap.md`（特性 29、M0、决策记录 7）、`docs/STATUS.md`、`docs/gtd/next-actions.md`、`docs/gtd/projects/m0-tech-validation.md`、`docs/handoff/current.md`，删除 `docs/gtd/inbox.md` 中已裁决的待处理条目。

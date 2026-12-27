@@ -1,10 +1,10 @@
 # 当前状态（current.md — 滚动更新）
 
-> 最后更新：2026-12-27（插件信任模型定案 + 无编译边界 + Windows 文档确认 + OSC 133 暂缓）
+> 最后更新：2026-12-27（nshpkg 宿主路径验证：激活 / UI slot / 命令注册 / 升级回滚 / 持久化）
 
 ## 一句话状态
 
-Harness、架构裁决（ADR 0001）、官方 `nsh` skill、`dev-loop` 验证循环与 M0 优先级均已落地；Linux 无头工具链（GTK4 / Xvfb / clang / Rust 1.101 / `huacnlee/cargo`）已补全，TSX、mixed、GTK headless 回路均已验证；M0 内置模拟器能力清单已完成 Linux 实测与自定义 ANSI 配色验证（web PNG 像素），插件内核 Cordis 与 `nshpkg` 签名/capability 门已验证，官方 Extension 无每插件沙箱已按签名信任模型接受（隔离为可选增强）；Linux PTY ↔ Terminal 数据通路、OSC 133 解析/块存储原型与真实 bash 端到端已验证，Windows 项（ConPTY、DirectWrite/连字、Win32 交互）已完成文档确认；OSC 133 剩余集成按用户指示后续再看；下一步为 `portable-pty`/mixed nshm 封装与 ConPTY、多会话、release 基准、`nshpkg` 宿主路径与 Windows 实机验收。
+Harness、架构裁决（ADR 0001）、官方 `nsh` skill、`dev-loop` 验证循环与 M0 优先级均已落地；Linux 无头工具链（GTK4 / Xvfb / clang / Rust / `huacnlee/cargo`）已补全，TSX、mixed、GTK headless 回路均已验证；M0 内置模拟器能力清单已完成 Linux 实测与自定义 ANSI 配色验证（web PNG 像素），插件内核 Cordis、`nshpkg` 签名/capability 门与官方 Extension 宿主路径（activate、UI slot/命令注册、升级回滚、多插件隔离、持久化、ceiling 校验）已验证，官方 Extension 同 VM 共享宿主 `Access` 已按签名信任模型接受（隔离为可选增强）；Linux PTY ↔ Terminal 数据通路、`portable-pty 0.9.0`、mixed nshm `Pty` 桥接（单/双会话、resize、debug/release 吞吐与延迟）与 TSX `<Terminal>` 端到端已验证；OSC 133 解析/块存储原型与真实 bash 端到端已验证，Windows 项（ConPTY、DirectWrite/连字、Win32 交互、目标宿主）已完成文档确认；OSC 133 剩余集成按用户指示后续再看；下一步为 ConPTY Windows 实机验收、插件宿主资源限制与 Windows 实机验收。
 
 ## 本 session 焦点
 
@@ -24,9 +24,12 @@ Harness、架构裁决（ADR 0001）、官方 `nsh` skill、`dev-loop` 验证循
 - 完成自定义 ANSI 配色尖刺（`/tmp/nsh-terminal-tsx-palette`）：web PNG 像素确认 16 色 `palette` 索引顺序覆盖、`38;5;196` cube 原值、`38;5;2` 走 palette、`38;2;12;34;56` 24-bit 原值及默认前景/背景/光标；TUI cells JSON 颜色字段只给近似命名/属性，精确 RGB 用 web PNG/真平台。
 - 完成真实 bash OSC 133 → PTY → Terminal/BlockStore 端到端尖刺：bash 集成脚本（`PROMPT_COMMAND` A/D、`PS1` B、`PS0` C，关闭 bracketed paste）经真实 PTY 输入两条命令，原始字节 tee 到 `bash-osc133-transcript.bin` 并送入 NSH Terminal；`/tmp/nsh-block-spike` 读取真实 transcript 分片解析出 prompt/command/output/exit 0 与 42（5/5 tests）；发现 bash 默认 `CSI ?2004h/l` 与 B 位置影响归属，控制序列清洗仍待处理。
 - Extension 宿主探针（`/tmp/nsh-ext-install-spike`）：`nsh test` 下 `Extensions.install` 需先 `Extensions.activate`，随后因 dev bundle 无 `updater_config` 报 `the app has no valid host extension configuration`；运行期安装/激活需 packaged app 或 Rust engine 带 `updater_config` 的 bundle。
+- 完成 `nshpkg` 宿主路径尖刺（`/tmp/nsh-host-ext-spike`）：TSX 宿主自建 `commands.register(owner, cmd)` / `ui.slot(owner, slot, id, text)` registry（返回 disposer）并通过 `Extensions.activate(api)` 启动；6 个 `nsh publish --extension` 签名扩展包；Rust `Headless` 测试 2/2 通过（1.12s）验证安装 v1→升级 v2（旧 disposer 先跑）、v3 激活失败回滚恢复 v2、clock 多插件共存与单独卸载隔离、capability ceiling 拒绝（cap-bad）与运行时共享宿主 `Access`（cap-v1 未声明 fs 仍读宿主授权目录）、重启后 `updates::extensions_to_run` 加载 `current.nshpkg` 以 `@running` 激活；证据见 changelog。
 - 用户 2026-12-27 拍板/指示：接受官方 Extension 同 VM、无每插件沙箱（签名信任模型，用户选择安装；隔离为可选增强）；Windows 项先以官方文档/资料确认；OSC 133 后续再看。
 - 完成无编译开发边界调研：NSH TSX 标准模块的 `process` 仅管道子进程（`run`/`spawn`），`Terminal` 不启动程序；纯 TSX 可无编译开发 UI/插件/解析（mock/replay 字节源），真实 PTY/ConPTY 需小型 Rust nshm 编译一次（mixed/Rust app，TSX 热更新）；Windows x64 纯 TSX 打包文档称使用预构建 runner + `windows-linker`、无需 Rust/VS，mixed 需 Rust + VS Build Tools + Windows SDK。
 - 完成 Windows 文档确认：NSH Windows 使用 Win32 + Direct2D + DirectWrite（Windows 10 1809+）；DirectWrite 支持 OpenType 高级排版；Terminal 仅 `fontFamily`/`fontSize`/`lineHeight`，无连字/font-feature prop，`nsh-core` 有 `font_feature_settings` 但 Terminal 未应用；ConPTY 文档确认 `CreatePseudoConsole`/`ResizePseudoConsole`/`ClosePseudoConsole` + `PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE`，`portable-pty` Windows `NativePtySystem = ConPtySystem`；Win32 交互（键盘/IME/标题栏/菜单/托盘/全局快捷键）见 NSH Windows 文档与 `nsh/desktop`，实机行为仍待 Windows 验收。
+- 完成 `portable-pty 0.9.0` 独立尖刺（`/tmp/nsh-terminal-spike/tests/portable_pty.rs`）：`cargo test --test portable_pty` 2/2 通过（spawn bash、`stty size` 24×20→24×40、`exit 42` 经 OSC 133 D、`kill` 后子进程清理）。
+- 完成 mixed nshm `Pty` 桥接尖刺（`/tmp/nsh-mixed-pty-spike`）：`#[native_module]` + `#[class] Pty`（`spawn`/`write`/`drain`/`resize`/`close`/`pid` getter，`Drop` 关闭；slave 在 spawn 后即 drop，读线程写入无界 `VecDeque`）；`nsh check` 无 warning、无类型错误。debug 4/4 通过：单会话 roundtrip/resize/退出码、双会话独立、1 MiB 吞吐（debug 8.1–12.5 MiB/s）与平均往返 5.2ms（5ms 轮询粒度）；release 3/3 通过（12.66 MiB/s，79ms）。新增 TSX `<Terminal>` + `Pty` 端到端（`TerminalApp.tsx`/`Terminal.test.tsx`）debug+release 均通过：流式 `TextDecoder` → `ref.write(string)`、`onData` → PTY、`onResize` → `stty size` 匹配 headless 布局 `54×17`；发现 Terminal 需 `class="flex-1"` 才会触发布局/`onResize`，TSX `TerminalRef` 无 `write_bytes`（非法字节会变 U+FFFD）。
 
 ## 关键决策（本阶段不可丢）
 
@@ -35,6 +38,7 @@ Harness、架构裁决（ADR 0001）、官方 `nsh` skill、`dev-loop` 验证循
 - **全插件化**：内核只留 NSH host / TSX runtime / `nshpkg` 加载与信任桥接 + 组合内核（service / inject / typed events / effects / commands）+ 原生终端热路径 + 信任持久化底座；第一方功能同走公开扩展 API。
 - **插件分层**：第三方 `nshpkg`（TSX/QuickJS/capabilities）只扩展、不替换内核或核心服务；核心 service 替换仅授予可信内置插件或明确授权场景；热路径不经过插件边界；长期会话/PTY/块日志归原生存活。
 - **插件隔离（2026-12-27 拍板）**：接受官方 Extension 同 VM、共享 `Access`、无每插件沙箱——签名包按宿主代码同等信任，安装是用户选择；capability ceiling 与 Scanline 宿主业务授权照常检查；更强隔离（独立引擎 mini app/其他沙箱）作为可选增强。
+- **Extension 宿主契约（2026-12-27 实测）**：`Extensions.activate(api)` 把同一个 `api` 对象交给所有扩展、不携带插件 id；UI slot/命令注册由 Scanline 自建 registry 并返回 disposer（扩展自报 owner id 在同 VM 下可伪造，不作为安全边界）；扩展声明的 capability 仅安装期 ceiling 校验，运行时共享宿主 `Access`，敏感能力业务授权/审计必须在宿主 API 单独检查；重启加载需嵌入 launcher 调 `updates::extensions_to_run`（或走 `updates::launch`），且 `support_dir`/`data_dir` 需按 `<support_dir>/<app_id>` 对应。
 - **TSX 无 PTY（2026-12-27 调研）**：TSX `process` 仅管道、无 PTY/ConPTY；`Terminal` 由应用接字节源。纯 TSX 可无编译开发 UI/插件/解析；真实 PTY 由小型 Rust nshm 桥接并编译一次，保持小而稳定。
 - **OSC 133 后续再看（2026-12-27 用户指示）**：解析/块存储与 bash 端到端原型保留；余下 shell 集成、控制序列清洗、块 UI、Windows/ConPTY 暂缓，不作为当前 M0 阻塞项。
 - **组合语义**：借鉴 Cordis / DeepSeek Harness（service definition/provider/consumer、inject、typed events 派发模式、reversible effects、profile/bundle/layer、durable/live/capability 事件域）；M0 实测 Cordis 核心能否跑在 NSH QuickJS 下，否则做轻量 TS 内核。
@@ -43,23 +47,23 @@ Harness、架构裁决（ADR 0001）、官方 `nsh` skill、`dev-loop` 验证循
 - **官方 skill**：NSH 开发/评估先加载 `.claude/skills/nsh/SKILL.md` 及其 `references/`。
 - **远程桌面**：排期待定，不列入当前 v1.0 强制清单；保留会话类型插件化接缝。
 - **推进优先级（2026-12-26 拍板；2026-12-27 更新）**：先完成三个 M0 核心裁决（内置模拟器缺口——OSC 133 已应用层解决、Terminal + ConPTY、插件内核 + `nshpkg` 宿主路径），OSC 133 剩余集成后续再看；再补插件契约、SSH 栈、shell integration、信任层 ADR。
-- **开发与验收分离**：当前开发机为 Linux 无头；日常用 headless / tui / web / Xvfb GTK 快反馈，Windows 仍是 M0–M3 唯一验收平台；web/TUI/headless 不能作为 ConPTY、DirectWrite、Windows 打包与性能的验收证据。
+- **开发与验收分离**：当前开发机为 Linux 无头；日常用 headless / tui / web / Xvfb GTK 快反馈，Windows 仍是 M0–M3 唯一验收平台；出包可行性不单列验证（市场已验证，2026-12-27 用户裁决）；web/TUI/headless 不能作为 ConPTY、DirectWrite 与性能的验收证据。
 - **TSX 优先、少编译**：开发期大多数 UI/插件/交互/策略逻辑走 TSX；Rust nshm 只承载原生热路径与平台能力；mixed 模式下 TSX 热更新、Rust 改动重编译重启；“少编译”不等于跳过 `nsh check` / `nsh build`；界面改动必须看截图或 cell 快照。
 - **验证矩阵**：`.claude/skills/dev-loop/SKILL.md` 记录验证阶梯、无头人工预览、mock/replay 字节源、Windows CI/远程机验收边界。
 
 ## 进度
 
-- **已完成**：ADR 0001 已提交（`601fb19`）；官方 `nsh` skill 与 Rust 构建策略已提交（`8863244`）；远程桌面改待定与 M0 优先级已落文档并提交；AGENTS.md、feature-roadmap、STATUS、GTD、changelog、decisions 索引、handoff 均已同步。
-- **已完成（本 session，未提交）**：新增 `dev-loop` skill；AGENTS.md 增补开发与验收分离、TSX 优先/少编译原则；STATUS、GTD、M0 项目档案、feature-roadmap（M0 与平台策略决策 3）、changelog、handoff 已同步 Linux 无头策略与 M0 环境标签；Linux 无头 TSX 最小回路已安装并验证（证据见 changelog）；Linux 无头工具链已补全（GTK4 / Xvfb / clang / Rust / `huacnlee/cargo`）；GTK headless、mixed check/test 通过。
-- **进行中**：M0 下一步——`portable-pty`/mixed nshm 封装、多会话与 release 延迟/吞吐基准、ConPTY 实机；`nshpkg` 宿主激活/UI slot/命令注册与多插件生命周期/回滚；Windows 实机验收（ConPTY、DirectWrite/连字、Win32 交互、打包/性能）。OSC 133 剩余集成按用户指示后续再看。
-- **待办**：`docs/gtd/next-actions.md` 的 `@m0-tech-validation`（内置模拟器余项、NSH Terminal + ConPTY、`nshpkg` 宿主路径、配色/连字/鼠标缺口确认、Android 可行性；命令块 OSC 133 暂缓）。
+- **已完成**：ADR 0001 已提交（`601fb19`）；官方 `nsh` skill 与 Rust 构建策略已提交（`8863244`）；远程桌面改待定与 M0 优先级、插件信任模型定案、TSX 无编译边界与 Windows 文档确认已提交（`da97490`）；Linux 无头 TSX/mixed/GTK 回路、Terminal 尖刺、Cordis、`nshpkg`、OSC 133/块存储与配色尖刺均已验证（证据见 changelog）。
+- **已完成（未提交）**：`portable-pty 0.9.0` 独立尖刺；mixed nshm `Pty` 桥接；TSX `<Terminal>` + `Pty` 端到端（debug+release）；`nshpkg` 宿主路径（`/tmp/nsh-host-ext-spike` Rust Headless 2/2：activate/UI slot/命令注册/升级回滚/多插件隔离/卸载/持久化/ceiling/共享 Access 验证）；对应 changelog/GTD/STATUS/M0 档案/handoff 已同步。
+- **进行中**：M0 下一步——ConPTY Windows 实机集成（PowerShell/cmd 测试路径）、桥接产品化硬化（输出缓冲上限/背压、事件驱动替代 JS 轮询）；插件宿主注册表资源限制与 owner id 防伪边界、正式宿主 `${dataDir}`/`support_dir` 对接；Windows 实机验收（ConPTY、DirectWrite/连字、Win32 交互、性能、目标宿主行为）。OSC 133 剩余集成按用户指示后续再看。
+- **待办**：`docs/gtd/next-actions.md` 的 `@m0-tech-validation`（内置模拟器余项、NSH Terminal + ConPTY、`nshpkg` 宿主路径余项、配色/连字/鼠标缺口确认；命令块 OSC 133 暂缓）。
 
 ## 阻塞 / 风险
 
 - NSH 内置模拟器能力边界：已实测确认 OSC 133/鼠标上报被忽略、无 reflow、标题/响铃正常，自定义 ANSI 配色（16 色 palette、256/24-bit）经 web PNG 验证，TSX 无结构化网格/逐 cell 样式访问；Windows DirectWrite/连字与 Win32 交互已做文档确认，实机仍待 Windows 验收。上游 issue #3701 已有 sloosh 鼠标上报同诉求评论（issue 仍关闭/deferred），reflow 无现成 issue；是否新提鼠标/reflow issue/PR 待确认；OSC 133 后续再看。
-- Linux PTY ↔ Terminal 数据通路与真实 bash integration → PTY tee → Terminal/BlockStore 端到端已验证（`libc::openpty`，含 resize、非法/分段 UTF-8、1.49MB debug 约 1.9s）；ConPTY 接口与 `portable-pty` Windows `ConPtySystem` 已文档确认；`portable-pty` 封装、mixed nshm 桥接、多会话、release 延迟/吞吐和 ConPTY 实机未验证。
-- Cordis 核心兼容性已验证；`nshpkg` 签名/校验与 capability 门已验证；官方 Extension 无每插件沙箱已按签名信任模型接受；`nsh test` dev host 无 `updater_config`，`Extensions.install` 报 `the app has no valid host extension configuration`；宿主激活 / UI slot / 命令注册 / 多插件生命周期与卸载重载回滚仍需 packaged app 或 Rust engine 路径验证。
-- Linux 无头开发机根分区余约 229M（`~/.cargo/targets/shared-deps` 约 5.0G、`~/.cargo/registry` 约 435M）；后续 Rust 编译前需清理构建缓存或扩容；`9router` compose 文件与 4.3M 数据目录仍在 `/home/deploy/docker/9router`。
+- Linux PTY ↔ Terminal 数据通路、`portable-pty 0.9.0`、mixed nshm `Pty` 桥接（单/双会话、resize、退出码、debug/release 吞吐与延迟）及 TSX `<Terminal>` 端到端已验证；OSC 133 解析/块存储与真实 bash integration → PTY tee → Terminal/BlockStore 端到端已验证；ConPTY 接口与 `portable-pty` Windows `ConPtySystem` 已文档确认；余下 ConPTY Windows 实机验收、输出缓冲上限/背压、事件驱动替代 5ms 轮询、TSX `TerminalRef.write(string)` 的字节精确边界。
+- Cordis 核心兼容性已验证；`nshpkg` 签名/校验与 capability 门已验证；官方 Extension 无每插件沙箱已按签名信任模型接受；宿主路径 Linux 已验证（`/tmp/nsh-host-ext-spike` 2/2），余下注册表资源限制（扩展/命令/slot 上限、禁用/重载 UI、owner id 伪造边界）、正式宿主路径配置与 Windows 目标宿主行为；`nsh test` dev host 无 `updater_config`，运行期安装需 Rust engine/packaged app 路径。
+- Linux 无头开发机根分区 59G，当前余约 16G（`~/.cargo/targets/shared-deps` 约 9.6G、宿主测试 target 缓存约 429M、`~/.cargo/registry` 约 435M）；后续 Rust 编译前需检查余量并按需清理；`9router` compose 文件与 4.3M 数据目录仍在 `/home/deploy/docker/9router`。
 - 本机无法运行 `--target windows`；Windows 真平台验收需接入远程 Windows 机或 CI runner。
 
 ## 易丢的关键上下文
@@ -69,11 +73,14 @@ Harness、架构裁决（ADR 0001）、官方 `nsh` skill、`dev-loop` 验证循
 - M0 路线图只写裁决范围；具体动作与勾选在 GTD。
 - 当前尚无实现代码；`.codegraph/` 尚未建立。
 - `nsh` 安装在 `~/.nsh/bin/nsh`（已链接到 `~/.local/bin/nsh`）；TUI/Web runtime 在 `~/.nsh/runtime/{tui,web}`；可复用 Chromium 在 `~/.cache/ms-playwright/chromium-1223/chrome-linux64/chrome` 或 `chromium_headless_shell-1223/.../chrome-headless-shell`。
-- Rust 工具链需在命令中 `. "$HOME/.cargo/env"` 才能找到 `~/.cargo/bin/cargo`（Bash 新会话默认 PATH 不含）；`huacnlee/cargo` 共享构建产物在 `~/.cargo/targets/shared-deps`。
-- `/tmp/nsh-hello` 是最小 TSX 验证 app（非项目代码），含 `App.tsx`、`App.test.tsx`、`shot.test.tsx` 与截图产物；`/tmp/nsh-mixed-hello` 是 mixed 模板验证 app；`/tmp/nsh-terminal-spike` 是 M0 Terminal 模拟器能力尖刺 app（`tests/term.rs` + `tests/pty.rs`）；`/tmp/nsh-cordis-spike` 是 Cordis 插件内核尖刺 app（vendor/cordis.js 由 `bun build` 打成单文件）；`/tmp/nshpkg-spike` 是 `nshpkg` 签名/capability 尖刺 app（含 keys/ 与 cap.test.tsx）；`/tmp/nshpkg-ext-spike` 是官方 Extension 包尖刺；`/tmp/nsh-block-spike` 是 OSC 133 解析/块存储原型（`blocks.ts` + `blocks.test.tsx`）；`/tmp/nsh-terminal-tsx-palette` 是自定义 ANSI 配色尖刺（`App.tsx` + `palette.test.tsx`，web 产物 `palette.bin` PNG）；`/tmp/nsh-terminal-spike/tests/pty.rs` 的 bash 尖刺会把真实 PTY transcript 写到 `/tmp/nsh-terminal-spike/bash-osc133-transcript.bin` 供 TSX parser 测试读取；`/tmp/nsh-ext-install-spike` 是 `Extensions.install/activate` 探针。
-- 工作区有未提交改动：`AGENTS.md`、`.claude/skills/dev-loop/SKILL.md`、`docs/STATUS.md`、`docs/gtd/next-actions.md`、`docs/gtd/projects/m0-tech-validation.md`、`docs/feature-roadmap.md`、`docs/handoff/current.md`、`docs/changelog.md`。
+- Rust 工具链需在命令中 `. "$HOME/.cargo/env"` 才能找到 `~/.cargo/bin/cargo`（Bash 新会话默认 PATH 不含）；`huacnlee/cargo` 共享构建产物在 `~/.cargo/targets/shared-deps`；独立 Rust 测试 crate 可把 `nsh-testing`/`nsh-base` 预编译产物复用（首次 5m56s，之后数秒）。
+- `/tmp/nsh-hello` 是最小 TSX 验证 app（非项目代码），含 `App.tsx`、`App.test.tsx`、`shot.test.tsx` 与截图产物；`/tmp/nsh-mixed-hello` 是 mixed 模板验证 app；`/tmp/nsh-terminal-spike` 是 M0 Terminal 模拟器能力尖刺 app（`tests/term.rs` + `tests/pty.rs`）；`/tmp/nsh-cordis-spike` 是 Cordis 插件内核尖刺 app（vendor/cordis.js 由 `bun build` 打成单文件）；`/tmp/nshpkg-spike` 是 `nshpkg` 签名/capability 尖刺 app（含 keys/ 与 cap.test.tsx）；`/tmp/nshpkg-ext-spike` 是官方 Extension 包尖刺；`/tmp/nsh-block-spike` 是 OSC 133 解析/块存储原型（`blocks.ts` + `blocks.test.tsx`）；`/tmp/nsh-terminal-tsx-palette` 是自定义 ANSI 配色尖刺（`App.tsx` + `palette.test.tsx`，web 产物 `palette.bin` PNG）；`/tmp/nsh-terminal-spike/tests/portable_pty.rs` 是 portable-pty 独立尖刺；`/tmp/nsh-mixed-pty-spike` 是 mixed nshm `Pty` 桥接与 TSX Terminal 端到端尖刺（`ext/nsh-mixed-pty-spike-native/src/lib.rs`、`App.test.tsx`、`TerminalApp.tsx`、`Terminal.test.tsx`；bash 集成脚本在 `/tmp/nsh-bash-osc133.rc`）；`/tmp/nsh-terminal-spike/tests/pty.rs` 的 bash 尖刺会把真实 PTY transcript 写到 `/tmp/nsh-terminal-spike/bash-osc133-transcript.bin` 供 TSX parser 测试读取；`/tmp/nsh-ext-install-spike` 是 `Extensions.install/activate` 探针。
+- `/tmp/nsh-host-ext-spike` 是 `nshpkg` 宿主路径尖刺：宿主 `App.tsx`/`nsh.json`/`.nsh/out/bundle.js`；扩展源码 `extensions/{tools-v1,tools-v2,tools-bad,clock-v1,cap-v1,cap-bad}/`；签名包 `packages/*.nshpkg`（key/cert 复用 `/tmp/nshpkg-spike/keys/`）；Rust 测试 `host-test/Cargo.toml` + `host-test/tests/host_ext.rs`，运行命令：`. "$HOME/.cargo/env" && cd /tmp/nsh-host-ext-spike/host-test && cargo test --test host_ext -- --nocapture`。测试启动前需 `nsh_engine::updates::extensions_to_run(&mut bundle, None, Some(support_dir), &nsh_engine::host_profile(&ui_sets))`，`cfg.support_dir = Some(root)`，宿主写入 `<root>/<app_id>/updates`。
+- 工作区有未提交改动（本轮 nshpkg 宿主验证文档同步）：`docs/changelog.md`、`docs/gtd/next-actions.md`、`docs/STATUS.md`、`docs/gtd/projects/m0-tech-validation.md`、`docs/handoff/current.md`；另新增 handoff 快照 `docs/handoff/snapshots/20261227-1554.md`（未追踪）。
 
 ## 提醒
 
 - 守 AGENTS.md 全局底线；开干前看 docs/gtd/next-actions.md，现状看 docs/STATUS.md。
 - 到达里程碑、阶段收尾或感知将 compact 时，主动 /handoff save；变更记 docs/changelog.md。
+
+> 最后更新：2026-12-27（触发：nshpkg 宿主路径 spike 完成，同步文档并归档上一版 handoff）

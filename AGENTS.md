@@ -24,7 +24,7 @@
 - **定位**：六平台原生（非 Electron）、MIT 开源、BYOK/本地优先 AI、免订阅、CRT 美学作为第一设计语言的终端。
 - **技术栈基线**：Rust + NSH 原生外壳 + 平台原生文字引擎 + NSH 内置 `Terminal` 模拟器（Rust + `vte`；缺口时才经 `TerminalEmulator` swap API 接入成熟库）+ portable-pty（ConPTY）+ huacnlee/cargo（NSH 官方推荐的 Cargo 替代；跨项目共享 Rust 构建产物并限制 build 目录体积）+ 可插拔 AI 后端。
 - **平台策略**：Windows 为唯一验收平台；M0–M3 仅 Windows 交付，之后按 macOS/Linux → Web → Android → iOS 铺开。当前开发机为 Linux 无头环境：日常可用 headless / web / TUI 验证通用层，但不能替代 Windows 真平台验收。
-- **开发反馈与验收分离**：无头 Linux 负责快反馈；Windows 负责真平台验收。web/TUI/headless 不能作为 ConPTY、DirectWrite、Windows 打包与性能的验收证据。
+- **开发反馈与验收分离**：无头 Linux 负责快反馈；Windows 负责真平台验收。出包可行性不单列验证（市场已验证，2026-12-27 用户裁决）；web/TUI/headless 不能作为 ConPTY、DirectWrite 与性能的验收证据。
 - **TSX 优先、少编译**：开发期大多数 UI、插件、交互与策略逻辑用 TSX 完成；Rust nshm 只承载原生热路径与平台能力，保持小而稳定。mixed 模式下 TSX 热更新，Rust 改动需重编译重启；“少编译”不等于跳过 `nsh check` / `nsh build`。headless 只证明行为，涉及界面的改动必须看截图或 cell 快照。操作矩阵见 `.claude/skills/dev-loop/SKILL.md`。
 - **TSX 无 PTY，真实会话需小型 Rust nshm**：NSH TSX 标准模块的 `process` 仅提供管道子进程（`run`/`spawn`），内置 `Terminal` 不启动程序；纯 TSX 可无编译开发 UI、插件、解析与策略（用 mock/replay 字节源驱动 Terminal），真实 PTY/ConPTY 由 Rust nshm 桥接承担、需一次编译并保持小而稳定。
 - **产品骨架**：命令块（OSC 133）是所有 AI 特性的数据地基；信任基础设施 = 差异预览 → 本地审批 → 可撤销白名单 → 审计回放；微内核 + 全插件化（ADR 0001）：第一方功能同走公开扩展 API，第三方插件走 NSH `nshpkg` 签名 TSX/QuickJS/capabilities 且只扩展不替换核心服务（官方 Extension 与宿主同 VM、无每插件沙箱，按签名信任与用户选择接受；隔离作为可选增强），VT 解析/网格/块存储/渲染留在原生热路径、不经过插件边界；agent 分屏只承载第三方 agent，不做自家 agent。
