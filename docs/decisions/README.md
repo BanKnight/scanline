@@ -12,3 +12,4 @@
 ## 当前 ADR
 
 - [0001-plugin-architecture.md](0001-plugin-architecture.md) — NSH 官方能力优先与全插件化架构（已接受）
+- [0002-plugin-host-contract.md](0002-plugin-host-contract.md) — 插件宿主契约与信任层（已接受）

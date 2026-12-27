@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "packages": [
+    {
+      "name": "scanline-native",
+      "version": "0.1.0",
+      "path": "ext/scanline-native",
+      "module": "scanline-native"
+    }
+  ]
+}

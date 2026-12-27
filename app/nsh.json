@@ -1,0 +1,15 @@
+{
+  "name": "Scanline",
+  "id": "com.example.scanline",
+  "version": "1.0.0",
+  "build": 1,
+  "theme": "theme.json",
+  "capabilities": {
+    "windows": true
+  },
+  "dependencies": {
+    "scanline-native": {
+      "path": "ext/scanline-native"
+    }
+  }
+}

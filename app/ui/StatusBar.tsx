@@ -1,0 +1,83 @@
+import { horizontalSizeClass, Text, View } from "nsh";
+import { t, type TranslationKey } from "nsh/i18n";
+
+export type SessionStatus = "starting" | "running" | "exited" | "failed";
+
+export interface StatusBarProps {
+  /** Lifecycle state of the terminal session. */
+  status: SessionStatus;
+  /** Child process id, or 0 before spawn. */
+  pid: number;
+  /** PTY columns. */
+  cols: number;
+  /** PTY rows. */
+  rows: number;
+  /** Exit code when the child process exited; null or 0 shows no detail. */
+  exitCode: number | null;
+  /** Spawn or runtime error text, when the session failed. */
+  error: string;
+}
+
+const STATUS: Record<SessionStatus, { dot: string; labelKey: TranslationKey }> = {
+  starting: { dot: "bg-warning", labelKey: "status.starting" },
+  running: { dot: "bg-success", labelKey: "status.running" },
+  exited: { dot: "bg-ink-3", labelKey: "status.exited" },
+  failed: { dot: "bg-danger", labelKey: "status.failed" },
+};
+
+const isRegular = () => horizontalSizeClass() === "regular";
+
+/** Bottom status strip: session state at the left, PTY size at the right. */
+export function StatusBar(props: StatusBarProps) {
+  return (
+    <View class="h-(--statusbar-h) shrink-0 flex-row items-center justify-between gap-2 border-t border-sep bg-elevated px-3">
+      <View class="flex-1 flex-row items-center gap-2" style={{ minWidth: 0 }}>
+        <View
+          role="status"
+          accessibilityLiveRegion="polite"
+          class="flex-row items-center gap-2"
+          style={{ minWidth: 0 }}
+        >
+          <View
+            class={`size-2 shrink-0 rounded-(--r-capsule) transition-colors duration-[120ms] motion-reduce:transition-none ${STATUS[props.status].dot}`}
+          />
+          <Text class="shrink-0 text-(length:--text-caption) text-ink-2">
+            {t(STATUS[props.status].labelKey)}
+          </Text>
+          <If when={props.exitCode}>
+            {(code) => (
+              <Text class="text-(length:--text-caption) text-ink-2">
+                {t("status.exitCode", { code: code() })}
+              </Text>
+            )}
+          </If>
+          <If when={props.error}>
+            {(message) => (
+              <Text
+                class="truncate text-(length:--text-caption) text-ink-2"
+                style={{ minWidth: 0 }}
+              >
+                {message()}
+              </Text>
+            )}
+          </If>
+        </View>
+        <If when={props.pid > 0 && isRegular()}>
+          <Text class="shrink-0 text-(length:--text-caption) text-ink-2">
+            {t("status.pid", { pid: props.pid })}
+          </Text>
+        </If>
+      </View>
+      <View class="shrink-0 flex-row items-center gap-3">
+        <Text class="text-(length:--text-caption) text-ink-2">
+          {props.cols} × {props.rows}
+        </Text>
+        <If when={isRegular()}>
+          <Text class="text-(length:--text-caption) text-ink-2">
+            {t("theme.phosphorCrt")}
+          </Text>
+        </If>
+      </View>
+    </View>
+  );
+}

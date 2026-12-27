@@ -14,6 +14,8 @@
 
 ## 二、特性列表(按优先级分层)
 
+> **跨切面要求（2026-12-27 用户要求）**：界面支持多语言（NSH `locales/` + `t()`，当前 en / zh-CN，可扩展）与响应式布局（按窗口宽度 / `horizontalSizeClass` 自适应，RTL 随 locale）；所有里程碑交付均需满足。
+
 ### P0 — MVP 必备(v0.1)
 
 | # | 特性 | 依据 | 说明 |
@@ -72,11 +74,13 @@
 > **构建顺序不变**(P0 → P1 → P2,地基逻辑不可跳过),变的只是「什么时候对外宣布」。
 > 风险对冲:为避免「发布太晚、反馈太迟」,Alpha A 起即建 3–5 人 dogfood 圈,反馈闭环照常运转。
 
-### M0 — 技术验证尖刺(现在,1–2 周当量,**Windows 验收;Linux 无头可先验通用层**)
-**目的:在写正式代码前,用一次性 spike 裁决风险。通用层可先在 Linux 无头环境用 headless / tui / web / Xvfb GTK 预验证;ConPTY、DirectWrite、Win32 宿主与性能等 Windows 真平台结论必须在 Windows 上取得(远程机或 CI runner)。执行动作与勾选见 `docs/gtd/next-actions.md` 的 `@m0-tech-validation`;本节只定义裁决范围。**
+### M0 — 技术验证尖刺(现在,1–2 周当量,**Linux 无头验证**)
+**目的:在写正式代码前,用一次性 spike 裁决风险。当前开发机为 Linux 无头环境,通用层用 headless / tui / web / Xvfb GTK 验证;Windows 真机实测(ConPTY、DirectWrite、Win32 宿主与性能等)延后到发布前再议,不作为 M0 或当前开发的阻塞项(2026-12-27 用户裁决)。执行动作与勾选见 `docs/gtd/next-actions.md` 的 `@m0-tech-validation`;本节只定义裁决范围。**
 - NSH 内置 Terminal 元素 + PTY/ConPTY 接线:重输出场景测延迟与吞吐,验证 `write_bytes` 与非 UTF-8 字节分片
 - NSH 内置模拟器能力边界:OSC 133（已确认走应用层 tee + 解析器，集成后续再看）、鼠标上报、结构化网格/文本访问、自定义 ANSI 配色、连字;确认缺口是否触发 `TerminalEmulator` swap 成熟库
 - 插件体系:NSH `nshpkg` 第三方加载 / capability 收窄 / 多插件生命周期;官方 Extension 无每插件沙箱已接受（签名信任模型，隔离为可选增强）;组合内核能否复用 Cordis 核心或需轻量自建
+
+> 2026-12-27 用户裁决：Windows 真机实测统一延后到发布前再议，不阻塞 M1–M3 的开发推进；以下各里程碑中的 Windows 真机验收项在发布前补齐（发布时再商量细节）。
 
 ### M1 = Alpha A「First light」(内部,**仅 Windows**)
 P0 九项(打包仅 Windows)。不公开发布;自用 + dogfood 圈。出口标准:Windows 上开发者愿意拿它当日常 shell 窗口,延迟预算达标。
@@ -115,11 +119,12 @@ iOS、图片协议四项全支持、kitty keyboard protocol、SSH 主机库(含�
 
 1. **移动端与发布门槛**(2026-11-08 拍板):**Android 首要支持、进发布门槛**——APK 直接分发无商店审核,发布门槛最低;iOS 因 App Store 审核/开发者账号费用,发布后跟进。
 2. **完整性承诺**(2026-11-08 拍板,2026-11-09 扩充,2026-12-26 调整):**最终版本(v1.0)必须完整**,除远程桌面排期待定外,P2 特性无一豁免。图片协议/键盘协议/SSH vault(含文件/隧道/会话类型)/同步/HUD 为「发布后 → v1.0 强制清单」,不是可选 fast-follow,不允许无限期拖延。远程桌面排期待定，不列入 v1.0 强制清单。
-3. **平台策略**(2026-11-09 拍板,2026-12-26 调整):**Windows 为唯一验收平台**——M0–M3 产品范围仍仅 Windows,达到出口标准后才逐一兼容其他平台(顺序:macOS/Linux → Web → Android;iOS 发布后跟进)。当前开发机为 Linux 无头环境,日常可用 headless / tui / web / Xvfb GTK 做通用层快反馈;但 ConPTY、DirectWrite、性能等真平台结论必须在 Windows 取得,web/TUI/headless 不能替代 Windows 验收。不做多平台产品并行开发;每进入一个新平台,以「功能对齐 + 性能预算达标」为移植完成标准。
+3. **平台策略**(2026-11-09 拍板,2026-12-26 调整,2026-12-27 更新):**Windows 为 M0–M3 的交付目标平台**——M0–M3 产品范围仍仅 Windows,达到出口标准后才逐一兼容其他平台(顺序:macOS/Linux → Web → Android;iOS 发布后跟进)。当前开发机为 Linux 无头环境,日常可用 headless / tui / web / Xvfb GTK 做通用层快反馈;Windows 真机实测(ConPTY、DirectWrite、性能等)延后到发布前再议(2026-12-27 用户裁决),不作为当前开发前置条件;web/TUI/headless 仍不能替代 Windows 真机验收证据。不做多平台产品并行开发;每进入一个新平台,以「功能对齐 + 性能预算达标」为移植完成标准。
 4. **RDP 与会话插件**(2026-11-09 拍板，2026-12-26 远程桌面排期改为待定):远程桌面（候选路线 = IronRDP）是否进入 v1.0 及排期待定，不列入当前强制清单;UU 远程作为后续扩展——会话插件机制(阶段二)就绪后,以 provider 插件形式接入;会话类型从 MVP 起走 SessionType trait 注册表,为插件化预留接缝。
 5. **全产品插件化**(2026-11-09 拍板,2026-12-26 细化):Scanline = 微内核 + 插件组成(见特性 29 与 [ADR 0001](decisions/0001-plugin-architecture.md))——第一方功能同走公开扩展 API,第三方插件走 `nshpkg` 且只扩展不替换核心服务;热路径(VT 解析/网格/块存储/渲染)留原生内核;「AI-optional」成为可能(整组 AI 插件可关闭)。
 6. **NSH 官方能力优先与不自研模拟器**(2026-12-26 拍板):默认使用 NSH 内置 `Terminal` 模拟器与 `nsh/base` / `nsh/desktop` 官方组件;不自研模拟器;仅当 M0 验证发现硬缺口时,才通过 `TerminalEmulator` swap API 接入成熟库或以原生组件逃生舱补齐。详见 [ADR 0001](decisions/0001-plugin-architecture.md)。
 7. **插件隔离模型**(2026-12-27 拍板):接受 NSH 官方 Extension 与宿主同 VM、无每插件沙箱的现状——签名包按宿主代码同等信任，安装属于用户选择；capability ceiling 与 Scanline 宿主业务授权仍在原生层检查。更强隔离（独立引擎 mini app/其他沙箱）作为可选增强，不阻塞插件体系。
 8. **OSC 133 后续再看**(2026-12-27 用户指示):OSC 133 解析/块存储与 bash 端到端原型已验证，余下 shell 集成、控制序列清洗、块 UI 与 Windows/ConPTY 侧验证暂缓，不作为当前 M0 阻塞项。
+9. **Windows 真机实测延后到发布前**(2026-12-27 用户裁决):真机实测在发布时再做，届时再商量细节；不必提前验证可行性，不作为 M0 或当前开发的阻塞项。相关验收项见 `docs/gtd/waiting.md`。
 
 > 已作废的旧决策点:标签/CRT 主题「进不进 MVP」——P2 全量视角下自然在列,无需再议。

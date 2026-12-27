@@ -3,6 +3,110 @@
 > 项目变更 / 交付 / 规则进化的**唯一流水账**（倒序追加）。
 > 当前状态快照见 [STATUS.md](STATUS.md)；待办见 [gtd/next-actions.md](gtd/next-actions.md)；会话交接见 [handoff/current.md](handoff/current.md)。
 
+## 2026-12-27 — 🛡️ M1 reviewer 结论修复、PTY 第二轮硬化与清洁截图
+
+- **触发**：用户指示 reviewer 的 EOF 是临时问题可继续跑；网络恢复后 code / security / perf reviewer 均产出结论，按其结论完成一轮硬化并重跑门禁与截图。
+- **Reviewer 结论摘要**：design 已完成（无阻塞）；security 无 High/Critical，3 Medium（`Pty` 原生 API 越过 NSH capability 边界、`CommandBuilder` 继承完整宿主环境、close lost wakeup + Unix 只 SIGHUP）与 4 Low（`nsh.json` capabilities/占位 id、`process.env.SHELL` 不可见、截图泄漏本机用户名/主机名、OSC 标题无界/size 截断）；perf 3 个重点（同步 `Pty::write` 阻塞引擎线程、8 KiB 输出分片过多 JS 往返、close lost wakeup）与复制/峰值内存/notify_all 等建议；code 18 项（close 语义、异步失败未停 PTY、spawn 失败阻塞、读错误折叠 EOF、TextDecoder 剥离 BOM、cleanup 注册位置、Button/IconButton/Surface props 快照、zh-CN 测试缺 `localeSettings`、测试缺口、README 列 web 目标等）。
+- **PTY 硬化（`app/ext/scanline-native/src/pty.rs`、`Cargo.toml`）**：
+  - `closed` 改为锁内置位 + `notify_all`，修复 close lost wakeup；读错误与 EOF 分开（`Result<Vec<u8>, String>`，TSX Promise reject）；`MAX_BUFFER` 精确分段不越界；`next_output` 每次最多返回 64 KiB；`wait_exit` 在 close 后返回 `None`。
+  - 环境安全：`spawn` 先 `env_clear()`，只注入 `ENV_ALLOWLIST`（PATH/HOME/USER/SHELL/LANG/TZ/TERM/XDG_*/Windows 必需变量等）+ 调用方白名单 env；`SSH_AUTH_SOCK`、token/API key 不再继承；`cols/rows` 经 `checked_size` 校验 `u16` 且非 0，`spawn`/`resize` 共用。
+  - 输入/生命周期：writer 独立线程 + `sync_channel(64)`，`write` 非阻塞 `try_send`（队列满/关闭返回明确错误）；spawn 后置清理走非阻塞 `abort_spawn`；Unix 上 `close` 先 `killer.kill()`，200ms 宽限后对子进程组 `SIGKILL`（`libc` 加入 unix target 依赖）；`Drop` 幂等 close；信号退出仍由 portable-pty 报 1（残余）。
+  - 新增 `libc`（unix）依赖；Rust 单测 5 → **7**（新增 env 白名单、size 校验；补 close 唤醒、close 后 push 丢弃、背压 64 KiB 分块断言）。
+- **终端壳层与 UI（`app/terminal/TerminalScreen.tsx`、`app/ui/*`）**：
+  - `cleanup` 提到组件体顶层（不再注册在 ref 回调的 owner）；`fail()` 置 stopped、关 PTY、阻止 exit 覆盖失败状态；`send` 加 stopped guard；`resize` clamp `1..=65535` 且非有限值回退；OSC 标题剥控制字符并截断 256；`TextDecoder("utf-8", { ignoreBOM: true })` 保留 BOM；默认 shell 改为平台固定值（Windows powershell.exe、macOS zsh -l、Linux bash -l），不再猜宿主 env。
+  - GTK 截图暴露真实问题：`ref` 回调里 `ref.focus()` 在终端挂载/布局前执行未生效，且 `app.type("label:Terminal", …)` 在 GTK 上按到中间提示行被判 covered；改为首次 `onLayout` 后 `terminal.focus()`，Capture 改用 `app.keyboard.press` 逐键发送（含 uppercase/Shift 映射）。
+  - `Button`/`IconButton`/`Surface` 的 props 改为 `computed`，保持响应式；`App.test.tsx` zh-CN 测试补 `localeSettings: { languages: ["zh-CN"] }`；`nsh.json` 增加最小 `capabilities: { "windows": true }`。
+- **截图与文档**：
+  - `app/.visual/Capture.test.tsx` 在终端内输入清洁命令（`PS1='scanline$ ';PROMPT_COMMAND=;printf '\033]0;Scanline\007';clear`）并等待 `scanline$`，重采 `docs/screenshots/current-{light,dark,compact,zh-CN}.png`（1236×706 / 556×596），确认无构建机用户名/主机名；`docs/screenshots/README.md` 说明清洁流程。
+  - `app/README.md` 更新测试数、移除 web/package web 目标（原生 PTY crate 仅桌面）、补 env 白名单/输入队列/分块/进程组/BOM/title/size/signal exit 等 PTY 边界与安全残余；`AGENTS.md` 刷新命令补 `. "$HOME/.cargo/env"`；`docs/STATUS.md`、`docs/gtd/next-actions.md`、`docs/handoff/current.md` 同步。
+- **最终验证（Linux 无头，`app/`）**：
+  - `nsh check`：`scanline-native` 构建通过（1.4s + 1.3s），TypeScript 0 错误。
+  - `nsh build`：`App.tsx` 41.8 KB js / 76.6 KB bytecode / 1 asset / 28ms，无 warning。
+  - `nsh test`：**13/13 通过（7.8s）**——Rust 7 项 + `App.test.tsx` 5 项 + `Controls.test.tsx` 1 项。
+  - GTK 截图采集：`xvfb-run -a nsh test .visual/Capture.test.tsx --target linux --headless` 1/1 通过（1m 4s），4 张 PNG 覆盖写入并逐张查看：prompt 为 `scanline$`、标题栏副标题为 `Scanline`、compact 隐藏副标题/PID/主题标签、zh-CN 显示「运行中」。
+- **残余 / 后续**：原生 `Pty` 仍对同 VM TSX 直接开放（第三方/agent 接入前需宿主授权与审计边界）；Windows 仍仅终止直接子进程（Job Object 待发布前）；信号退出显示 exit code 1；不测吞吐/延迟基准与部分边界（compact PTY resize、spawn 失败、BOM、Windows shell 命令、RTL）待补；web/TUI target 不支持原生 PTY crate。
+- **未改动**：`.zcode/workflows/uiux-regression-qa.dwf.ts`、`scanline-uiux/`、官方 `.claude/skills/nsh/`；所有改动未提交（等待用户验收）。
+
+## 2026-12-27 — 🌐 M1 多语言、响应式与 docs 当前版本截图
+
+- **用户要求（2026-12-27）**：支持多语言与响应式；在 `docs/` 中维护与最新版本一致的当前截图；reviewer 的 EOF 是临时问题可继续跑；字节精确 PTY 自行查文档；认可 P0 余项顺序。
+- **多语言（i18n）**：
+  - 新增 `app/locales/app.yml`（rust-i18n `_version: 2`，`en` + `zh-CN`），key 按用途命名：`titlebar.label`、`terminal.label`、`status.{starting,running,exited,failed}`、`status.exitCode`、`status.pid`、`theme.phosphorCrt`。`nsh check` 自动生成 `.nsh/types/nsh/translations.d.ts` 并校验 key/参数/缺失 locale。
+  - `TitleBar` accessible name、`StatusBar` 状态标签/PID/退出码、`Terminal` accessible label 全部改走 `nsh/i18n` 的 `t()`（JSX 绑定内调用，响应 `setLocale`/系统首选语言 `localeSettings().languages`）。`StatusBar` 的 `detail` 拆为 `exitCode: number | null` 与 `error: string`，退出码文案可随语言切换（`退出码 %{code}` / `exit code %{code}`）；`TerminalScreen` 用 `fail()` 统一错误路径。
+  - 新增测试 `shows the interface in the system language`：`open("./App.tsx", { locale: "zh-CN" })` 断言 `运行中`、`label:终端` 输入、`已退出` + `退出码 3`，且不出现英文 `Exited`/`exit code 3`。
+- **响应式**：
+  - 以 NSH `horizontalSizeClass()` 为断点（compact < 600pt / regular ≥ 600pt）：`TitleBar` 在 compact 隐藏副标题；`StatusBar` 在 compact 隐藏 PID 与主题标签，保留状态、详情与 `cols × rows`；副标题/错误详情用 `truncate`（`line-clamp` 1 + ellipsis）+ inline `minWidth: 0` 单行省略；`flex-row` 随 RTL locale 镜像。
+  - `App.test.tsx` 的桌面用例改用 `open("./App.tsx", { width: 1240, height: 710 })`（headless 默认视口为 390×844），新增 `drops secondary status details in a compact window`：默认显示 `Phosphor CRT`/`PID`，`setViewport(560, 600)` 后两者消失且保留 `Running` 与尺寸，回到 900×600 后恢复。
+  - `app/DESIGN.md` 增加 Targets 的响应式/语言规则、组件表、motion inventory 行（compact 切换即时、语言切换即时、长文本省略）、收尾验证与已知项更新；`app/README.md` 增加结构、截图刷新命令、多语言与响应式说明。
+- **docs 当前截图**：
+  - 新增 `app/.visual/Capture.test.tsx`（隐藏目录，默认 `nsh test` 不发现；真实平台 GTK 目标运行；对每个场景 `open("../App.tsx", { width, height, colorScheme, locale, localeSettings: { languages: [locale] } })`，等待运行后 `app.screenshot("../docs/screenshots/…")`）。`nsh test .visual/Capture.test.tsx --target linux --headless` 首次实测暴露：GTK 目标上仅 `locale` 不改变首选语言，需同时传 `localeSettings.languages`，已修复。
+  - 生成并核对 `docs/screenshots/current-light.png`、`current-dark.png`（1236×706）、`current-compact.png`（556×596）、`current-zh-CN.png`（1236×706）；像素确认 light chrome `(247,247,250)`/term `(12,12,14)`、dark chrome `(35,35,39)`/term `(10,10,12)`；compact 图无副标题/PID/主题标签；zh-CN 图状态条为「运行中」。新增 `docs/screenshots/README.md` 记录文件、环境与刷新方式。
+  - `AGENTS.md` 增加「多语言与响应式」大局记忆、`docs/screenshots/` 目录索引与「当前截图同步」约定；`docs/feature-roadmap.md` 增加跨切面要求；`docs/STATUS.md` 嵌入当前截图并更新状态/风险；`docs/gtd/next-actions.md` 勾选多语言/响应式与截图维护。
+- **文档查证**：
+  - 字节精确 PTY：`nsh.dev/elements/terminal` 将 `write_bytes(&[u8])` 标注为 *(Rust)*；longbridge/nsh issue #3140 明确只在 Rust 侧提供、不改变 JS/TS `TerminalRef`（当前类型仅有 `write(string)`）。结论写入 `app/README.md`、`docs/STATUS.md` 与 GTD：TSX 保留流式 `TextDecoder`（跨 chunk UTF-8 正确，仅非法 UTF-8 变 U+FFFD）；字节精确需 Rust 侧接线或上游 API。
+  - app id：`nsh.dev/docs/packaging` / `project-structure` 说明 `id` 是本地 bundle identifier / Android package name（反向域名格式），用于 `package`/`publish`、`Storage` 与数据目录（`%APPDATA%\<id>` 等）；`com.example.` 只在打包发布时告警，不代表联网/域名/局域网访问需求。当前占位未改，待用户定案。
+- **验证（Linux 无头，`app/`）**：
+  - `nsh check`：`scanline-native` 构建通过（~0.6s），TypeScript 0 错误。
+  - `nsh build`：`App.tsx` 41.3 KB js / 74.6 KB bytecode / 1 asset / 27ms，无 warning（`truncate` 类可用；`numberOfLines` 不是 `Text` prop，改由 `truncate`/`line-clamp` 类设置）。
+  - `nsh test`：**11/11 通过（3.8s）**——Rust 5 项 + `App.test.tsx` 5 项（原 3 项改桌面视口 + zh-CN + compact）+ `Controls.test.tsx` 1 项；隐藏目录 `.visual/Capture.test.tsx` 不被默认发现。
+  - GTK 截图采集：`xvfb-run -a nsh test .visual/Capture.test.tsx --target linux --headless` 1/1 通过（18.5s），4 张 PNG 覆盖写入 `docs/screenshots/`。
+- **reviewer**：design-reviewer 此前已完成；code/security/perf 本轮重试均因网络故障未产出（code `connection reset by peer`；security/perf `unexpected EOF`），待网络恢复后在最终代码上复跑。
+- **磁盘**：根分区 59G 余约 11G（82%）；`~/.cargo/targets/shared-deps` 约 13G。
+- **未改动**：`.zcode/workflows/uiux-regression-qa.dwf.ts`、`scanline-uiux/`、官方 `.claude/skills/nsh/`；未提交（等待用户验收）。
+
+## 2026-12-27 — 🖥️ M1 终端壳层第一片：主题/UI 层、硬化 PTY 与真实 shell
+
+- **范围**：按用户「一步步完成」授权，在 `app/`（mixed app）实现 M1 终端壳层第一片；不提交，待用户醒来讨论问题与验收。
+- **主题与设计基线**：`app/theme.json` 写入全量 Scanline tokens（语义色、`on-accent`/`on-success`、ANSI 0–15、终端字体/行高/scrollback、字号、动效、尺寸）；`text-large-title--line-height` 由 36 改为 42（`30 × 1.4 = line-height-ui`）。`app/DESIGN.md` 写明目标、tokens 映射、`ui` 组件层、M1 动效清单、完成清单与已知设计权威偏差。
+- **UI 层（`app/ui/`）**：`Icon`（SVG + 语义 tone）、`Button`（`primary`/`secondary`/`ghost`/`outline`/`danger`，`sm`/`md`，`busy` 同时置 `disabled`）、`IconButton`（`ghost`/`secondary`，`sm`/`md`/`lg`）、`Surface`、`TitleBar`（自绘 caption bar，`role="group"` + accessible name，临时 OSC 标题副标题）、`StatusBar`（polite live region 仅包 dot+label+detail）；`ControlsFixture.tsx` + `Controls.test.tsx`；`assets/icons/terminal.svg` 按 `scanline-uiux/assets/components.js` `ICONS.terminal` 重绘。
+- **终端壳层**：`App.tsx` 用 hidden titleBar + `stage-w`/`stage-h` tokens；`terminal/TerminalScreen.tsx` 按平台选默认 shell（Windows COMSPEC/powershell，macOS/Linux `$SHELL || /bin/zsh|bash -l`），`<Terminal>` 接 `onData`/`onResize`/`onTitleChange`、`cursorBlink`、`cursorClass="bg-brand"`、`px-3 py-2` 终端内边距、ANSI palette、`scrollback-default`；异步 `pumpOutput`/`watchExit` 循环 + `cleanup` 关闭，流式 `TextDecoder` 末尾 flush；状态条显示状态/PID/`cols × rows`/`Phosphor CRT` 与退出码。
+- **PTY 硬化（`app/ext/scanline-native/src/pty.rs`）**：4 MiB 有界输出缓冲 + Condvar 背压（缓冲满时读线程暂停读取，不无界增长）；`next_output`/`wait_exit` 为异步事件等待（`blocking` 移出 engine 线程），TSX 循环 await，淘汰 5ms 轮询；独立 reaper 线程收退出码；`close`/`Drop` 置 closed、kill child、唤醒所有等待者；spawn 后置错误（reader/writer）kill+wait 清理；新增 5 个 Rust 单测（缓冲先于 EOF 返回、背压在 drain 后恢复、close 唤醒 output/exit waiter、close 后 push 丢弃、退出码送达）。
+- **设计审查与修复（design-reviewer 已完成，无阻塞项）**：品牌色终端光标；终端内边距 `px-3 py-2`；标题栏图标换为设计注册表 glyph 且用 `brand` 底 + `on-success` 墨色（tokens 无 `c-on-brand`）；icon 固定 14px 以避开 `<14px` 1.6 stroke 规则；主/危按钮 hover/active 用 opacity 90/80 替代语义错误的 `primary-pressed`；secondary 按下用 `fill-search`；focus ring `ring-2 ring-primary ring-offset-2 ring-offset-base`，transition 收窄为 `[background-color,border-color,opacity,transform]` 使 ring 即时出现；busy 时置 `disabled`；状态条用 `×` 与 `Phosphor CRT`，所有次级文字改 `ink-2`，live region 不再包 PID/尺寸/主题；`text-large-title` 行高修正；`TitleBar` 用 `role="group"` + accessible name。
+- **验证（Linux 无头，`app/`）**：
+  - `nsh check`：`scanline-native` 构建通过（564ms），TypeScript 0 错误。
+  - `nsh build`：`App.tsx` 17.3 KB js / 34.7 KB bytecode / 1 asset / 17ms，无 warning（未知类 0）。
+  - `nsh test`：**9/9 通过（3.3s）**——Rust 5 个 PTY 单测；`App.test.tsx` 3 项（真实 shell `echo HELLO_$((20+2))` + `stty size` 往返、`setViewport(900,600)` 后 PTY 尺寸同步、`exit 3` 状态条显示 Exited/exit code 3）；`Controls.test.tsx` 1 项（键盘/按压回报 label）。
+  - GTK 截图验证：临时 `VisualVerify.test.tsx` 在 `xvfb-run -a nsh test … --target linux --headless` 下 2/2 通过（首次 dev host 构建 22m23s，缓存后约 30s），随后删除临时测试。产物 `/tmp/scanline-m1-light.png`、`dark.png`（1236×706）与 `/tmp/scanline-m1-controls-{light,hover,dark,focus,focus-icon}.png`。
+  - 像素核对：light chrome `(247,247,250)` / term `(12,12,14)`，dark chrome `(35,35,39)` / term `(10,10,12)`；标题图标 light `(23,162,74)=#17A24A`、dark `(90,247,142)=#5AF78E`；dark 光标块 `(90,247,142)`（light 截图捕获时处于闪烁隐藏相位）；终端首个字符 x=16（4 + 12px padding）；hover 主按钮 90% opacity；focus 环与 focus-icon 环可见且 Enter 触发按压；状态栏右侧留白约 10px。
+  - TUI cells 快照：`/tmp/scanline-m1-tui-{light,dark}.json`（113×35 cells）；TUI target 不支持 `label:Terminal`/`setViewport`，仅作初始画面留档，精确颜色不可据此判定。
+- **已知偏差 / 未决（待用户裁决，详见 `app/DESIGN.md`）**：`light.term #0C0C0E` vs `light.ansi-0 #0A0A0C`；`on-accent #FFFFFF` 在 light `primary`/`danger` 上低于 4.5:1；`--text-*--line-height` tokens 声明未消费；M1 文案为英文而原型为中文；app id 仍为占位 `com.example.scanline`；`TerminalRef.write(string)` 无 `write_bytes`（双向非 UTF-8 变 U+FFFD）；事件驱动后未重新测量吞吐/延迟。
+- **reviewer**：design-reviewer 完成并已应用主要结论；security-reviewer 与 perf-reviewer 重试均因 API `unexpected EOF` 失败，code-reviewer 重试运行 9 分钟无结论被停止（均未产出审查结论，待网络稳定后重跑；提交前建议补跑 code/security/perf 审查）。
+- **文档同步**：`docs/STATUS.md`、`docs/gtd/next-actions.md`（PTY 硬化前半勾选、M1 P0 第一片勾选与余项）、`docs/handoff/current.md`、`app/README.md`（已重写为实际结构/命令/PTY 边界）、`app/DESIGN.md`。
+- **磁盘**：根分区 59G 余约 11G（82%）；`~/.cargo/targets/shared-deps` 约 13G。
+- **未改动**：`.zcode/workflows/uiux-regression-qa.dwf.ts`、`scanline-uiux/`、官方 `.claude/skills/nsh/`。
+
+## 2026-12-27 — 🚀 ADR 0002 接受与 M1 mixed 骨架初始化
+
+- **用户确认**：按 ADR 0002 提议稿作为开发基线；M1 骨架放在 `app/` 子目录，使用 mixed 模板。`docs/decisions/0002-plugin-host-contract.md` 状态改为「已接受」，`docs/decisions/README.md` 索引同步。
+- **初始化**：`nsh init app --template mixed --name Scanline`，生成 `app/nsh.json`（`id: com.example.scanline`，依赖 `scanline-native` path）、`app/App.tsx`、`app/App.test.tsx`、`app/tsconfig.json`、`app/.gitignore`、`app/README.md`、`app/ext/scanline-native/{Cargo.toml,src/lib.rs}`；`.nsh/` 与 `target/` 由 `app/.gitignore` 排除。当前代码仍是模板占位（Counter/Badge + 默认 id），尚未接入 Scanline 设计/终端功能。
+- **验证（Linux 无头，`app/`）**：
+  - `. "$HOME/.cargo/env" && nsh check`：`scanline-native` Rust crate 构建通过（首次 2m21s），TypeScript 0 错误。
+  - `nsh test`：headless runner 构建通过（14.8s），`App.test.tsx › counts presses` 1/1 通过（27.8s）。
+  - `nsh build`：`App.tsx` bundle 成功（1.4 KB js / 3.2 KB bytecode，18ms；crate 增量构建 835ms）。
+  - 磁盘：根分区 59G 剩余约 15G（`shared-deps` 缓存继续复用，注意余量）。
+- **文档同步**：`AGENTS.md` 头部阶段、`docs/STATUS.md`（阶段/目标/焦点/模板占位状态）、`docs/gtd/next-actions.md`（M1 骨架勾选，新增 M1 P0 起步条目）、`docs/handoff/current.md`。
+- **未改动**：`.zcode/workflows/uiux-regression-qa.dwf.ts`、`scanline-uiux/`、官方 `.claude/skills/nsh/`。
+
+## 2026-12-27 — 📜 起草插件宿主契约与信任层 ADR 0002（提议）
+
+- 新增 [`docs/decisions/0002-plugin-host-contract.md`](decisions/0002-plugin-host-contract.md)（状态：提议，待用户确认），基于 `/tmp/nsh-host-ext-spike` 实测定义宿主层契约：
+  - `Extensions.activate(api)` 单一共享 `api`、无插件 id：宿主自建 registry（commands / UI slot / events / settings / themes / service provider），所有注册返回 disposer，按 owner ledger 对账；owner 自报仅作归属/诊断，不是安全边界。
+  - capability 声明只在安装/加载期做 ceiling；运行时共享宿主 `Access`。敏感操作必须走宿主 API 的 Scanline 业务授权检查 + 审计；宿主 `nsh.json` 使用 `${dataDir}` / 应用内相对路径并最小化声明。
+  - 生命周期：升级/卸载/禁用/重载走 disposer 逆序回滚；失败隔离不阻塞启动；安全模式；串行化 install/uninstall/reload；registry 资源上限可配置并测试（同 VM 下为运维边界，不是安全隔离）。
+  - 持久化与启动：embedded launcher 必须先调 `nsh_engine::updates::extensions_to_run`（或 `updates::launch`）；`updates_dir(support_dir, app_id)` 与 `EngineConfig` 的 `support_dir`/`data_dir` 对齐；host bundle 需有效 `updater_config`。
+  - 组合内核：Cordis 语义 + 宿主 API 薄适配，注册绑定到 `ctx.effect` 的可逆生命周期；事件分域，热路径不经过插件边界。
+- 同步更新 `docs/decisions/README.md` 索引与 `docs/gtd/next-actions.md` 的 `@dev-prep`（ADR 起草已勾选，待确认后起 M1 骨架）。
+- 未改动：`.zcode/workflows/uiux-regression-qa.dwf.ts`、`scanline-uiux/`、官方 `.claude/skills/nsh/`。
+
+## 2026-12-27 — ⏳ Windows 真机实测延后到发布前再议
+
+- **用户裁决（2026-12-27）**：真机实测可以在发布的时候再做，到时候再商量细节，因为没必要提前验证可行性；Windows 真机实测不再作为 M0 或当前开发的阻塞项。
+- 文档调整（保持单一事实源）：
+  - 新增 `docs/gtd/waiting.md`「发布前 Windows 真机实测」，集中收纳 `nsh run --target windows`、ConPTY、DirectWrite/连字/配色实机呈现、Win32 交互、性能与目标宿主行为等待办；从 `docs/gtd/next-actions.md` 移除这些 Windows 必验条目，新增 `@dev-prep`（当前开发准备）分组。
+  - `AGENTS.md` 平台策略与开发/验收分离、`docs/feature-roadmap.md` M0 与决策记录 3/9、`docs/STATUS.md` 阶段/风险/焦点、`docs/gtd/projects/m0-tech-validation.md`、`docs/handoff/current.md` 同步为「Linux 无头验证已完成；Windows 真机实测延后到发布前再议；当前进入开发准备」。
+  - 更新 `docs/gtd/next-actions.md`：M0 的 Linux 已验证项勾选完成，ConPTY Windows 集成/Windows 宿主行为等移入 waiting；Linux 余下工程项（PTY 桥接硬化、插件 registry 限制/正式路径）转入 `@dev-prep`。
+- 未改动：`.zcode/workflows/uiux-regression-qa.dwf.ts`、`scanline-uiux/`、官方 `.claude/skills/nsh/`。
+
 ## 2026-12-27 — 🧭 M0 范围调整：取消 Android/Windows 出包可行性验证
 
 - **用户裁决（2026-12-27）**：Android/Windows 出包可行性已由市场证明，不再作为 M0 验证项。

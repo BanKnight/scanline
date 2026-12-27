@@ -1,0 +1,37 @@
+_version: 2
+
+titlebar.label:
+  en: Window title bar
+  zh-CN: 窗口标题栏
+
+terminal.label:
+  en: Terminal
+  zh-CN: 终端
+
+status.starting:
+  en: Starting
+  zh-CN: 启动中
+
+status.running:
+  en: Running
+  zh-CN: 运行中
+
+status.exited:
+  en: Exited
+  zh-CN: 已退出
+
+status.failed:
+  en: Failed
+  zh-CN: 失败
+
+status.exitCode:
+  en: exit code %{code}
+  zh-CN: 退出码 %{code}
+
+status.pid:
+  en: PID %{pid}
+  zh-CN: PID %{pid}
+
+theme.phosphorCrt:
+  en: Phosphor CRT
+  zh-CN: Phosphor CRT
