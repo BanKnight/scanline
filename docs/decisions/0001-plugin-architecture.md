@@ -1,6 +1,6 @@
 # ADR 0001：NSH 官方能力优先与全插件化架构
 
-- **状态**：已接受（2026-12-26）
+- **状态**：已接受（2026-12-26；2026-12-27 修订插件隔离模型与 OSC 133 路径说明）
 - **范围**：模拟器与组件选型、插件化组成模型、内核边界、扩展契约、信任与生命周期
 - **关联**：`AGENTS.md` 技术栈 / 产品骨架 / nsh 风险对冲；`docs/feature-roadmap.md` 特性 12、29；`docs/gtd/next-actions.md` `@m0-tech-validation`
 
@@ -24,7 +24,7 @@ Scanline 的技术基线需要同时满足三件事：
 
 - **模拟器**：默认使用 NSH 内置 `Terminal`（`nsh/base`，Rust + `vte`，平台原生文字引擎）。Scanline **不自研模拟器**，也不把 libghostty-vt 等外部库作为默认依赖。
 - **组件**：默认使用 `nsh/base`、`nsh/desktop` 与标准模块；CRT 视觉优先用 tokens / style / Tailwind 表达。只有官方组件无法满足且经记录确认时，才使用 `Canvas`、原生组件或自定义渲染器逃生舱。
-- **兜底**：仅当 M0 实测发现 NSH 内置模拟器存在硬缺口（如 OSC 133 事件、鼠标上报、结构化网格访问或性能不达标）时，才通过官方 `TerminalEmulator` swap API 接入成熟库（如 libghostty-vt）；视图、键盘与事件仍留在 NSH `Terminal`。这属于替换 provider，不是自研模拟器。
+- **兜底**：仅当 M0 实测发现 NSH 内置模拟器存在硬缺口（如鼠标上报、结构化网格访问或性能不达标；OSC 133 已确认可走应用层原始字节 tee + 解析器，不构成 swap 理由）时，才通过官方 `TerminalEmulator` swap API 接入成熟库（如 libghostty-vt）；视图、键盘与事件仍留在 NSH `Terminal`。这属于替换 provider，不是自研模拟器。
 
 ### 2. 全插件化 = 组合层面无特权功能核心
 
@@ -35,7 +35,7 @@ Scanline 的技术基线需要同时满足三件事：
 
 **内核最小集**：
 
-1. NSH host / TSX runtime / `nshpkg` 加载与沙箱桥接
+1. NSH host / TSX runtime / `nshpkg` 加载与信任桥接
 2. 插件组合内核：service registry、依赖注入、typed events、commands、effects / disposer、生命周期
 3. 原生终端运行时：传输原语、NSH Terminal、块捕获、会话/块日志、渲染循环
 4. 信任与持久化底座：审批 / 白名单 / 审计、密钥库、设置存储
@@ -48,8 +48,9 @@ Scanline 的技术基线需要同时满足三件事：
 |---|---|---|
 | 内核 / 原生热路径 | NSH host、组合内核、原生终端运行时、信任底座 | 不经过逐字节或逐帧 JS 调用；仅通过粗粒度服务暴露 |
 | 内置插件 | 随应用构建发布的第一方功能 | 使用公开 API；可信；可按策略提供或替换核心 service |
-| 第三方插件 | `nshpkg` 签名的 TSX/TS 功能包 | 只扩展、不替换内核与核心 service；QuickJS 沙箱；capabilities 最小授权 |
+| 第三方插件 | `nshpkg` 签名的 TSX/TS 功能包 | 只扩展、不替换内核与核心 service；官方 Extension 与宿主同 VM（无每插件沙箱），按签名信任模型接受；capabilities 最小授权 |
 
+- **隔离模型（2026-12-27 用户拍板）**：接受 NSH 官方 Extension 与宿主同 VM、共享 `Access`、没有每插件沙箱的现状——签名包即信任等同宿主代码，安装是用户选择；capability 在加载期做 ceiling 校验，Scanline 宿主侧业务 capability 检查独立成立。需要更强隔离的不可信代码可选走独立引擎的 mini app/其他沙箱，作为增强能力而非当前阻塞项。
 - 第三方插件**不得**替换内核、热路径、信任/审计、密钥库或核心 service；这些替换只授予内置插件或经用户明确授权的可信包。
 - 第三方插件不能携带 Rust；所需的原生能力必须由宿主预先构建为 Rust nshm / NSH 服务，再通过受限接口暴露。
 - 签名、加载、VM 限制、语言加固与基础 capabilities 复用 NSH `nshpkg`；Scanline 在宿主侧定义更细的业务 capability 并在原生层执行检查。
@@ -111,7 +112,7 @@ Scanline 的技术基线需要同时满足三件事：
 |---|---|---|
 | 自研 `ScanlineCore` / `TerminalEmulator` | 放弃 | 长期维护成本高；终端协议与 reflow 是成熟库已解决的问题；用户明确不自研模拟器 |
 | 直接以 libghostty-vt 为默认底座 | 不作为默认 | 能力成熟，但违背 NSH 官方能力优先；保留为 M0 缺口时的 swap provider |
-| 内置 `Terminal` + 原生适配层 | 采用 | 与 NSH 平台文字引擎、IME、视图和未来平台目标一致；Scanline 聚焦 OSC 133、块存储与 AI 层 |
+| 内置 `Terminal` + 原生适配层 | 采用 | 与 NSH 平台文字引擎、IME、视图和未来平台目标一致；Scanline 聚焦 OSC 133（应用层解析）、块存储与 AI 层 |
 | 第三方插件可替换核心 service | 拒绝 | 终端持有 SSH 密钥、命令执行与会话审计，核心替换面必须受信任约束；开放扩展即可满足绝大多数需求 |
 | 第一方功能使用私有 API | 拒绝 | 会产生双轨架构与 API 腐化；第一方同走公开扩展点，确保插件契约真实可用 |
 | 直接引入 Cordis | 待 M0 验证 | 语义值得借鉴，但 NSH QuickJS 运行时兼容性和包体需实测；不兼容则实现轻量内核 |
@@ -122,13 +123,13 @@ Scanline 的技术基线需要同时满足三件事：
 
 - 模拟器与 UI 基础组件由 NSH 官方演进，Scanline 减少自研面积。
 - 插件模型有清晰的服务、事件、效果与权限边界，支持第一方和第三方统一扩展。
-- 第三方插件默认无法触达热路径与密钥库，降低生态安全风险。
+- 第三方插件默认无法触达热路径与密钥库，降低生态安全风险；隔离增强可后续以独立 mini app 补齐。
 - 会话、PTY、块日志与插件生命周期解耦，插件重载不会中断终端。
 
 **代价与待验证**：
 
-- NSH 内置模拟器的 OSC 133、鼠标上报、结构化网格能力需要 M0 实测；缺口时通过 swap API 接入成熟库。
-- `nshpkg` 多插件的 VM 隔离粒度（per-plugin vs per-view）与 capability 授予 API 需要 M0 核实；宿主侧能力检查必须独立成立。
+- NSH 内置模拟器实测已确认：OSC 133 可由应用层 tee + 解析器处理；鼠标上报与 resize reflow 存在缺口，需评估上游/swap/原生逃生舱；OSC 133 的 shell 集成与块 UI 后续再看（2026-12-27 用户指示）。
+- 官方 Extension 无每插件沙箱（同 VM、共享 `Access`），安全边界依赖签名信任、capability ceiling 与用户安装选择；需验证宿主 `updater_config` 下的激活/安装、UI slot/命令注册、卸载/重载回滚，以及 Windows 目标宿主行为。更强隔离（独立引擎 mini app/沙箱）作为可选增强另立项。
 - 插件组合内核需要自建或适配，增加了早期基础设施工作；M0 先做最小内核 spike。
 - 插件生态需要稳定的公开 API 与版本兼容策略，API 先窄后宽，避免过早承诺内部结构。
 
