@@ -17,19 +17,27 @@ import {
 } from "nsh/base";
 import { t } from "nsh/i18n";
 
+import { isLocalAiConfig } from "../ai/client";
 import type { AppConfig, CrtTheme } from "../settings/config";
 import { appConfig, startSettings } from "../settings/runtime";
 import { Icon } from "../ui/Icon";
 import { IconButton } from "../ui/IconButton";
 import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../ui/Menu";
-import { StatusBar, type SearchStatus } from "../ui/StatusBar";
+import {
+  StatusBar,
+  type AiStatus,
+  type CompletionStatus,
+  type SearchStatus,
+} from "../ui/StatusBar";
 import { Surface } from "../ui/Surface";
 import { TitleBar } from "../ui/TitleBar";
 import type { PaneDirection } from "./layout";
 import { BlocksPanel } from "./BlocksPanel";
 import { crtCursorSpec, type CrtCursorSpec } from "./crt";
+import { Palette } from "./Palette";
 import { PasteConfirm } from "./PasteConfirm";
 import { SearchOverlay } from "./SearchOverlay";
+import { clipTextEnd } from "./safeText";
 import { MAX_PANES, TerminalWorkspace } from "./workspace";
 
 const ANSI_TOKENS = [
@@ -91,6 +99,11 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
   effect(() => {
     if (props.config !== undefined) return;
     return startSettings();
+  });
+
+  // Follow live settings for ghost completion (provider/model/feature flag).
+  effect(() => {
+    workspace.configure(config());
   });
 
   let dock: DockAreaRef | null = null;
@@ -161,12 +174,16 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
     () => workspace.openSearch(),
     { when: "always", overFocused: true },
   );
+  keymap.bind(
+    "mod+k",
+    () => workspace.togglePalette(),
+    { when: "always", overFocused: true },
+  );
 
   // Ctrl+V/Cmd+V goes through paste protection (confirm before multi-line
-  // paste). While search is open its input owns paste, so the binding is
-  // only installed when no search field is active.
+  // paste). While an overlay input owns paste, the binding is not installed.
   effect(() => {
-    if (workspace.searchPanel() !== "") return;
+    if (workspace.searchPanel() !== "" || workspace.paletteOpen()) return;
     return keymap.bind(
       "mod+v",
       () => {
@@ -229,9 +246,33 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
       truncated: workspace.searchTruncated(),
     };
   });
+  const aiStatus = computed<AiStatus | null>(() => {
+    const ai = config().ai;
+    if (ai.provider === null) return null;
+    return { provider: ai.provider, local: isLocalAiConfig(ai) };
+  });
+  const completionStatus = computed<CompletionStatus | null>(() => {
+    if (
+      workspace.ghostPanel() !== workspace.focusedPanel() ||
+      workspace.paletteOpen() ||
+      workspace.searchPanel() !== "" ||
+      workspace.blocksPanel() !== ""
+    ) {
+      return null;
+    }
+    const source = workspace.ghostSource();
+    if (source === "") return null;
+    if (source === "history") return { source: "history" };
+    const ai = config().ai;
+    return {
+      source: "model",
+      provider: ai.provider,
+      local: isLocalAiConfig(ai),
+    };
+  });
 
   return (
-    <View class="flex-1 flex-col bg-base text-ink-1">
+    <View class="relative flex-1 flex-col bg-base text-ink-1">
       <TitleBar title="Scanline" subtitle={session()?.title() ?? ""} />
       <DockArea
           class="flex-1 min-h-0"
@@ -243,6 +284,7 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
             <TerminalPane
               panelId={panel.id}
               workspace={workspace}
+              config={config}
               fontSize={fontSize}
               lineHeight={lineHeight}
               scrollback={scrollback}
@@ -282,7 +324,16 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
         error={session()?.error() ?? ""}
         theme={theme()}
         search={searchStatus()}
+        ai={aiStatus()}
+        completion={completionStatus()}
       />
+      <If when={workspace.paletteOpen()}>
+        <Palette
+          workspace={workspace}
+          config={config}
+          onFocusChanged={revealFocusedSoon}
+        />
+      </If>
     </View>
   );
 }
@@ -290,6 +341,7 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
 interface TerminalPaneProps {
   panelId: string;
   workspace: TerminalWorkspace;
+  config: Accessor<AppConfig>;
   fontSize: Accessor<number>;
   lineHeight: Accessor<number>;
   scrollback: Accessor<number>;
@@ -305,8 +357,45 @@ function TerminalPane(props: TerminalPaneProps) {
   const cursorClass = computed(
     () => `${props.cursorSpec().className} ${focused() ? "" : "opacity-35"}`,
   );
+  const ghostVisible = computed(
+    () =>
+      focused() &&
+      props.workspace.ghostPanel() === props.panelId &&
+      props.workspace.ghostSuffix().length > 0 &&
+      !props.workspace.paletteOpen() &&
+      props.workspace.searchPanel() === "" &&
+      props.workspace.blocksPanel() === "" &&
+      props.workspace.pasteConfirmPanel() === "",
+  );
+  const ghostPrefix = computed(() =>
+    clipTextEnd(props.workspace.ghostPrefix(), 200),
+  );
+  const ghostSuffix = computed(() =>
+    clipTextEnd(props.workspace.ghostSuffix(), 24),
+  );
+  const ghostIsModel = computed(() => props.workspace.ghostSource() === "model");
   cleanup(() => {
     session?.detach(props.panelId);
+  });
+
+  // Tab accepts and Esc ignores only while a suggestion is visible, so the
+  // terminal keeps its normal Tab/Esc keys otherwise.
+  effect(() => {
+    if (!ghostVisible()) return;
+    const offTab = keymap.bind(
+      "tab",
+      () => props.workspace.acceptGhost(),
+      { when: "always", overFocused: true },
+    );
+    const offEsc = keymap.bind(
+      "escape",
+      () => props.workspace.dismissGhost(),
+      { when: "always", overFocused: true },
+    );
+    return () => {
+      offTab();
+      offEsc();
+    };
   });
 
   return (
@@ -335,7 +424,10 @@ function TerminalPane(props: TerminalPaneProps) {
             fontSize={props.fontSize()}
             lineHeight={props.lineHeight()}
             cursorBlink={props.cursorSpec().blink}
-            readOnly={props.workspace.pasteConfirmPanel() === props.panelId}
+            readOnly={
+              props.workspace.pasteConfirmPanel() === props.panelId ||
+              props.workspace.paletteOpen()
+            }
             cursorClass={cursorClass()}
             palette={props.palette()}
             ref={(ref) => {
@@ -347,12 +439,18 @@ function TerminalPane(props: TerminalPaneProps) {
               // out at zero.
               if (!focused()) return;
               if (props.workspace.searchPanel() === props.panelId) return;
+              if (props.workspace.paletteOpen()) return;
               if (event.bounds.size.width <= 0 || event.bounds.size.height <= 0) {
                 return;
               }
               session?.focus(props.panelId);
             }}
-            onData={(event) => session?.send(event.data)}
+            onData={(event) => {
+              const update = session?.userInput(event.data);
+              if (update !== undefined) {
+                props.workspace.noteInput(props.panelId, update);
+              }
+            }}
             onResize={(event) =>
               session?.resize(props.panelId, event.cols, event.rows)
             }
@@ -375,11 +473,45 @@ function TerminalPane(props: TerminalPaneProps) {
           }}
         />
       </If>
+      <If when={ghostVisible()}>
+        <View
+          role="status"
+          accessibilityLabel={`${t("ghost.label")}: ${props.workspace.ghostPrefix()}${props.workspace.ghostSuffix()}`}
+          class="absolute bottom-0 left-0 right-0 flex-row items-center gap-2 border-t border-term-sep bg-term-card px-3 py-1.5"
+          style={{ pointerEvents: "none" }}
+          testID={`ghost-${props.panelId}`}
+        >
+          <If when={ghostIsModel()}>
+            <Icon name="sparkles" size={12} tone="term-ink-2" />
+          </If>
+          <View class="flex-1 flex-row items-center" style={{ minWidth: 0 }}>
+            <Text
+              class="truncate font-mono text-(length:--text-caption) text-term-ink"
+              testID={`ghost-prefix-${props.panelId}`}
+            >
+              {ghostPrefix()}
+            </Text>
+            <Text
+              class="shrink-0 font-mono text-(length:--text-caption) text-term-ink-2"
+              testID={`ghost-suffix-${props.panelId}`}
+            >
+              {ghostSuffix()}
+            </Text>
+          </View>
+          <Text class="shrink-0 text-(length:--text-micro) text-term-ink-2">
+            {t("ghost.acceptHint")}
+          </Text>
+        </View>
+      </If>
       <If when={props.workspace.searchPanel() === props.panelId}>
         <SearchOverlay panelId={props.panelId} workspace={props.workspace} />
       </If>
       <If when={props.workspace.blocksPanel() === props.panelId}>
-        <BlocksPanel panelId={props.panelId} workspace={props.workspace} />
+        <BlocksPanel
+          panelId={props.panelId}
+          workspace={props.workspace}
+          config={props.config}
+        />
       </If>
       <If when={props.workspace.pasteConfirmPanel() === props.panelId}>
         <PasteConfirm panelId={props.panelId} workspace={props.workspace} />
@@ -453,6 +585,13 @@ function PaneToolbar(props: PaneToolbarProps) {
         }}
       />
       <View class="flex-1" />
+      <IconButton
+        icon="command"
+        size="md"
+        label={t("palette.open")}
+        testID={`palette-toggle-${props.tab.panel}`}
+        onPress={() => props.workspace.openPalette()}
+      />
       <IconButton
         icon="blocks"
         size="md"

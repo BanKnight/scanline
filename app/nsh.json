@@ -9,6 +9,25 @@
     "clipboard": true,
     "fs": {
       "read": ["${dataDir}"]
+    },
+    "network": {
+      "hosts": [
+        "api.openai.com",
+        "api.anthropic.com",
+        "localhost",
+        "127.0.0.1",
+        "::1"
+      ]
+    },
+    "process": {
+      "env": [
+        "SCANLINE_OLLAMA_API_KEY",
+        "SCANLINE_OPENAI_API_KEY",
+        "SCANLINE_ANTHROPIC_API_KEY",
+        "OLLAMA_API_KEY",
+        "OPENAI_API_KEY",
+        "ANTHROPIC_API_KEY"
+      ]
     }
   },
   "dependencies": {

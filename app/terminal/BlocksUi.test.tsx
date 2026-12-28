@@ -109,7 +109,8 @@ test("a running block shows Running, disables rerun, and Esc closes to the termi
   expect(app.shows("id:blocks-panel-terminal")).toBe(true);
   expect(app.texts().some((text) => text.includes("DONE_4"))).toBe(false);
 
-  // Once the block reports done, meta updates and rerun works.
+  // Once the block reports done and the shell is foreground, the prompt line
+  // recovers to a known empty line without waiting for another keypress.
   await app.type("id:terminal", `printf '${mark("133;D;0")}'${NL}`);
   await app.waitUntil(
     () =>
@@ -237,4 +238,24 @@ test("block drawer is per pane, closes on focus/search changes and fits Chinese 
   expect(panel.x + panel.width).toBeLessThanOrEqual(560);
   expect(panel.y).toBeGreaterThanOrEqual(0);
   expect(panel.y + panel.height).toBeLessThanOrEqual(600);
+});
+
+test("rerun is disabled while the prompt has text and recovers after Ctrl+C", async () => {
+  const app = await open("./../App.tsx", DESKTOP);
+  await app.waitUntil(() => app.texts().includes("Running"), { timeout: 10000 });
+
+  await app.type("id:terminal", `${fakeBlock("echo GATE_$((40+2))", "ok", 0)}${NL}`);
+  await app.press("id:blocks-toggle-terminal");
+  await app.waitUntil(() => app.shows("id:block-card-1"), { timeout: 5000 });
+  await app.waitUntil(() => app.enabled("id:block-rerun-1"), { timeout: 5000 });
+
+  // Partial prompt text would be prepended to a rerun, so rerun disables.
+  await app.type("id:terminal", "echo PARTIAL");
+  await app.waitUntil(() => app.enabled("id:block-rerun-1") === false, {
+    timeout: 5000,
+  });
+
+  // Clearing the line restores the gate without reopening the drawer.
+  await app.keyboard.press("ctrl+c");
+  await app.waitUntil(() => app.enabled("id:block-rerun-1"), { timeout: 5000 });
 });

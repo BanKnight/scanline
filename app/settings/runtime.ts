@@ -30,8 +30,48 @@ function sameConfig(a: AppConfig, b: AppConfig): boolean {
     a.fontFamily === b.fontFamily &&
     a.fontSize === b.fontSize &&
     a.lineHeight === b.lineHeight &&
-    a.scrollback === b.scrollback
+    a.scrollback === b.scrollback &&
+    sameAi(a.ai, b.ai) &&
+    sameSnippets(a.snippets, b.snippets)
   );
+}
+
+function sameAi(a: AppConfig["ai"], b: AppConfig["ai"]): boolean {
+  return (
+    a.provider === b.provider &&
+    a.endpoint === b.endpoint &&
+    a.model === b.model &&
+    a.apiKeyEnv === b.apiKeyEnv &&
+    a.ghostCompletion === b.ghostCompletion &&
+    a.explain === b.explain &&
+    a.timeoutMs === b.timeoutMs
+  );
+}
+
+function sameSnippets(a: AppConfig["snippets"], b: AppConfig["snippets"]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    const left = a[i]!;
+    const right = b[i]!;
+    if (
+      left.id !== right.id ||
+      left.name !== right.name ||
+      left.command !== right.command
+    ) {
+      return false;
+    }
+    const leftKeys = Object.keys(left.defaults).sort();
+    const rightKeys = Object.keys(right.defaults).sort();
+    if (leftKeys.length !== rightKeys.length) return false;
+    for (let k = 0; k < leftKeys.length; k += 1) {
+      const key = leftKeys[k]!;
+      if (key !== rightKeys[k] || left.defaults[key] !== right.defaults[key]) {
+        return false;
+      }
+    }
+  }
+  return true;
 }
 
 /** The largest `scanline.toml` read; protects the poll loop from log files. */

@@ -9,6 +9,96 @@ export type CrtTheme = "phosphor" | "amber" | "ice";
 
 export const CRT_THEMES: readonly CrtTheme[] = ["phosphor", "amber", "ice"];
 
+export type AiProviderKind = "ollama" | "openai" | "anthropic";
+
+export const AI_PROVIDER_KINDS: readonly AiProviderKind[] = [
+  "ollama",
+  "openai",
+  "anthropic",
+];
+
+/**
+ * Environment variables the app may read for BYOK keys. Must stay in sync
+ * with `nsh.json` `capabilities.process.env`; the key itself is never stored
+ * in `scanline.toml`.
+ */
+export const AI_KEY_ENV_NAMES: readonly string[] = [
+  "SCANLINE_OLLAMA_API_KEY",
+  "SCANLINE_OPENAI_API_KEY",
+  "SCANLINE_ANTHROPIC_API_KEY",
+  "OLLAMA_API_KEY",
+  "OPENAI_API_KEY",
+  "ANTHROPIC_API_KEY",
+];
+
+/** Key variables each provider may read; keeps a stale key env from leaking across providers. */
+export const AI_KEY_ENV_BY_PROVIDER: Readonly<Record<AiProviderKind, readonly string[]>> = {
+  ollama: ["OLLAMA_API_KEY", "SCANLINE_OLLAMA_API_KEY"],
+  openai: ["OPENAI_API_KEY", "SCANLINE_OPENAI_API_KEY"],
+  anthropic: ["ANTHROPIC_API_KEY", "SCANLINE_ANTHROPIC_API_KEY"],
+};
+
+export function apiKeyEnvAllowedForProvider(
+  name: string,
+  provider: AiProviderKind,
+): boolean {
+  return AI_KEY_ENV_BY_PROVIDER[provider].includes(name);
+}
+
+/**
+ * Remote endpoint hosts allowed by `nsh.json` `capabilities.network.hosts`.
+ * Loopback hosts are always allowed (local inference); remote hosts are tied
+ * to their provider so an OpenAI key cannot be sent to Anthropic's host or
+ * vice versa. Custom remote proxies require adding the host to the app
+ * manifest capability list as an explicit, auditable boundary change.
+ */
+export const AI_REMOTE_ENDPOINT_HOST: Readonly<Record<AiProviderKind, string>> = {
+  ollama: "",
+  openai: "api.openai.com",
+  anthropic: "api.anthropic.com",
+};
+
+export function isAllowedAiEndpointHost(hostname: string, provider: AiProviderKind): boolean {
+  if (isLoopbackHost(hostname)) return true;
+  const expected = AI_REMOTE_ENDPOINT_HOST[provider];
+  return expected.length > 0 && hostname.toLowerCase() === expected;
+}
+
+/**
+ * BYOK settings under `[ai]`. `apiKeyEnv` names an environment variable (the
+ * key itself is never stored in `scanline.toml`). `provider: null` is the
+ * guidance state: AI surfaces explain how to configure a provider instead of
+ * reporting an error.
+ */
+export interface AiConfig {
+  provider: AiProviderKind | null;
+  endpoint: string | null;
+  model: string | null;
+  apiKeyEnv: string | null;
+  ghostCompletion: boolean;
+  explain: boolean;
+  timeoutMs: number;
+}
+
+/** A palette snippet: a named single-line command template with `{{param}}`. */
+export interface SnippetConfig {
+  id: string;
+  name: string;
+  command: string;
+  /** Default values by parameter name (`[snippets.<id>] param = "value"`). */
+  defaults: Record<string, string>;
+}
+
+export const DEFAULT_AI_CONFIG: Readonly<AiConfig> = {
+  provider: null,
+  endpoint: null,
+  model: null,
+  apiKeyEnv: null,
+  ghostCompletion: true,
+  explain: true,
+  timeoutMs: 20_000,
+};
+
 /** The terminal preferences read from `scanline.toml`. `null` means unused. */
 export interface AppConfig {
   theme: CrtTheme;
@@ -16,6 +106,8 @@ export interface AppConfig {
   fontSize: number | null;
   lineHeight: number | null;
   scrollback: number | null;
+  ai: AiConfig;
+  snippets: SnippetConfig[];
 }
 
 export const DEFAULT_CONFIG: Readonly<AppConfig> = {
@@ -24,7 +116,19 @@ export const DEFAULT_CONFIG: Readonly<AppConfig> = {
   fontSize: null,
   lineHeight: null,
   scrollback: null,
+  ai: { ...DEFAULT_AI_CONFIG },
+  snippets: [],
 };
+
+export interface ConfigOverrides {
+  theme?: CrtTheme;
+  fontFamily?: string | null;
+  fontSize?: number | null;
+  lineHeight?: number | null;
+  scrollback?: number | null;
+  ai?: Partial<AiConfig>;
+  snippets?: SnippetConfig[];
+}
 
 export interface ConfigError {
   /** 1-based line in `scanline.toml`; 0 for a file-level failure. */
@@ -35,7 +139,7 @@ export interface ConfigError {
 }
 
 export interface ConfigParseResult {
-  overrides: Partial<AppConfig>;
+  overrides: ConfigOverrides;
   errors: ConfigError[];
 }
 
@@ -46,14 +150,24 @@ type Scalar =
 
 type Parsed<T> = { ok: true; value: T } | { ok: false; error: string };
 
-type ConfigKey = keyof AppConfig;
-
 const SIZE_MIN = 6;
 const SIZE_MAX = 72;
 const LINE_HEIGHT_MIN = 8;
 const LINE_HEIGHT_MAX = 96;
 const SCROLLBACK_MAX = 100_000;
 const FONT_FAMILY_MAX = 128;
+const ENDPOINT_MAX = 512;
+const MODEL_MAX = 128;
+const AI_KEY_ENV_MAX = 64;
+const AI_TIMEOUT_MIN = 1_000;
+const AI_TIMEOUT_MAX = 120_000;
+const SNIPPET_MAX_COUNT = 50;
+const SNIPPET_ID_MAX = 64;
+const SNIPPET_NAME_MAX = 128;
+const SNIPPET_COMMAND_MAX = 512;
+const SNIPPET_DEFAULT_MAX = 200;
+const SNIPPET_PARAMS_MAX = 20;
+const SNIPPET_PARAM_NAME_MAX = 32;
 const CONFIG_MAX_LINES = 2000;
 const CONFIG_MAX_LINE_LENGTH = 4096;
 const CONFIG_MAX_ERRORS = 50;
@@ -62,7 +176,7 @@ const MESSAGE_VALUE_LIMIT = 64;
 // C0/C1 controls, bidi overrides/isolates, zero-width marks, separators and
 // BOM: never useful in UI text or a font family, and dangerous in logs.
 const UNSAFE_TEXT =
-  /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/;
+  /[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/;
 
 const FLAT_KEYS: Record<string, ConfigKey> = {
   theme: "theme",
@@ -71,6 +185,21 @@ const FLAT_KEYS: Record<string, ConfigKey> = {
   line_height: "lineHeight",
   scrollback: "scrollback",
 };
+
+const AI_SECTION_KEYS: Record<string, keyof AiConfig> = {
+  provider: "provider",
+  endpoint: "endpoint",
+  model: "model",
+  api_key_env: "apiKeyEnv",
+  ghost_completion: "ghostCompletion",
+  explain: "explain",
+  timeout_ms: "timeoutMs",
+};
+
+type ConfigKey = keyof Pick<
+  AppConfig,
+  "theme" | "fontFamily" | "fontSize" | "lineHeight" | "scrollback"
+>;
 
 function keyFor(section: string, key: string): ConfigKey | null {
   if (section === "") return FLAT_KEYS[key] ?? null;
@@ -82,6 +211,56 @@ function keyFor(section: string, key: string): ConfigKey | null {
     if (key === "scrollback") return "scrollback";
   }
   return null;
+}
+
+/** Validates an AI endpoint URL: http(s), no embedded credentials/query/hash. */
+function validateEndpoint(raw: string): Parsed<string> {
+  const value = raw.trim();
+  if (value.length === 0 || value.length > ENDPOINT_MAX || hasUnsafeChars(value)) {
+    return { ok: false, error: `endpoint must be 1..${ENDPOINT_MAX} printable characters` };
+  }
+  // Whitespace inside a URL can smuggle a different request target past logs.
+  if (/\s/.test(value)) return { ok: false, error: "endpoint must not contain spaces" };
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return { ok: false, error: "endpoint must be a valid URL" };
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    return { ok: false, error: "endpoint must use http or https" };
+  }
+  if (url.username !== "" || url.password !== "") {
+    return { ok: false, error: "endpoint must not include credentials" };
+  }
+  if (url.search !== "" || url.hash !== "") {
+    return { ok: false, error: "endpoint must not include a query or fragment" };
+  }
+  if (url.protocol === "http:" && !isLoopbackHost(url.hostname)) {
+    return {
+      ok: false,
+      error: "plain http endpoints are only allowed for localhost; use https",
+    };
+  }
+  const allowedHosts = Object.values(AI_REMOTE_ENDPOINT_HOST).filter(
+    (host) => host.length > 0,
+  );
+  if (
+    !isLoopbackHost(url.hostname) &&
+    !allowedHosts.includes(url.hostname.toLowerCase())
+  ) {
+    return {
+      ok: false,
+      error: `endpoint host is not allowed (use ${allowedHosts.join(", ")}, or a loopback host)`,
+    };
+  }
+  return { ok: true, value };
+}
+
+/** Loopback hosts allowed to use plain http (local Ollama and alternates). */
+export function isLoopbackHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  return host === "localhost" || host === "127.0.0.1" || host === "::1";
 }
 
 /** Removes a `#` comment outside quoted strings. */
@@ -214,13 +393,86 @@ function displayValue(value: string): string {
   return out;
 }
 
+const SNIPPET_PARAM_RE = /\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g;
+const RESERVED_PARAM_NAMES = new Set(["__proto__", "prototype", "constructor"]);
+
+function ownValue(
+  record: Readonly<Record<string, string>>,
+  key: string,
+): string | undefined {
+  return Object.prototype.hasOwnProperty.call(record, key)
+    ? record[key]
+    : undefined;
+}
+
+/** Validates snippet template syntax and returns unique parameter names. */
+export function parseSnippetParams(command: string): Parsed<string[]> {
+  const names: string[] = [];
+  const seen = new Set<string>();
+  let error: string | null = null;
+  const remainder = command.replace(SNIPPET_PARAM_RE, (_match, name: string) => {
+    if (name.length > SNIPPET_PARAM_NAME_MAX) {
+      error = `parameter name must be at most ${SNIPPET_PARAM_NAME_MAX} characters`;
+      return "";
+    }
+    if (RESERVED_PARAM_NAMES.has(name)) {
+      error = `reserved parameter name ${name}`;
+      return "";
+    }
+    if (!seen.has(name)) {
+      if (names.length >= SNIPPET_PARAMS_MAX) {
+        error = `too many parameters (max ${SNIPPET_PARAMS_MAX})`;
+        return "";
+      }
+      seen.add(name);
+      names.push(name);
+    }
+    return "";
+  });
+  if (error !== null) return { ok: false, error };
+  if (remainder.includes("{{") || remainder.includes("}}")) {
+    return { ok: false, error: "malformed {{parameter}} placeholder" };
+  }
+  return { ok: true, value: names };
+}
+
+/** Expands `{{param}}` using defaults; unresolved params stay visible. */
+export function renderSnippet(
+  snippet: SnippetConfig,
+  values: Readonly<Record<string, string>> = {},
+): string {
+  return snippet.command.replace(SNIPPET_PARAM_RE, (_match, name: string) =>
+    ownValue(values, name) ?? ownValue(snippet.defaults, name) ?? `{{${name}}}`,
+  );
+}
+
+interface SnippetDraft {
+  id: string;
+  line: number;
+  name?: string;
+  nameLine: number;
+  command?: string;
+  commandLine: number;
+  invalidCommand?: boolean;
+  defaults: Record<string, string>;
+  defaultLines: Record<string, number>;
+}
+
+function isSnippetId(value: string): boolean {
+  return (
+    /^[A-Za-z0-9_-]{1,64}$/.test(value) &&
+    value.length <= SNIPPET_ID_MAX &&
+    !RESERVED_PARAM_NAMES.has(value)
+  );
+}
+
 /**
  * Parses `scanline.toml`. Errors do not stop the scan so a file can report
  * every bad line at once; callers must discard the result when
  * `errors.length > 0` and keep the last valid configuration.
  */
 export function parseConfigToml(text: string): ConfigParseResult {
-  const overrides: Partial<AppConfig> = {};
+  const overrides: ConfigOverrides = {};
   const errors: ConfigError[] = [];
   let truncated = false;
   const pushError = (error: ConfigError): void => {
@@ -250,6 +502,232 @@ export function parseConfigToml(text: string): ConfigParseResult {
     };
   }
   let section = "";
+  let activeSnippet: SnippetDraft | null = null;
+  let snippetSectionRejected = false;
+  let activeDefaultsOnly = false;
+  const snippetMap = new Map<string, SnippetDraft>();
+  const ai: Partial<AiConfig> = {};
+  const aiLines: Partial<Record<keyof AiConfig, number>> = {};
+  let aiTouched = false;
+
+  const errorAt = (lineNo: number, key: string, message: string): void => {
+    pushError({ line: lineNo, key, message });
+  };
+
+  const parseSnippetKey = (
+    draft: SnippetDraft,
+    key: string,
+    rawValue: string,
+    lineNo: number,
+    section: string,
+    defaultsOnly: boolean,
+  ): void => {
+    const qualified = `${section}.${key}`;
+    if (!defaultsOnly && key === "name") {
+      const scalar = parseScalar(rawValue);
+      if (!scalar.ok) {
+        errorAt(lineNo, qualified, scalar.error);
+        return;
+      }
+      if (scalar.value.kind !== "string") {
+        errorAt(lineNo, qualified, "expected a snippet name string");
+        return;
+      }
+      const name = scalar.value.value.trim();
+      if (name.length === 0 || name.length > SNIPPET_NAME_MAX || hasUnsafeChars(name)) {
+        errorAt(
+          lineNo,
+          qualified,
+          `snippet name must be 1..${SNIPPET_NAME_MAX} printable characters`,
+        );
+        return;
+      }
+      draft.name = name;
+      draft.nameLine = lineNo;
+      return;
+    }
+    if (!defaultsOnly && key === "command") {
+      const scalar = parseScalar(rawValue);
+      if (!scalar.ok) {
+        errorAt(lineNo, qualified, scalar.error);
+        return;
+      }
+      if (scalar.value.kind !== "string") {
+        errorAt(lineNo, qualified, "expected a snippet command string");
+        return;
+      }
+      const command = scalar.value.value.trim();
+      if (
+        command.length === 0 ||
+        command.length > SNIPPET_COMMAND_MAX ||
+        hasUnsafeChars(command)
+      ) {
+        errorAt(
+          lineNo,
+          qualified,
+          `snippet command must be 1..${SNIPPET_COMMAND_MAX} printable single-line characters`,
+        );
+        return;
+      }
+      const params = parseSnippetParams(command);
+      if (!params.ok) {
+        draft.invalidCommand = true;
+        errorAt(lineNo, qualified, `invalid snippet command: ${params.error}`);
+        return;
+      }
+      draft.command = command;
+      draft.commandLine = lineNo;
+      return;
+    }
+    // Any other identifier key is a parameter default for the template.
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) {
+      return;
+    }
+    if (RESERVED_PARAM_NAMES.has(key)) {
+      errorAt(lineNo, qualified, `reserved parameter name ${key}`);
+      return;
+    }
+    if (key.length > SNIPPET_PARAM_NAME_MAX) {
+      return;
+    }
+    if (draft.defaults[key] === undefined && Object.keys(draft.defaults).length >= SNIPPET_PARAMS_MAX) {
+      errorAt(lineNo, qualified, `too many parameter defaults (max ${SNIPPET_PARAMS_MAX})`);
+      return;
+    }
+    const scalar = parseScalar(rawValue);
+    if (!scalar.ok) {
+      errorAt(lineNo, qualified, scalar.error);
+      return;
+    }
+    if (scalar.value.kind !== "string") {
+      errorAt(lineNo, qualified, "expected a parameter default string");
+      return;
+    }
+    const value = scalar.value.value;
+    if (value.length > SNIPPET_DEFAULT_MAX || hasUnsafeChars(value)) {
+      errorAt(
+        lineNo,
+        qualified,
+        `parameter default must be at most ${SNIPPET_DEFAULT_MAX} printable characters`,
+      );
+      return;
+    }
+    draft.defaults[key] = value;
+    draft.defaultLines[key] = lineNo;
+  };
+
+  const parseAiKey = (key: string, rawValue: string, lineNo: number): void => {
+    const field = AI_SECTION_KEYS[key];
+    if (field === undefined) return;
+    const qualified = `ai.${key}`;
+    const scalar = parseScalar(rawValue);
+    if (!scalar.ok) {
+      errorAt(lineNo, qualified, scalar.error);
+      return;
+    }
+    const value = scalar.value;
+    if (field === "provider") {
+      if (value.kind !== "string") {
+        errorAt(lineNo, qualified, "expected a provider name");
+        return;
+      }
+      if (!AI_PROVIDER_KINDS.includes(value.value as AiProviderKind)) {
+        errorAt(
+          lineNo,
+          qualified,
+          `unknown provider ${JSON.stringify(displayValue(value.value))} (expected ${AI_PROVIDER_KINDS.join(", ")})`,
+        );
+        return;
+      }
+      ai.provider = value.value as AiProviderKind;
+      aiLines.provider = lineNo;
+      aiTouched = true;
+      return;
+    }
+    if (field === "endpoint") {
+      if (value.kind !== "string") {
+        errorAt(lineNo, qualified, "expected an endpoint URL string");
+        return;
+      }
+      const endpoint = validateEndpoint(value.value);
+      if (!endpoint.ok) {
+        errorAt(lineNo, qualified, endpoint.error);
+        return;
+      }
+      ai.endpoint = endpoint.value;
+      aiLines.endpoint = lineNo;
+      aiTouched = true;
+      return;
+    }
+    if (field === "model") {
+      if (value.kind !== "string") {
+        errorAt(lineNo, qualified, "expected a model name string");
+        return;
+      }
+      const model = value.value.trim();
+      if (model.length === 0 || model.length > MODEL_MAX || hasUnsafeChars(model)) {
+        errorAt(lineNo, qualified, `model must be 1..${MODEL_MAX} printable characters`);
+        return;
+      }
+      ai.model = model;
+      aiLines.model = lineNo;
+      aiTouched = true;
+      return;
+    }
+    if (field === "apiKeyEnv") {
+      if (value.kind !== "string") {
+        errorAt(lineNo, qualified, "expected an environment variable name");
+        return;
+      }
+      const name = value.value.trim();
+      if (!/^[A-Z][A-Z0-9_]*$/.test(name) || name.length > AI_KEY_ENV_MAX) {
+        errorAt(
+          lineNo,
+          qualified,
+          "api_key_env must be an upper-case environment variable name (max 64 characters)",
+        );
+        return;
+      }
+      if (!AI_KEY_ENV_NAMES.includes(name)) {
+        errorAt(
+          lineNo,
+          qualified,
+          `api_key_env must be one of ${AI_KEY_ENV_NAMES.join(", ")}`,
+        );
+        return;
+      }
+      ai.apiKeyEnv = name;
+      aiLines.apiKeyEnv = lineNo;
+      aiTouched = true;
+      return;
+    }
+    if (field === "ghostCompletion" || field === "explain") {
+      if (value.kind !== "bool") {
+        errorAt(lineNo, qualified, "expected true or false");
+        return;
+      }
+      ai[field] = value.value;
+      aiLines[field] = lineNo;
+      aiTouched = true;
+      return;
+    }
+    // timeoutMs
+    if (value.kind !== "number" || !value.integer) {
+      errorAt(lineNo, qualified, "expected an integer timeout in milliseconds");
+      return;
+    }
+    if (value.value < AI_TIMEOUT_MIN || value.value > AI_TIMEOUT_MAX) {
+      errorAt(
+        lineNo,
+        qualified,
+        `timeout_ms must be ${AI_TIMEOUT_MIN}..${AI_TIMEOUT_MAX}`,
+      );
+      return;
+    }
+    ai.timeoutMs = value.value;
+    aiLines.timeoutMs = lineNo;
+    aiTouched = true;
+  };
 
   lines.forEach((rawLine, index) => {
     const lineNo = index + 1;
@@ -274,6 +752,49 @@ export function parseConfigToml(text: string): ConfigParseResult {
         return;
       }
       section = match[1];
+      activeSnippet = null;
+      snippetSectionRejected = false;
+      activeDefaultsOnly = false;
+      if (section.startsWith("snippets.")) {
+        const rest = section.slice("snippets.".length);
+        const dot = rest.indexOf(".");
+        const id = dot >= 0 ? rest.slice(0, dot) : rest;
+        if (dot >= 0 && rest.slice(dot + 1) !== "defaults") {
+          pushError({
+            line: lineNo,
+            message: "unknown snippet section (expected snippets.<id> or snippets.<id>.defaults)",
+          });
+          snippetSectionRejected = true;
+          return;
+        }
+        if (!isSnippetId(id)) {
+          pushError({ line: lineNo, message: "invalid snippet id" });
+          snippetSectionRejected = true;
+          return;
+        }
+        let draft = snippetMap.get(id);
+        if (draft === undefined) {
+          if (snippetMap.size >= SNIPPET_MAX_COUNT) {
+            pushError({
+              line: lineNo,
+              message: `too many snippets (max ${SNIPPET_MAX_COUNT})`,
+            });
+            snippetSectionRejected = true;
+            return;
+          }
+          draft = {
+            id,
+            line: lineNo,
+            nameLine: lineNo,
+            commandLine: lineNo,
+            defaults: Object.create(null) as Record<string, string>,
+            defaultLines: Object.create(null) as Record<string, number>,
+          };
+          snippetMap.set(id, draft);
+        }
+        activeSnippet = draft;
+        activeDefaultsOnly = dot >= 0;
+      }
       return;
     }
 
@@ -288,6 +809,24 @@ export function parseConfigToml(text: string): ConfigParseResult {
       return;
     }
     const qualified = section === "" ? key : `${section}.${key}`;
+
+    if (section === "ai") {
+      parseAiKey(key, line.slice(equals + 1), lineNo);
+      return;
+    }
+    if (section === "snippets" || section.startsWith("snippets.")) {
+      if (snippetSectionRejected || activeSnippet === null) return;
+      parseSnippetKey(
+        activeSnippet,
+        key,
+        line.slice(equals + 1),
+        lineNo,
+        section,
+        activeDefaultsOnly,
+      );
+      return;
+    }
+
     const canonical = keyFor(section, key);
     if (canonical === null) return; // Unknown keys are reserved for later settings.
 
@@ -374,12 +913,100 @@ export function parseConfigToml(text: string): ConfigParseResult {
     }
   });
 
+  if (aiTouched) {
+    if (ai.provider !== undefined) {
+      if (ai.model === undefined) {
+        errorAt(aiLines.provider ?? 0, "ai.model", "model is required when provider is set");
+      }
+      if (ai.provider === "anthropic" && ai.apiKeyEnv === undefined) {
+        errorAt(
+          aiLines.provider ?? 0,
+          "ai.api_key_env",
+          "api_key_env is required for the anthropic provider",
+        );
+      }
+    } else if (ai.model !== undefined || ai.endpoint !== undefined || ai.apiKeyEnv !== undefined) {
+      errorAt(
+        aiLines.model ?? aiLines.endpoint ?? aiLines.apiKeyEnv ?? 0,
+        "ai.provider",
+        "provider is required when endpoint, model, or api_key_env is set",
+      );
+    }
+    const parsedProvider = ai.provider;
+    if (
+      typeof parsedProvider === "string" &&
+      typeof ai.endpoint === "string"
+    ) {
+      const host = new URL(ai.endpoint).hostname;
+      if (!isAllowedAiEndpointHost(host, parsedProvider)) {
+        errorAt(
+          aiLines.endpoint ?? 0,
+          "ai.endpoint",
+          `endpoint host is not allowed for provider ${parsedProvider}`,
+        );
+      }
+    }
+    if (
+      typeof parsedProvider === "string" &&
+      typeof ai.apiKeyEnv === "string" &&
+      !apiKeyEnvAllowedForProvider(ai.apiKeyEnv, parsedProvider)
+    ) {
+      errorAt(
+        aiLines.apiKeyEnv ?? 0,
+        "ai.api_key_env",
+        `api_key_env ${ai.apiKeyEnv} is not valid for provider ${parsedProvider}`,
+      );
+    }
+    overrides.ai = ai;
+  }
+
+  if (snippetMap.size > 0) {
+    const snippets: SnippetConfig[] = [];
+    for (const draft of snippetMap.values()) {
+      if (draft.invalidCommand) continue;
+      if (draft.command === undefined) {
+        pushError({
+          line: draft.line,
+          key: `snippets.${draft.id}.command`,
+          message: "snippet command is required",
+        });
+        continue;
+      }
+      const params = parseSnippetParams(draft.command);
+      const names = params.ok ? params.value : [];
+      for (const [param, lineNo] of Object.entries(draft.defaultLines)) {
+        if (!names.includes(param)) {
+          errorAt(
+            lineNo,
+            `snippets.${draft.id}.${param}`,
+            `default for unknown parameter ${JSON.stringify(displayValue(param))}`,
+          );
+        }
+      }
+      snippets.push({
+        id: draft.id,
+        name: draft.name ?? draft.id,
+        command: draft.command,
+        defaults: Object.assign(Object.create(null) as Record<string, string>, draft.defaults),
+      });
+    }
+    overrides.snippets = snippets;
+  }
+
   return { overrides, errors };
 }
 
 export function mergeConfig(
   base: Readonly<AppConfig>,
-  overrides: Partial<AppConfig>,
+  overrides: ConfigOverrides,
 ): AppConfig {
-  return { ...base, ...overrides };
+  return {
+    theme: overrides.theme ?? base.theme,
+    fontFamily: overrides.fontFamily !== undefined ? overrides.fontFamily : base.fontFamily,
+    fontSize: overrides.fontSize !== undefined ? overrides.fontSize : base.fontSize,
+    lineHeight: overrides.lineHeight !== undefined ? overrides.lineHeight : base.lineHeight,
+    scrollback: overrides.scrollback !== undefined ? overrides.scrollback : base.scrollback,
+    ai: { ...base.ai, ...(overrides.ai ?? {}) },
+    snippets: overrides.snippets !== undefined ? overrides.snippets : base.snippets,
+  };
 }

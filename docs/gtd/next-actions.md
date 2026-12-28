@@ -3,6 +3,20 @@
 > 开干前先看这里；**只放当前可执行动作**。完成后勾选，定期 `/gtd review` 归档到 `docs/archive/`。
 > 现状看 [../STATUS.md](../STATUS.md)；里程碑出口标准看 [../feature-roadmap.md](../feature-roadmap.md)。
 
+## @m3-alpha-c（里程碑：M3 Alpha C「AI surfaces」— 特性 13–17）
+
+> 按用户 2026-12-28 授权，开发期直接在 `main` 上开发，验证后直接提交/推送 `main`；仅在不可逆动作、需求裁决或里程碑出口停下。出口标准：纯本地模型路径零云依赖可用。
+
+- [x] 特性 17 BYOK 三端点与本地状态（2026-12-29）：`ai/client.ts`（Ollama `/api/chat` / OpenAI `/v1/chat/completions` / Anthropic `/v1/messages`，端点仅 loopback 或官方内置 host 且受 `nsh.json` 白名单约束，密钥只读白名单环境变量、不入库/不回显，`redirect: "error"`，`AI_MAX_RESPONSE_BYTES = 128 KiB` 流式限额，`resolveAiWithKey` 单次解析，`aiEndpointUrl` 幂等，错误映射不泄露上游 body）；`StatusBar` 本地/远程状态；`AiClient.test.tsx` 覆盖。
+- [x] 特性 13/14 块级 AI 解释与修复（2026-12-29）：`terminal/BlockAiExplain.tsx`（恒深终端面 `term-brand-tint`/`term-brand` 头部、`term-ghost` 关闭按钮 `ai.close`、错误 `term-danger`、动作行换行、仅此块/来源透明、`untrusted: true` 块上下文、解释复制/重新生成/generation 防 stale、修复命令必须经 `PasteConfirm` 确认，提示符非空时明确报错）；`BlocksPanel` 展开时自动滚动保持内容可见；`Prompts.test.tsx`/`AiUi.test.tsx` 覆盖。
+- [x] 特性 15 ghost 补全与输入安全（2026-12-29）：`terminal/inputLine.ts`（4096 上限 unknown、C0/C1/bidi/ALM/U+2060–2064 过滤、`setLine`/`appendText`）；`workspace.ts` 历史优先 + 本地模型 350ms 防抖、可见后缀 ≤24 / 前缀 ≤200、`acceptCompletion` 接受前复核、非本地 provider 永不接收自动输入；`read -s` 等 canonical echo-off 由 native 判定，运行中 OSC 133 块由会话层抑制 stdin 并在块结束输出后自动恢复（`promptRevision`）；Unix `tcgetpgrp` + canonical/echo-off（`stty -echok` 保持前台）、Windows Toolhelp32 子进程保守判定并按 PTY 输出失效缓存（`pty.rs` 单测覆盖）。
+- [x] 特性 16 Ctrl+K 命令面板与自然语言生成（2026-12-29）：`terminal/Palette.tsx`（`w-[640px]` + `r-btn` 对齐原型、AI 行置顶、Commands/Snippets/Blocks、非空 query 默认选首个具体命中、选中 `bg-tint` 无品牌描边、block 显示缓存、`insert-failed`/`fix-unavailable` 映射）；`commands.ts` 内置命令（blocks 命令关闭面板并归还焦点）；`settings/config.ts` snippet 参数/片段 id 拒绝保留原型名、默认值只读 own 属性，支持 `[snippets.<id>.defaults]` 为 `name`/`command` 参数提供默认值；命令门禁 `ok`/`prompt`/`busy`，提示符非空/运行中块时禁用并自动恢复。
+- [x] M3 安全与测试加固（2026-12-29）：ghost/注入/重跑前置 native 前台与已知空提示符；`read -s` 不触发历史/模型/回显；运行中块抑制非规范 stdin 并在块结束后自动恢复；长后缀不显示；`ai.explain` 关闭、错误文案本地化（修复 fix 错误 HTTP 状态丢失）；`normalizeCodeFence` 支持 CRLF；endpoint 拒绝尾随 `?`/`#`；Rust 19 项、TS 128 项。
+- [x] M3 design/code reviewer 修复（2026-12-29）：新增恒定终端角色 `term-brand`/`term-brand-tint`/`term-danger` 修复浅色对比度；动作行 `flex-wrap`、AI close label、展开旧卡不滚到底、Palette AI 置顶/默认选择/边框/错误色/120ms、ghost mono；code-reviewer 12 项（运行/隐藏输入恢复 `promptRevision`、去 ECHOK 误判并记录无集成边界限制、Windows 前台缓存按输出失效与枚举失败保守处理、fix HTTP status、snippet defaults 子表、UI hint 前台检查、explain 自动调度 timer、newTab/split 清 ghost 与 completionStatus 门控、Process32 失败处理、CRLF fence、blocks 命令 refocus、gate 清理/去死条件/endpoint 尾随 `?`/`#`）。
+- [x] M3 文档与截图（2026-12-29）：`app/README.md`、`app/DESIGN.md`、`docs/STATUS.md`、`docs/screenshots/README.md` 同步最终行为；重拍并查看 13 张 GTK 截图（新增 `current-palette.png`、`current-ghost.png`、`current-ai-explain.png`，AI 解释截图前清屏隐藏 OSC 133 脚手架）。
+- [x] M3 最终门禁与提交 `main`（2026-12-29）：`nsh check` 通过、`nsh build` 无 warning、全量 `nsh test` 147 项（146 通过 + 1 跳过；19 Rust + 128 TS）通过；按授权 commit/push `main`。
+- [ ] 待用户裁决项（不阻塞开发）：app id 定案（占位 `com.example.scanline`）、字节精确 PTY `write_bytes` 边界、设计权威偏差（`light.term` vs `ansi-0`、`on-accent` 对比度、line-height tokens、搜索浮层定位/边框/阴影/圆角、ghost 底部条 vs 内联灰字、AI 解释块内展开 vs popover）；Windows 真机/打包延后发布前。
+
 ## @m2-alpha-b（里程碑：M2 Alpha B「Daily driver」— 已合并 `main`）
 
 > 特性 10（标签+分屏）、11（回滚搜索）、12（命令块核心适配层）、13（命令块 UI + 粘贴保护）、19（CRT 主题族+光标动画收口）与 security/design/perf/code reviewer 修复已完成；M2 Alpha B 已提交 `57bda48`，并由用户通过 PR #1 合并 `main`（`0100e7e`），合并后 `feat/m2-alpha-b` 已删除（2026-12-28）。按用户要求不间断连续推进；后续默认直接在 `main` 上开发并合入 `main`，不再逐次询问合入。

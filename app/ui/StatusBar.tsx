@@ -1,6 +1,7 @@
-import { horizontalSizeClass, Text, View } from "nsh";
+import { computed, horizontalSizeClass, Text, View } from "nsh";
 import { t, type TranslationKey } from "nsh/i18n";
 
+import { aiProviderName } from "../ai/client";
 import type { CrtTheme } from "../settings/config";
 
 export type SessionStatus = "starting" | "running" | "exited" | "failed";
@@ -12,6 +13,20 @@ export interface SearchStatus {
   total: number;
   invalid: boolean;
   truncated: boolean;
+}
+
+/** Configured AI provider indicator; null when no provider is configured. */
+export interface AiStatus {
+  provider: "ollama" | "openai" | "anthropic";
+  local: boolean;
+}
+
+/** Visible completion suggestion source, labeled so local history is never
+ * mistaken for model output (and local vs remote models stay distinct). */
+export interface CompletionStatus {
+  source: "history" | "model";
+  provider?: "ollama" | "openai" | "anthropic" | null;
+  local?: boolean;
 }
 
 export interface StatusBarProps {
@@ -31,6 +46,10 @@ export interface StatusBarProps {
   theme: CrtTheme;
   /** Open scrollback search with a non-empty query; null hides the segment. */
   search?: SearchStatus | null;
+  /** Configured AI provider shown in the regular layout; null hides it. */
+  ai?: AiStatus | null;
+  /** Visible ghost completion source; null hides the segment. */
+  completion?: CompletionStatus | null;
 }
 
 const STATUS: Record<SessionStatus, { dot: string; labelKey: TranslationKey }> = {
@@ -50,6 +69,23 @@ const isRegular = () => horizontalSizeClass() === "regular";
 
 /** Bottom status strip: session state at the left, PTY size at the right. */
 export function StatusBar(props: StatusBarProps) {
+  const completionLabel = computed(() => {
+    const completion = props.completion;
+    if (completion === null || completion === undefined) return "";
+    if (completion.source === "history") return t("status.completionHistory");
+    const provider = aiProviderName(completion.provider ?? "ollama");
+    return completion.local
+      ? t("status.completionModelLocal", { provider })
+      : t("status.completionModelRemote", { provider });
+  });
+  const aiLabel = computed(() => {
+    const ai = props.ai;
+    if (ai === null || ai === undefined) return "";
+    const provider = aiProviderName(ai.provider);
+    return ai.local
+      ? t("status.aiProviderLocal", { provider })
+      : t("status.aiProvider", { provider });
+  });
   return (
     <View class="h-(--statusbar-h) shrink-0 flex-row items-center justify-between gap-2 border-t border-sep bg-elevated px-3">
       <View class="flex-1 flex-row items-center gap-2" style={{ minWidth: 0 }}>
@@ -125,8 +161,25 @@ export function StatusBar(props: StatusBarProps) {
             </View>
           )}
         </If>
+        <If when={completionLabel().length > 0}>
+          <Text
+            class="truncate text-(length:--text-caption) text-ink-2"
+            style={{ minWidth: 0 }}
+            testID="status-completion"
+          >
+            {completionLabel()}
+          </Text>
+        </If>
       </View>
       <View class="shrink-0 flex-row items-center gap-3">
+        <If when={isRegular() && aiLabel().length > 0}>
+          <Text
+            class="text-(length:--text-caption) text-ink-2"
+            testID="status-ai"
+          >
+            {aiLabel()}
+          </Text>
+        </If>
         <Text class="text-(length:--text-caption) text-ink-2">
           {props.cols} × {props.rows}
         </Text>

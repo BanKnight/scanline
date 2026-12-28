@@ -3,7 +3,7 @@ import { computed } from "nsh";
 
 import { Icon, type IconName, type IconTone } from "./Icon";
 
-export type IconButtonVariant = "ghost" | "secondary";
+export type IconButtonVariant = "ghost" | "secondary" | "term-ghost";
 export type IconButtonSize = "xs" | "sm" | "md" | "lg";
 
 export interface IconButtonProps {
@@ -25,6 +25,7 @@ export interface IconButtonProps {
 const VARIANT: Record<IconButtonVariant, { root: string; tone: IconTone }> = {
   ghost: { root: "bg-transparent hover:bg-tint", tone: "ink-2" },
   secondary: { root: "border border-sep-strong bg-elevated-2 hover:bg-elevated active:bg-fill-search", tone: "ink-1" },
+  "term-ghost": { root: "bg-transparent hover:bg-term-elev active:bg-term-card", tone: "term-ink-2" },
 };
 
 const SIZE: Record<IconButtonSize, { root: string; icon: number }> = {

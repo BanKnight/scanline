@@ -1,4 +1,4 @@
-import { open, test } from "nsh/test";
+import { expect, open, test } from "nsh/test";
 
 // Run only for refreshing docs/screenshots/ (see docs/screenshots/README.md):
 //   . "$HOME/.cargo/env" && xvfb-run -a nsh test .visual/Capture.test.tsx --target linux --headless
@@ -266,4 +266,126 @@ test(
     await app.screenshot("../docs/screenshots/current-paste-confirm.png");
   },
   120_000,
+);
+
+test(
+  "refreshes docs/screenshots/current-palette.png",
+  async () => {
+    const app = await open("./M3App.tsx", {
+      width: 1240,
+      height: 710,
+      colorScheme: "light",
+      locale: "en-US",
+      localeSettings: { languages: ["en-US"] },
+    });
+    await app.waitUntil(() => app.texts().includes("Running"), { timeout: 15000 });
+    await cleanPrompt(app);
+    await app.keyboard.press("mod+k");
+    await app.waitUntil(() => app.shows("id:palette"), { timeout: 5000 });
+    await app.wait(250);
+    await app.screenshot("../docs/screenshots/current-palette.png");
+  },
+  120_000,
+);
+
+test(
+  "refreshes docs/screenshots/current-ghost.png",
+  async () => {
+    const app = await open("./M3App.tsx", {
+      width: 1240,
+      height: 710,
+      colorScheme: "light",
+      locale: "en-US",
+      localeSettings: { languages: ["en-US"] },
+    });
+    await app.waitUntil(() => app.texts().includes("Running"), { timeout: 15000 });
+    // Keep the shell integration's PROMPT_COMMAND so command blocks finish
+    // (a running block suppresses ghost suggestions), while making the prompt
+    // clean for the committed screenshot.
+    await app.wait(300);
+    await typeKeys(
+      app,
+      "PS1='scanline$ ';printf '\\033]0;Scanline\\007';clear\n",
+    );
+    await app.waitUntil(
+      () =>
+        app.texts().some((text) => /^scanline\$\s*$/.test(text)) &&
+        !app.texts().some((text) => text.includes("PROMPT_COMMAND")),
+      { timeout: 5000 },
+    );
+    await app.wait(200);
+    await typeKeys(app, "echo scanline-completion\n");
+    await app.waitUntil(
+      () =>
+        app.texts().some(
+          (text) => text.includes("scanline-completion") && !text.includes("echo"),
+        ),
+      { timeout: 5000 },
+    );
+    await typeKeys(app, "echo scan");
+    await app.waitUntil(() => app.shows("id:ghost-terminal"), { timeout: 5000 });
+    expect(app.texts("id:ghost-suffix-terminal").join("")).toBe(
+      "line-completion",
+    );
+    await app.wait(200);
+    await app.screenshot("../docs/screenshots/current-ghost.png");
+  },
+  120_000,
+);
+
+test(
+  "refreshes docs/screenshots/current-ai-explain.png",
+  async () => {
+    const app = await open("./M3App.tsx", {
+      width: 1240,
+      height: 710,
+      colorScheme: "light",
+      locale: "en-US",
+      localeSettings: { languages: ["en-US"] },
+      network: {
+        "POST http://localhost:11434/api/chat": {
+          body: {
+            message: {
+              content:
+                "The test suite failed because the assertion expected exit status 0, but the command returned exit code 101. Check the failing test named in the output, then rerun just that test after fixing the reported error.",
+            },
+          },
+        },
+      },
+    });
+    await app.waitUntil(() => app.texts().includes("Running"), { timeout: 15000 });
+    await cleanPrompt(app);
+    await typeKeys(
+      app,
+      fakeBlock("git pull --ff-only", "Already up to date.", 0),
+    );
+    await typeKeys(
+      app,
+      fakeBlock("git status", "On branch main\\r\\nnothing to commit", 0),
+    );
+    await typeKeys(
+      app,
+      fakeBlock("cargo build", "Finished dev profile in 2.1s", 0),
+    );
+    await typeKeys(
+      app,
+      fakeBlock(
+        "cargo test --release",
+        "error: cannot find value x in this scope\\r\\nwarning: unused variable",
+        101,
+      ),
+    );
+    await typeKeys(app, "clear\n");
+    await app.wait(300);
+    expect(app.texts().some((text) => text.includes("133;A"))).toBe(false);
+    await app.press("id:blocks-toggle-terminal");
+    await app.waitUntil(() => app.shows("id:block-explain-5"), { timeout: 5000 });
+    await app.press("id:block-explain-5");
+    await app.waitUntil(() => app.shows("id:block-explain-text-5"), {
+      timeout: 8000,
+    });
+    await app.wait(200);
+    await app.screenshot("../docs/screenshots/current-ai-explain.png");
+  },
+  180_000,
 );

@@ -12,8 +12,10 @@ import {
 } from "nsh";
 import { t } from "nsh/i18n";
 
+import type { AppConfig } from "../settings/config";
 import { Button } from "../ui/Button";
 import { IconButton } from "../ui/IconButton";
+import { BlockAiExplain } from "./BlockAiExplain";
 import type { CommandBlock } from "./blocks";
 import {
   blockCommandDisplay,
@@ -31,6 +33,7 @@ import type { TerminalWorkspace } from "./workspace";
 export interface BlocksPanelProps {
   panelId: string;
   workspace: TerminalWorkspace;
+  config: Accessor<AppConfig>;
 }
 
 /**
@@ -71,7 +74,9 @@ export function BlocksPanel(props: BlocksPanelProps) {
   const canRerun = computed(() => {
     session?.status();
     session?.blocksRevision();
-    return session?.canRerun() ?? false;
+    session?.promptRevision();
+    props.workspace.inputRevision();
+    return props.workspace.commandGate(props.panelId, false) === "ok";
   });
 
   // Follow the newest block while the list grows (the user can still scroll
@@ -148,12 +153,24 @@ export function BlocksPanel(props: BlocksPanelProps) {
             testID={`blocks-list-${props.panelId}`}
           >
             <Each of={blocks()} key={(block) => block.id}>
-              {(block) => (
+              {(block, index) => (
                 <BlockCard
                   panelId={props.panelId}
                   workspace={workspace}
+                  config={props.config}
                   block={block}
                   canRerun={canRerun}
+                  onRevealEnd={
+                    index() === blocks().length - 1
+                      ? () => {
+                          try {
+                            scroll?.scrollToEnd({ animated: false });
+                          } catch {
+                            // A virtualized view without a laid-out frame ignores scroll calls.
+                          }
+                        }
+                      : undefined
+                  }
                 />
               )}
             </Each>
@@ -167,8 +184,11 @@ export function BlocksPanel(props: BlocksPanelProps) {
 interface BlockCardProps {
   panelId: string;
   workspace: TerminalWorkspace;
+  config: Accessor<AppConfig>;
   block: Accessor<CommandBlock>;
   canRerun: Accessor<boolean>;
+  /** Keeps an expanded explanation visible when the lowest card grows. */
+  onRevealEnd?: () => void;
 }
 
 /** One command block card: header dot/title/meta, command, output preview, actions. */
@@ -198,6 +218,7 @@ function BlockCard(props: BlockCardProps) {
     return parts.join(" · ");
   });
   const failure = computed(() => isBlockFailure(block()));
+  const explainEnabled = computed(() => props.config().ai.explain);
 
   return (
     <View
@@ -236,7 +257,7 @@ function BlockCard(props: BlockCardProps) {
           {preview()}
         </Text>
       </If>
-      <View class="flex-row items-center gap-1.5 px-2.5 pb-2">
+      <View class="flex-row flex-wrap items-center gap-1.5 px-2.5 pb-2">
         <Button
           label={t("blocks.copyCommand")}
           icon="copy"
@@ -265,7 +286,7 @@ function BlockCard(props: BlockCardProps) {
           testID={`block-rerun-${id()}`}
           onPress={() => props.workspace.rerunBlock(props.panelId, block().command)}
         />
-        <If when={failure()}>
+        <If when={failure() && explainEnabled()}>
           <Button
             label={t("blocks.explainFailure")}
             icon="sparkles"
@@ -276,13 +297,15 @@ function BlockCard(props: BlockCardProps) {
           />
         </If>
       </View>
-      <If when={showExplain()}>
-        <Text
-          class="px-2.5 pb-2 text-(length:--text-micro) text-term-ink-2"
-          testID={`block-explain-hint-${id()}`}
-        >
-          {t("blocks.aiUnavailable")}
-        </Text>
+      <If when={showExplain() && explainEnabled()}>
+        <BlockAiExplain
+          block={block}
+          panelId={props.panelId}
+          workspace={props.workspace}
+          config={props.config}
+          onClose={() => showExplain.set(false)}
+          onLayout={props.onRevealEnd}
+        />
       </If>
     </View>
   );

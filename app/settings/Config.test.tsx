@@ -1,6 +1,13 @@
 import { expect, test } from "nsh/test";
 
-import { DEFAULT_CONFIG, mergeConfig, parseConfigToml } from "./config";
+import {
+  DEFAULT_AI_CONFIG,
+  DEFAULT_CONFIG,
+  mergeConfig,
+  parseConfigToml,
+  parseSnippetParams,
+  renderSnippet,
+} from "./config";
 
 test("parses flat and grouped keys with comments and quoting", () => {
   const parsed = parseConfigToml(`
@@ -81,19 +88,14 @@ theme = "\\q"
 test("mergeConfig resets omitted keys to defaults", () => {
   const base = mergeConfig(DEFAULT_CONFIG, { theme: "amber", fontSize: 16 });
   expect(base).toEqual({
+    ...DEFAULT_CONFIG,
     theme: "amber",
-    fontFamily: null,
     fontSize: 16,
-    lineHeight: null,
-    scrollback: null,
   });
   const next = mergeConfig(DEFAULT_CONFIG, { theme: "ice" });
   expect(next).toEqual({
+    ...DEFAULT_CONFIG,
     theme: "ice",
-    fontFamily: null,
-    fontSize: null,
-    lineHeight: null,
-    scrollback: null,
   });
   // DEFAULT_CONFIG is never mutated by merges.
   expect(DEFAULT_CONFIG.fontSize).toBe(null);
@@ -144,4 +146,261 @@ test("sanitizes unknown escapes and does not count a trailing newline as a line"
   const over = parseConfigToml(lines(2001));
   expect(over.errors.length).toBe(1);
   expect(over.errors[0].line).toBe(2001);
+});
+
+test("parses [ai] provider settings and toggles", () => {
+  const parsed = parseConfigToml(`
+[ai]
+provider = "ollama"
+model = "llama3.2"
+ghost_completion = false
+timeout_ms = 5000
+`);
+  expect(parsed.errors).toEqual([]);
+  expect(parsed.overrides.ai).toEqual({
+    provider: "ollama",
+    model: "llama3.2",
+    ghostCompletion: false,
+    timeoutMs: 5000,
+  });
+  const merged = mergeConfig(DEFAULT_CONFIG, parsed.overrides);
+  expect(merged.ai).toEqual({
+    ...DEFAULT_AI_CONFIG,
+    provider: "ollama",
+    model: "llama3.2",
+    ghostCompletion: false,
+    timeoutMs: 5000,
+  });
+
+  const keyed = parseConfigToml(`
+[ai]
+provider = "openai"
+model = "gpt-4o-mini"
+endpoint = "https://api.openai.com/v1"
+api_key_env = "SCANLINE_OPENAI_API_KEY"
+explain = false
+`);
+  expect(keyed.errors).toEqual([]);
+  expect(keyed.overrides.ai?.apiKeyEnv).toBe("SCANLINE_OPENAI_API_KEY");
+  expect(keyed.overrides.ai?.endpoint).toBe("https://api.openai.com/v1");
+
+  // Custom remote hosts are not in the built-in network capability allowlist;
+  // provider/host and provider/key-env mismatches are rejected too.
+  const proxy = parseConfigToml(`
+[ai]
+provider = "openai"
+model = "gpt-4o-mini"
+endpoint = "https://proxy.example/v1"
+api_key_env = "ANTHROPIC_API_KEY"
+`);
+  expect(proxy.errors.map((error) => error.key).sort()).toEqual([
+    "ai.api_key_env",
+    "ai.endpoint",
+  ]);
+  expect(proxy.errors.map((error) => error.message).join("\n")).toContain(
+    "not allowed",
+  );
+  const crossHost = parseConfigToml(`
+[ai]
+provider = "openai"
+model = "gpt-4o-mini"
+endpoint = "https://api.anthropic.com"
+`);
+  expect(crossHost.errors.length).toBe(1);
+  expect(crossHost.errors[0].key).toBe("ai.endpoint");
+
+  const local = parseConfigToml(`
+[ai]
+provider = "openai"
+model = "local"
+endpoint = "http://localhost:11434/v1"
+`);
+  expect(local.errors).toEqual([]);
+});
+
+test("[ai] rejects unknown providers, bad keys, unsafe endpoints and inconsistent fields", () => {
+  const bad = parseConfigToml(`
+[ai]
+provider = "gemini"
+model = "x"
+endpoint = "http://remote.example/v1"
+api_key_env = "MY_SECRET_KEY"
+timeout_ms = 200
+api_key_env = "OPENAI_API_KEY"
+`);
+  expect(bad.errors.map((error) => error.line).sort((a, b) => a - b)).toEqual([
+    3, 4, 5, 6, 7,
+  ]);
+  const byLine = new Map(bad.errors.map((error) => [error.line, error]));
+  expect(byLine.get(3)?.message).toContain("unknown provider");
+  expect(byLine.get(4)?.key).toBe("ai.provider");
+  expect(byLine.get(5)?.message).toContain("plain http");
+  expect(byLine.get(6)?.message).toContain("api_key_env must be one of");
+  expect(byLine.get(7)?.message).toContain("timeout_ms");
+
+  const noModel = parseConfigToml(`[ai]\nprovider = "ollama"\n`);
+  expect(noModel.errors.length).toBe(1);
+  expect(noModel.errors[0].key).toBe("ai.model");
+
+  const anthropic = parseConfigToml(`[ai]\nprovider = "anthropic"\nmodel = "claude"\n`);
+  expect(anthropic.errors.length).toBe(1);
+  expect(anthropic.errors[0].key).toBe("ai.api_key_env");
+
+  const orphan = parseConfigToml(`[ai]\nmodel = "m"\n`);
+  expect(orphan.errors.length).toBe(1);
+  expect(orphan.errors[0].key).toBe("ai.provider");
+
+  const query = parseConfigToml(
+    `[ai]\nprovider = "ollama"\nmodel = "m"\nendpoint = "https://x.test/api?token=1"\n`,
+  );
+  expect(query.errors.length).toBe(1);
+  expect(query.errors[0].key).toBe("ai.endpoint");
+});
+
+test("parses parameterized snippets, defaults and merges repeated sections", () => {
+  const parsed = parseConfigToml(`
+[snippets.greet]
+name = "Greet user"
+command = "echo hi {{target}}"
+
+[snippets.greet]
+command = "echo hello {{name}}"
+name = "Greet user"
+
+[snippets.logs]
+name = "Tail logs"
+command = "tail -n {{lines}} {{file}}"
+lines = "100"
+file = "app.log"
+`);
+  expect(parsed.errors).toEqual([]);
+  expect(parsed.overrides.snippets).toEqual([
+    {
+      id: "greet",
+      name: "Greet user",
+      command: "echo hello {{name}}",
+      defaults: {},
+    },
+    {
+      id: "logs",
+      name: "Tail logs",
+      command: "tail -n {{lines}} {{file}}",
+      defaults: { lines: "100", file: "app.log" },
+    },
+  ]);
+});
+
+test("snippet validation rejects missing command, unknown defaults and bad templates", () => {
+  const parsed = parseConfigToml(`
+[snippets.missing]
+name = "No command"
+
+[snippets.unknown]
+name = "Unknown default"
+command = "echo {{a}}"
+b = "x"
+
+[snippets.broken]
+command = "echo {{a}"
+
+[snippets.huge]
+command = "echo {{a}}"
+a = "${"x".repeat(201)}"
+`);
+  const byKey = new Map(parsed.errors.map((error) => [error.key, error]));
+  expect(byKey.get("snippets.missing.command")?.message).toContain("required");
+  expect(byKey.get("snippets.unknown.b")?.message).toContain("unknown parameter");
+  expect(byKey.get("snippets.broken.command")?.message).toContain("invalid snippet");
+  expect(byKey.get("snippets.huge.a")?.message).toContain("at most 200");
+});
+
+test("snippet helpers reject reserved prototype names and inherited defaults", () => {
+  expect(parseSnippetParams("echo {{__proto__}}").ok).toBe(false);
+  expect(parseSnippetParams("echo {{constructor}}").ok).toBe(false);
+  expect(parseSnippetParams("echo {{prototype}}").ok).toBe(false);
+  const reservedKey = parseConfigToml(`
+[snippets.bad]
+name = "Bad"
+command = "echo hi"
+__proto__ = "x"
+`);
+  expect(reservedKey.errors.length).toBeGreaterThan(0);
+  const reservedId = parseConfigToml(`
+[snippets.__proto__]
+command = "echo hi"
+`);
+  expect(reservedId.errors.length).toBeGreaterThan(0);
+  const inherited = Object.create({ a: "INHERITED" }) as Record<string, string>;
+  expect(
+    renderSnippet(
+      {
+        id: "s",
+        name: "S",
+        command: "echo {{a}}",
+        defaults: inherited,
+      },
+      {},
+    ),
+  ).toBe("echo {{a}}");
+});
+
+test("snippet helpers extract unique params and render defaults", () => {
+  expect(parseSnippetParams("echo {{a}} {{ b }} {{a}}")).toEqual({
+    ok: true,
+    value: ["a", "b"],
+  });
+  expect(parseSnippetParams("echo {{a").ok).toBe(false);
+  expect(
+    renderSnippet(
+      {
+        id: "s",
+        name: "S",
+        command: "echo {{a}} {{b}} {{c}}",
+        defaults: { b: "B" },
+      },
+      { a: "A" },
+    ),
+  ).toBe("echo A B {{c}}");
+});
+
+test("mergeConfig merges AI fields and replaces snippets", () => {
+  const base = mergeConfig(DEFAULT_CONFIG, {
+    theme: "amber",
+    ai: { provider: "ollama", model: "m", timeoutMs: 5000 },
+    snippets: [{ id: "a", name: "A", command: "ls", defaults: {} }],
+  });
+  // A later partial merge keeps earlier AI fields not mentioned.
+  const next = mergeConfig(base, { ai: { ghostCompletion: false } });
+  expect(next.ai).toEqual({
+    ...DEFAULT_AI_CONFIG,
+    provider: "ollama",
+    model: "m",
+    timeoutMs: 5000,
+    ghostCompletion: false,
+  });
+  expect(next.snippets).toEqual(base.snippets);
+  const replaced = mergeConfig(next, { snippets: [] });
+  expect(replaced.snippets).toEqual([]);
+  expect(DEFAULT_CONFIG.ai).toEqual(DEFAULT_AI_CONFIG);
+});
+
+test("snippet defaults table can seed name and command parameters", () => {
+  const parsed = parseConfigToml(`
+[snippets.run]
+name = "Run helper"
+command = "echo {{command}} {{name}}"
+
+[snippets.run.defaults]
+name = "alice"
+command = "ls -la"
+`);
+  expect(parsed.errors).toEqual([]);
+  expect(parsed.overrides.snippets).toEqual([
+    {
+      id: "run",
+      name: "Run helper",
+      command: "echo {{command}} {{name}}",
+      defaults: { name: "alice", command: "ls -la" },
+    },
+  ]);
 });

@@ -1,9 +1,10 @@
-import { Clipboard, signal } from "nsh";
+import { Clipboard, platform, signal } from "nsh";
 import type { TerminalRef } from "nsh/base";
 import { Pty } from "scanline-native";
 
 import type { SessionStatus } from "../ui/StatusBar";
-import type { CommandBlock } from "./blocks";
+import type { BlockState, CommandBlock } from "./blocks";
+import { INPUT_LINE_MAX_CHARS, InputLineTracker, type InputUpdate } from "./inputLine";
 import { encodePaste } from "./paste";
 import { OutputPipeline } from "./pump";
 import { isRerunAllowed } from "./safeText";
@@ -58,15 +59,25 @@ export class TerminalSession {
   readonly error = signal("");
   /** Bumped (throttled) when captured command blocks change. */
   readonly blocksRevision = signal(0);
+  /** Bumped when a hidden/running prompt recovers to a known empty line. */
+  readonly promptRevision = signal(0);
 
   private readonly pty = new Pty();
   private readonly encoder = new TextEncoder();
   private readonly pipeline = new OutputPipeline();
+  /** Keyboard line/history tracker used only for local ghost completion. */
+  readonly inputLine = new InputLineTracker();
   private readonly views = new Map<string, TerminalRef>();
   private readonly sizes = new Map<string, { cols: number; rows: number }>();
   private primaryPanel: string | null = null;
   private started = false;
   private stopped = false;
+  /**
+   * Set when input was sent while the prompt was not trackable (a child
+   * owned the PTY or echo was off). The next foreground prompt clears the
+   * tracker so stale/unknown lines never gate injection.
+   */
+  private needsPromptRecovery = false;
   private blockRevisionTimer: ReturnType<typeof setTimeout> | null = null;
   private pendingSend = "";
   private sendTimer: ReturnType<typeof setTimeout> | null = null;
@@ -209,7 +220,144 @@ export class TerminalSession {
   /** Sends clipboard text through the same bracketed-paste encoding as the view. */
   pasteText(text: string) {
     if (this.stopped || text.length === 0) return;
+    if (!this.shellInForeground()) {
+      this.needsPromptRecovery = true;
+      this.inputLine.resetLine();
+    } else {
+      if (this.needsPromptRecovery) {
+        this.needsPromptRecovery = false;
+        this.inputLine.clearLine();
+      }
+      if (
+        !(
+          this.inputLine.isKnown() &&
+          isRerunAllowed(text) &&
+          this.inputLine.appendText(text)
+        )
+      ) {
+        // Multi-line, echoed-off, over-cap or otherwise edited paste: the
+        // prompt content is no longer reconstructable, so block injection /
+        // history until the shell submits.
+        this.inputLine.resetLine();
+      }
+    }
     this.send(encodePaste(text, this.pipeline.pasteMode.active));
+  }
+
+  /**
+   * Feeds keyboard input from a pane: sends the bytes and updates the local
+   * line tracker. Programmatic sends (paste, rerun, injection) do not pass
+   * through here, so they cannot pollute the local history. When a child
+   * program owns the foreground PTY (ssh/sudo/vim) or echo is off (secret
+   * prompts), nothing is tracked and callers must not suggest input.
+   */
+  userInput(data: string): InputUpdate {
+    // Send before the native foreground hint so echo never waits on a Windows
+    // process snapshot; on Unix the hint stays fresh (hidden prompts/children).
+    this.send(data);
+    if (this.pipeline.blocks.activeState === "running") {
+      // Keys typed while a command runs may be stdin for that command (for
+      // example `read`), not the shell prompt: drop the tracked line and stop
+      // mirroring until the prompt is re-established.
+      if (data.length > 0) {
+        this.needsPromptRecovery = true;
+        this.inputLine.resetLine();
+      }
+      return { submitted: "", changed: true, foreground: false };
+    }
+    if (!this.shellInForeground(false)) {
+      this.needsPromptRecovery = true;
+      this.inputLine.resetLine();
+      return { submitted: "", changed: true, foreground: false };
+    }
+    if (this.needsPromptRecovery) {
+      this.needsPromptRecovery = false;
+      this.inputLine.clearLine();
+    }
+    const update = this.inputLine.feed(data);
+    return { ...update, foreground: true };
+  }
+
+  /**
+   * Cheap foreground hint for UI gates: Unix asks the kernel (cheap syscalls,
+   * same as actions); Windows uses the 200ms native cache, invalidated on
+   * PTY output. Action paths still call `shellInForeground(true)`.
+   */
+  shellInForegroundHint(): boolean {
+    if (this.stopped || this.status() !== "running") return false;
+    try {
+      return this.pty.shellInForeground(platform.os !== "windows");
+    } catch {
+      return false;
+    }
+  }
+
+  /** Current block state hint for ghost-completion eligibility. */
+  blockState(): BlockState | null {
+    return this.pipeline.blocks.activeState;
+  }
+
+  /**
+   * Whether the spawned shell itself is the foreground process group of its
+   * PTY. This is a native kernel query, not derived from untrusted OSC 133
+   * output; it returns false when unavailable (e.g. unsupported platforms).
+   */
+  shellInForeground(fresh = true): boolean {
+    if (this.stopped || this.status() !== "running") return false;
+    try {
+      return this.pty.shellInForeground(fresh);
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Appends a validated ghost suffix as keyboard input (no newline). The
+   * tracked prompt must still equal `prefix` (the line the ghost was computed
+   * for) and the combined line must stay within the tracked cap.
+   */
+  acceptCompletion(prefix: string, suffix: string): boolean {
+    if (
+      this.stopped ||
+      suffix.length === 0 ||
+      this.status() !== "running" ||
+      !this.canRerun() ||
+      !this.inputLine.isKnown() ||
+      this.inputLine.current() !== prefix ||
+      !isRerunAllowed(suffix) ||
+      prefix.length + suffix.length > INPUT_LINE_MAX_CHARS
+    ) {
+      return false;
+    }
+    if (!this.inputLine.appendText(suffix)) return false;
+    this.send(suffix);
+    return true;
+  }
+
+  /**
+   * Sends a validated single-line command into the current prompt without a
+   * newline (palette inject / snippet expansion). The user still reviews and
+   * submits it with Enter. Refuses unless the shell is at a known empty
+   * prompt, so the executed line matches the preview exactly.
+   */
+  injectInput(command: string, fresh = true): boolean {
+    if (
+      !this.canRerun(fresh) ||
+      !this.inputLine.isEmptyKnown() ||
+      !isRerunAllowed(command)
+    ) {
+      return false;
+    }
+    const trimmed = command.trim();
+    if (trimmed.length === 0 || trimmed.length > INPUT_LINE_MAX_CHARS) {
+      return false;
+    }
+    // `isRerunAllowed` accepts surrounding whitespace; keep a single bounded
+    // line and refuse tabs/controls by sending the trimmed value only.
+    this.inputLine.setLine(trimmed);
+    if (!this.inputLine.isKnown()) return false;
+    this.send(trimmed);
+    return true;
   }
 
   /** The newest captured command blocks, oldest first. */
@@ -223,28 +371,49 @@ export class TerminalSession {
   }
 
   /**
-   * Whether a captured command can be sent again: the shell is running and
-   * not executing another command. OSC 133 is untrusted in-band text, so this
-   * is only a UI enable hint — callers must still confirm the sanitized
-   * command before rerunning. Rerun sends the command as keyboard input, so
-   * text already typed at the prompt would be kept in front of it.
+   * Whether a captured command can be sent again: the shell is running,
+   * actually owns the PTY foreground (native check, so a forged OSC 133
+   * marker cannot bypass it) and is not executing another command. OSC 133
+   * is still untrusted, so callers must confirm the sanitized command before
+   * rerunning. Rerun also requires a known empty prompt so nothing typed at
+   * the prompt is prepended to the confirmed command.
    */
-  canRerun(): boolean {
+  canRerun(fresh = true): boolean {
     if (this.stopped || this.status() !== "running") return false;
+    if (fresh && !this.shellInForeground(true)) return false;
+    return this.pipeline.blocks.activeState !== "running";
+  }
+
+  /**
+   * UI hint for rerun/inject availability. Unix uses the cheap native
+   * foreground query; Windows uses the output-invalidated cache. Action paths
+   * still call [`canRerun`] (fresh) before sending anything.
+   */
+  canRerunHint(): boolean {
+    if (this.stopped || this.status() !== "running") return false;
+    if (!this.shellInForegroundHint()) return false;
     return this.pipeline.blocks.activeState !== "running";
   }
 
   /**
    * Sends a confirmed `command` to the shell as input (bracketed when the
    * program asks). Only single-line printable commands are accepted; forged
-   * multi-line or control/bidi/zero-width commands are rejected.
+   * multi-line or control/bidi/zero-width commands are rejected, and the
+   * prompt must be known empty so the executed line equals the preview.
    */
   rerun(command: string): boolean {
-    if (!isRerunAllowed(command) || !this.canRerun()) return false;
+    if (
+      !isRerunAllowed(command) ||
+      !this.canRerun() ||
+      !this.inputLine.isEmptyKnown()
+    ) {
+      return false;
+    }
     const trimmed = command.trim();
     const bracketed = this.pipeline.pasteMode.active;
     // A trailing Enter runs it; with bracketed paste the wrapper closes first.
     this.send(encodePaste(trimmed, bracketed) + "\r");
+    this.inputLine.clearLine();
     return true;
   }
 
@@ -286,6 +455,8 @@ export class TerminalSession {
   /** Stops the PTY and drops every attached view. */
   dispose() {
     this.stopped = true;
+    this.needsPromptRecovery = false;
+    this.inputLine.clear();
     this.clearBlockRevisionTimer();
     this.clearSendRetry();
     this.views.clear();
@@ -323,6 +494,8 @@ export class TerminalSession {
   private fail(cause: unknown) {
     if (this.stopped) return;
     this.stopped = true;
+    this.needsPromptRecovery = false;
+    this.inputLine.clear();
     this.clearBlockRevisionTimer();
     this.clearSendRetry();
     this.views.clear();
@@ -334,6 +507,20 @@ export class TerminalSession {
     this.status.set("failed");
     this.exitCode.set(null);
     this.error.set(cause instanceof Error ? cause.message : String(cause));
+  }
+
+  /**
+   * Clears a hidden/running prompt back to a known empty line once the shell
+   * is foreground again. Called after output is processed, so a command/Ctrl+C
+   * prompt return re-enables gates without waiting for another keypress.
+   */
+  private recoverPromptFromOutput() {
+    if (!this.needsPromptRecovery || this.stopped) return;
+    if (this.pipeline.blocks.activeState === "running") return;
+    if (!this.shellInForeground(false)) return;
+    this.needsPromptRecovery = false;
+    this.inputLine.clearLine();
+    this.promptRevision.update((value) => value + 1);
   }
 
   private scheduleBlocksRevision() {
@@ -389,11 +576,13 @@ export class TerminalSession {
     while (!this.stopped) {
       const chunk = await this.pty.nextOutput();
       if (this.stopped || chunk.length === 0) break;
+      this.pty.invalidateForegroundCache();
       const text = this.pipeline.push(chunk);
       if (text.length > 0) {
         this.write(text);
         this.scheduleBlocksRevision();
       }
+      this.recoverPromptFromOutput();
       if (performance.now() - frameStart >= FRAME_BUDGET_MS) {
         await new Promise<void>((resolve) => setTimeout(resolve, 0));
         frameStart = performance.now();
@@ -405,6 +594,7 @@ export class TerminalSession {
         this.write(tail);
         this.scheduleBlocksRevision();
       }
+      this.recoverPromptFromOutput();
     }
   }
 

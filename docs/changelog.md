@@ -3,6 +3,34 @@
 > 项目变更 / 交付 / 规则进化的**唯一流水账**（倒序追加）。
 > 当前状态快照见 [STATUS.md](STATUS.md)；待办见 [gtd/next-actions.md](gtd/next-actions.md)；会话交接见 [handoff/current.md](handoff/current.md)。
 
+## 2026-12-29 — 🤖 M3 Alpha C「AI surfaces」交付：BYOK、块级解释/修复、ghost 补全、命令面板与本地模型状态
+
+- **范围**：特性 13 剩余块级 AI 解释/修复、14 ghost 补全、15 Ctrl+K 命令面板、16 自然语言生成命令、17 BYOK 三端点与本地模型状态；按用户「不间断开发里程碑」在 `main` 连续推进，完成 design/code reviewer 修复、门禁与截图后直接提交推送 `main`。
+- **BYOK 与 AI 客户端（`app/ai/`、`app/settings/config.ts`、`app/nsh.json`、`app/locales/app.yml`）**：
+  - `ai/client.ts` 支持 Ollama / OpenAI / Anthropic 三端点；端点限 loopback 或官方内置 host，并受 `nsh.json` 白名单约束，拒绝尾随空 `?`/`#`、非白名单凭据路径；密钥仅从白名单环境变量读取、不入库不回显；请求 `redirect: "error"`，流式响应 128 KiB 上限，超时/取消/HTTP 状态映射且不泄露响应 body。
+  - `ai/prompts.ts` 统一把块命令/输出作为 `untrusted: true` JSON 数据，代码围栏与命令提取归一 CRLF。
+  - 状态条显示 `AI: <Provider> (local)` 与 `Completion: local history / local model`，配置变更实时跟随；非本地 provider 永不接收自动输入（ghost/NL 自动提交）。
+- **块级 AI 解释与修复（`terminal/BlockAiExplain.tsx`、`BlocksPanel.tsx`、`blocks.ts`、`session.ts`）**：
+  - 失败块内展开；作用域/来源透明，提示「仅此块」；解释可复制、重新生成；模型配置变更可自动启动解释（timer 内再次校验签名，避免同 tick 清理后早退）。
+  - 修复命令必须经 `PasteConfirm` 确认，提示符非空/运行中/非前台时明确报错；修复错误保留真实 HTTP status（不泄露 body）。
+  - 新增恒深终端角色 `term-brand` / `term-brand-tint` / `term-danger` 修复浅色对比度；动作行 `flex-wrap`；关闭按钮带本地化 `ai.close` label；展开旧卡时保持可见；`ai.explain` 关闭立即隐藏入口。
+- **Ghost 补全（`terminal/inputLine.ts`、`session.ts`、`workspace.ts`、`TerminalScreen.tsx`）**：
+  - 本地历史优先，本地 endpoint 模型 350ms 防抖；可见后缀 ≤24、前缀 ≤200，超限不显示；`Tab` 仅在仍合法时接受；`Esc` 忽略；`newTab`/`split` 与浮层切换清理 ghost；`completionStatus` 仅在聚焦面板无浮层时显示；ghost 条使用等宽字体。
+- **Ctrl+K 命令面板与 NL → 命令（`terminal/Palette.tsx`、`commands.ts`、`config.ts`）**：
+  - `w-[640px]` + `r-btn` 对齐原型；AI 生成行置顶，Commands / Snippets / Blocks 分组，非空 query 默认选首个具体命中，选中 `bg-tint` 无品牌描边；AI 预览 Run/Insert 走确认与提示符门禁；block 显示缓存；`insert-failed` / `fix-unavailable` 本地化错误。
+  - `blocks` 命令关闭面板并归还终端焦点；snippet 解析拒绝原型保留名、默认值只读 own 属性，新增 `[snippets.<id>.defaults]` 子表为 `name`/`command` 参数提供默认值。
+- **前台检测、隐藏输入与恢复（`ext/scanline-native/src/pty.rs`、`session.ts`、`workspace.ts`、`BlocksPanel.tsx`）**：
+  - Unix 前台判据由 ECHOK 启发式改为 canonical + echo-off（`read -s`/`stty -echo` 视为非前台，`stty -echok` readline 保持前台）；Rust 增加 `stty_echok_prompt_stays_foreground` 单测。
+  - 运行中 OSC 133 块在会话层抑制非规范 stdin 并清行；块结束且 shell 前台后经输出自动恢复已知空提示符（`promptRevision`），无需 Enter/Ctrl+C；`canRerun` / UI hint 均走 `canRerunHint()`（Unix 实时廉价查询，Windows 按 PTY 输出失效的 200ms 缓存）。
+  - Windows Toolhelp32 枚举 shell 子进程时，`Process32FirstW` / `Process32NextW` 失败保守返回未知/非前台；缓存按每次 PTY 输出失效。
+  - 记录边界限制：无/未加载 OSC 133 bash 集成时，非规范 `read -s -n` 与 `stty -echok` 无法仅靠 termios 区分。
+  - 清理 `inputGateKeys` 生命周期、去掉 `noteInput` 死条件与 `injectInput` 二次 native 查询。
+- **测试与门禁**：`nsh check` 通过；`nsh build` 无 warning（304.3 KB js / 741.3 KB bytecode / 12 assets）；全量 `nsh test` **147 项（146 通过 + 0 failed + 1 跳过 release 延迟基准；19 Rust + 128 TS）**通过。新增/扩展 `AiUi.test.tsx`（解释/修复/ghost/隐藏输入与自动恢复/运行中块抑制/fix HTTP status）、`PaletteUi.test.tsx`、`InputLine.test.tsx`、`Config.test.tsx` snippet defaults、`Prompts.test.tsx` CRLF fence、`AiClient.test.tsx` 尾随 `?`/`#`、`AiFixture.tsx` 及 Rust `stty_echok_prompt_stays_foreground`。
+- **截图**：`xvfb-run -a nsh test .visual/Capture.test.tsx --target linux --headless` 8 项通过，刷新并查看 `docs/screenshots/` 13 张 GTK 截图（新增 `current-palette.png`、`current-ghost.png`、`current-ai-explain.png`；AI 解释截图前清屏隐藏 OSC 133 脚手架）。截图仅作 Linux GTK 宿主渲染证据，Windows 真机验收延后发布前。
+- **文档同步**：`AGENTS.md` 阶段更新为 M3 Alpha C；`app/README.md`、`app/DESIGN.md`、`docs/STATUS.md`、`docs/gtd/next-actions.md`、`docs/screenshots/README.md`、`docs/handoff/current.md` 同步实现、限制与门禁结果。
+- **未改动**：`.zcode/workflows/uiux-regression-qa.dwf.ts`、`scanline-uiux/`、官方 `.claude/skills/nsh/`。
+- **残余（发布前/后续）**：Windows 真机验证与打包、app id 占位 `com.example.scanline`、无 OSC 133 集成时非规范隐藏提示符限制、设计偏差/CRT chrome、`PTY write_bytes` 原生边界等继续记录在 STATUS/DESIGN/GTD。
+
 ## 2026-12-28 — 🧹 M2 Alpha B 合并 `main`、分支清理与主干开发约定
 
 - **触发**：用户已在网页端将 PR #1（`feat/m2-alpha-b`）合入 `main`，要求删除已合并分支，并明确「默认合并 `main`，不需要向我询问」「直接在 `main` 上开发，减少摩擦」。

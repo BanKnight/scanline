@@ -38,7 +38,10 @@ Every value in `app/theme.json` maps to those tokens; presentation code uses sem
   `ink-dis`, `card`, `primary`, `primary-pressed`, `tint`, `brand`, `brand-tint`, `success`, `warning`,
   `danger`, `pin`, `on-accent` (`#FFFFFF`), `on-success` (`#05230F`), `fill-input`, `fill-search`, plus the
   constant terminal tokens `term`, `term-ink`, `term-ink-2`, `term-card`, `term-elev`, `term-sep`,
-  `term-sep-row` and `ansi-0..15`. `on-success` is the closest deep-green token the design source has to
+  `term-sep-row`, `term-brand`, `term-brand-tint`, `term-danger` and `ansi-0..15`. The three constant
+  brand/danger roles were added to `tokens.json` and mirrored in `theme.json` so AI controls on the
+  always-dark terminal surface stay ≥ 6:1 in both appearances (light `brand #17A24A` on `term-elev` is
+  only ~4.7:1 and drops below 4.5:1 over `brand-tint`). `on-success` is the closest deep-green token the design source has to
   an on-brand ink; it is used for the glyph on the `brand` title-bar tile (tokens have no `c-on-brand`).
 - Radii: `r-card`, `r-btn`, `r-input`, `r-block`, `r-seg`, `r-chip`, `r-pill`, `r-capsule`, `r-glyph`.
   `r-glyph` (5px) comes from the caption bar glyph in `components.css`; `r-card` (16px) from `tokens.json`.
@@ -56,7 +59,7 @@ Every value in `app/theme.json` maps to those tokens; presentation code uses sem
   `ease-leave` cubic-bezier(0.4,0,1,1). Class code currently spells `duration-[120ms]` for the instant step
   (variable-form duration classes are not recognized by the build); NSH's built-in `transition` curve is
   `ease-between`, which is what running controls use. `ease-enter`/`ease-leave` are reserved for future
-  enter/leave motions and are not yet consumed.
+  enter/leave motions and are not yet consumed. M3 palette/card transitions use the instant step only.
 - Icons: `ui/Icon` only, SVG files in `assets/icons/` (24-unit grid, stroke 2, round caps/joins, opaque
   `#000` shapes recolored by `tintColor` from a semantic tone). Icons are rendered at 14px or larger so the
   `<14px → 1.6 stroke` rule in `design_spec §7.4` does not apply. The `terminal` icon matches
@@ -70,9 +73,9 @@ Every value in `app/theme.json` maps to those tokens; presentation code uses sem
 
 | Component | Purpose | Variants / sizes |
 | --- | --- | --- |
-| `Icon` | SVG icon tinted by semantic tone | tones `brand`, `on-accent`, `on-success`, `ink-1..3`, `term-ink`, `term-ink-2` |
-| `Button` | Action control on `nsh/base` Button | `primary`, `secondary`, `ghost`, `outline`, `danger`, `term-ghost` (`term-ink` label on transparent, hover `term-elev`, for block cards on the constant terminal surface), `term-brand` (`brand` label on `brand-tint`, for the explain-failure entry); `sm`, `md`; `primary`/`danger` labels use `on-accent`; `busy` also blocks presses via `disabled` |
-| `IconButton` | Icon-only action on `nsh/base` Button | `ghost`, `secondary`; `sm`, `md`, `lg`; `selected` exposes toggle state to assistive tech |
+| `Icon` | SVG icon tinted by semantic tone | tones `brand`, `on-accent`, `on-success`, `ink-1..3`, `term-ink`, `term-ink-2`, `term-brand`, `term-danger` |
+| `Button` | Action control on `nsh/base` Button | `primary`, `secondary`, `ghost`, `outline`, `danger`, `term-ghost` (`term-ink` label on transparent, hover `term-elev`, for block cards on the constant terminal surface), `term-brand` (`term-brand` label on `term-brand-tint`, for the explain-failure/AI actions on the constant terminal surface); `sm`, `md`; `primary`/`danger` labels use `on-accent`; `busy` also blocks presses via `disabled` |
+| `IconButton` | Icon-only action on `nsh/base` Button | `ghost`, `secondary`, `term-ghost` (`term-ink-2` on transparent, hover `term-elev`, for controls on the terminal surface); `sm`, `md`, `lg`; `selected` exposes toggle state to assistive tech |
 | `Menu` | Menu wrapper on `nsh/base` Menu / MenuItem / MenuSeparator | `MenuIconTrigger` (`sm`/`md`, default `md`); items support icon, shortcut label and disabled |
 | `TextField` | Single-line styled input on `nsh/base` Input | `value`, placeholder, accessible label, leading icon, `autoFocus`, `maxLength`, `inputRef`, `onChange`/`onSubmit`; `control-sm` height, `r-seg`, `fill-input` |
 | `Surface` | Themed background surface | `base`, `chrome`, `terminal`, `card` |
@@ -176,8 +179,10 @@ composed by the terminal screen because it has no styled wrapper needed yet.
     Copy output (when output non-empty, copies sanitized output), Rerun (`rerun`, disabled while the shell
     is not running, the active block is still running, or the captured command is multi-line/contains
     control, bidi or zero-width characters), and on failing blocks (`exitCode` non-null ≠ 0) Explain
-    failure (`sparkles`, `term-brand`). Until an AI model is configured (M3), Explain toggles an inline
-    guidance line `blocks.aiUnavailable` (`text-micro` `term-ink-2`).
+    failure (`sparkles`, `term-brand`), wrapping to a second line when the 380pt drawer is narrow.
+    M3 expands this into the inline `BlockAiExplain` panel (guidance when unconfigured, explanation when
+    configured); only the last card follows the scroll end on expansion, so expanding an older block
+    does not jump the list.
 - Untrusted text (`terminal/safeText.ts`): card titles, command lines, output previews and the paste
   overlay first line strip C0/C1 controls (except tab/LF in multi-line text), bidi overrides/isolates/line
   separators, ALM (U+061C), zero-width marks, invisible operators/word joiners (U+2060–2064) and BOM
@@ -211,7 +216,8 @@ composed by the terminal screen because it has no styled wrapper needed yet.
 - Trigger: `Ctrl/Cmd+V` (`mod+v` keymap, `when:"always", overFocused`, installed only while no search
   overlay is open so the search field keeps its own paste) and the terminal context menu
   (`onContextMenu` → `workspace.requestPaste(panelId)`) both read the clipboard and pass it through
-  `needsPasteConfirmation(text)` — any `` or `
+  `needsPasteConfirmation(text)` — any `
+` or `
 ` requires confirmation.
 - Single-line clipboard text goes straight to `session.pasteText` (same `encodePaste` bracketed tracking).
 - Multi-line: `terminal/PasteConfirm.tsx` overlay on the pane — `absolute inset-0` centered, scrim
@@ -237,7 +243,80 @@ composed by the terminal screen because it has no styled wrapper needed yet.
   by the platform (`app.paste()`, Edit → Paste, Shift+Insert, middle-click) bypass this confirmation;
   only the app's `mod+v` and context-menu paths are guarded.
 
-## Motion inventory — M1 terminal shell + M2 tabs/panes + search
+## AI surfaces (M3 features 13–17)
+
+The M3 surfaces extend the terminal chrome without replacing the design system: every new element reuses
+`ui/Button`, `ui/IconButton`, `ui/TextField`, the icon family and the existing `--term-*`/surface tokens.
+
+- **Block explanation (`terminal/BlockAiExplain.tsx`)**: expands inside the existing `.block` card under the
+  output preview (command/output stay unchanged). Header row follows the AI explain prototype `.aih`:
+  full-bleed `bg-term-brand-tint` strip with `sparkles` `term-brand` icon + `ai.explainTitle`
+  (`text-caption` 600 `term-brand`) + close `IconButton sm` (`term-ghost`, label `ai.close`). When
+  configured: source line `ai.onlyThisBlock ·
+  <Local/Remote>` (`text-micro` `term-ink-2`); loading text
+  (`ai.explainLoading`), localized error + retry (permission/endpoint/HTTP message, upstream body never shown,
+  shown in constant `term-danger`), or explanation body (`text-caption` `term-ink`, wrapped, capped by
+  client to `AI_MAX_TEXT_CHARS`). Action rows wrap (`flex-wrap`). Actions use `term-ghost` Copy /
+  Regenerate and `term-brand` Generate fix, matching block-card actions. When
+  unconfigured: guidance box (`bg-term-card`, `border-term-sep`, `r-seg`, `px-2 py-1.5`) with
+  `blocks.aiUnavailable` + `ai.guideHint`; no request is sent. The same scope/source labelling and
+  confirmation gate (via `PasteConfirm`) apply to AI-generated fix commands.
+- **Ghost completion strip (`TerminalScreen.tsx`)**: anchored at the bottom of the pane
+  (`absolute bottom-2 left-3 right-3`), `bg-elevated` + `border-sep-strong` + `r-seg` + `px-2.5 py-1.5`,
+  non-interactive (`pointerEvents: "none"`) with `role="status"` and full suggestion accessibility label.
+  Because TSX `Terminal` has no cell-level grid positioning, the strip sits on the bottom `terminal-surface`
+  (`border-t border-term-sep bg-term-card`, full width) instead of the prototype's inline gray text in the
+  input line — a documented deviation. Left: model `sparkles` icon + prefix (clipped to 200 chars,
+  `font-mono` `term-ink`) + suffix (clipped to 24 chars, `font-mono` `term-ink-2`); right:
+  `ghost.acceptHint` (`text-micro` `term-ink-2`). Source is mirrored in the status bar chip (`status.completionHistory` /
+  `status.completionModelLocal`), not duplicated inside the strip.
+- **Command palette (`terminal/Palette.tsx`)**: modal overlay over the focused pane, `absolute inset-0`
+  centered with `px-3 pt-10`; scrim `token("term")` at 0.45; card `w-[640px] max-w-full` (compact `w-full`),
+  `bg-elevated`, `sep` border, `r-btn` (14), `p-2`, `transition-[opacity,transform] duration-[120ms]`,
+  reduced-motion class. Top row: `TextField` with `command` icon (`fill-input`, `r-seg`,
+  `autoFocus`), `mod+k` keycap chip (`r-chip`), close `IconButton sm`. List: `Scroll` `max-h-[360px]` with
+  AI pinned first (the NL row stays visible even with an empty query), then section headers Commands /
+  Snippets / Blocks (`text-micro` 600 `ink-3`); rows `rounded-(--r-seg)` with icon, title (`text-caption`
+  `ink-1`), optional subtitle (`text-micro` `ink-3`), shortcut keycap (`r-chip`, `border-sep`, `bg-card`,
+  `text-micro` `ink-3`); selected row `border-transparent bg-tint` (no brand border, per prototype),
+  unselected row hover `bg-tint`, active `bg-fill-search` (`transition-colors duration-[120ms]`,
+  reduced-motion class). Snippet form: `bg-card`, `border-sep`, `r-seg`, `p-2`, param fields
+  `ui/TextField`, preview box `bg-term` + `border-sep` + `r-seg` `px-2.5 py-2` (label `text-micro` `ink-3`,
+  command `text-caption` mono `term-ink`), inline validation `text-micro` (`ink-3` for incomplete params,
+  `danger-text` for over-limit or insert refusal), primary Insert button. AI card: `bg-card` +
+  `border-sep-strong` + `r-seg` + `p-2`, `sparkles` brand + title, loading/error/preview states, source
+  label (`Ollama · model`), preview box `bg-term` + `border-sep` + `r-seg` `px-2.5 py-2`, Insert
+  (`secondary`) and Run… (`primary`) actions, Back (`secondary`) on error/preview. Footer row: navigation
+  hint (`palette.navigateHint`, `text-micro` `ink-3`) and AI/config status (`palette-footer-ai`,
+  `text-micro` `ink-3`). Non-empty queries default selection to the first concrete match; otherwise the
+  pinned AI row is selected. Errors use `danger-text`. Escape closes (or backs out of snippet form/error);
+  Enter activates; ↑↓ move selection; focus returns to the terminal. Compact width keeps the card within the window and list scrolls.
+- **AI status (`ui/StatusBar.tsx`)**: `AI: <Provider>` / `AI: <Provider> (local)` (`text-micro`
+  `ink-3`, localized `status.aiProvider*`, `isLocal` from loopback endpoint) and completion source chip
+  (`Completion: local history` / `local model (<Provider>)`) appear on the right after theme/status segments;
+  both are outside the polite live region and update in place.
+- **BYOK config (`settings/config.ts`)**: `[ai]` + `[snippets.<id>]` (plus `[snippets.<id>.defaults]`
+  for `name`/`command` parameters) parsed/validated like the existing TOML; errors surface through the
+  same `appConfigErrors` line (no separate settings page in M3).
+- **Security/trust boundaries**: block content is untrusted in-band text (prompts wrap it as JSON
+  `untrusted: true`, separate from system instructions); model output is never executed directly — fix/Run
+  flows go through `PasteConfirm` and insertion gates require native shell foreground + known empty prompt
+  (non-empty prompt surfaces a clear-prompt error for Rerun/Run/Insert/Fix); remote providers never receive
+  automatic ghost input; endpoints/key env are provider-bound and limited to loopback or built-in official
+  hosts; response bodies are bounded (128 KiB) and upstream error bodies hidden. Unix foreground detection
+  uses `tcgetpgrp` plus canonical echo-off hidden prompts (`ECHO` off and `ICANON` on, covering
+  `read -s` / `stty -echo` while keeping `stty -echok` readline prompts foreground). Non-canonical
+  echo-off input (`read -s -n`, `/bin/sh stty -icanon -echo; read`) is not guessed from termios at the
+  native layer (limitation: without a loaded OSC 133 bash integration it is indistinguishable from a
+  `stty -echok` readline prompt): keyboard input during a running OSC 133 block is treated as untrusted
+  stdin, resets the tracked line, and marks it for recovery; once the block ends and native foreground is confirmed,
+  output processing automatically restores a known empty prompt and bumps `promptRevision` (no extra
+  Enter/Ctrl+C). Windows enumerates shell child processes via Toolhelp32 (conservative for background
+  jobs and enumeration failures; non-fresh cache is invalidated on PTY output; same-process hidden
+  prompts like PowerShell `Read-Host -AsSecureString` remain undetected until Windows real-machine
+  verification).
+
+## Motion inventory — M1 terminal shell + M2 tabs/panes/search/blocks + M3 AI surfaces
 
 | Change | Motion | Tokens / reduced motion |
 | --- | --- | --- |
@@ -272,6 +351,14 @@ composed by the terminal screen because it has no styled wrapper needed yet.
 | Selection copy / context-menu paste | Clipboard write on release; bracketed paste text enters at the cursor | no motion; terminal owns selection and cursor |
 | Window resize | Terminal reflows to its layout size and `onResize` resizes the PTY; no animation | — |
 | Title bar | Static; window dragging handled by the platform | — |
+| AI explanation expand / collapse | Panel mounts/unmounts inside the block card; the card reflows in place; only the last card follows the drawer scroll end | instant (`If` + `onLayout`); inner buttons share `Button` transitions; reduced motion unaffected |
+| AI explain loading / done / error | Text, source line, error color and action rows swap in place; no crossfade | instant bindings; action buttons share `Button` transitions |
+| Ghost strip appear / dismiss | Full-width bottom strip appears/disappears in place as the tracked line changes; no layout animation | instant (`If`); pointer-events none; reduced motion unaffected |
+| Command palette open / close | Overlay and card mount/unmount in place; card carries opacity/transform transition | `transition-[opacity,transform] duration-[120ms]`, NSH default `ease-between`; `motion-reduce:transition-none` |
+| Command palette row hover / selection | Background color crossfade on hover and selection; AI pinned row moves none | `transition-colors duration-[120ms]`; `motion-reduce:transition-none` |
+| Command palette AI request states | Loading, preview card and error text swap in place; buttons share `Button` transitions | instant bindings; no transition |
+| AI status bar chips | Provider/completion source text updates in place outside the live region | instant; no transition |
+| Snippet form open / close | Form replaces the list in place; parameter fields are native inputs | instant (`If`); no transition |
 
 Verification: inspect the running shell in light and dark (plus amber/ice screenshots), hover/press/focus
 controls, resize the window (regular and compact), switch locale (`zh-CN`), open/close/switch tabs, split
@@ -314,7 +401,9 @@ paste), paste a single line directly, and exit the shell (`exit 3`) to see the s
   `sep-strong` border, field `fill-input`, count/icon `ink-3`, selected `Aa`/`.*` `primary`,
   `danger-text` invalid; block drawer `bg-elevated` + `sep-strong`, card `term-card` + `term-sep`, header
   `term-elev` + `term-sep-row`, dot `success`/`danger`/`warning`/`ink-3`, actions `term-ink` on transparent
-  (`term-ghost`) and `brand` on `brand-tint` (`term-brand`); paste confirm scrim `term` at 0.45, card
+  (`term-ghost`) and `term-brand` on `term-brand-tint` (`term-brand`), explain header `term-brand-tint` +
+  `term-brand`, close `term-ghost`, errors `term-danger`; palette card `bg-elevated` + `sep`, selected row
+  `bg-tint` with no brand border, errors `danger-text`; paste confirm scrim `term` at 0.45, card
   `bg-elevated` + `sep-strong`, preview box `bg-term` + `sep`; terminal `bg-term`; theme-slot cursor
   (`ansi-2`/`ansi-3`/`ansi-6`) and brand title-bar tile with `on-success` glyph; no raw hex in TSX
   presentation code (`terminal/crt.ts` is a theme-data mirror of `tokens.json`, see Known follow-ups).
@@ -322,7 +411,10 @@ paste), paste a single line directly, and exit the shell (`exit 3`) to see the s
   vs unfocused pane; at-limit disabled split/mirror; selected/hover tab; search open/closed, selected
   `Aa`/`.*`, prev/next disabled with no matches, invalid regex, no-match row, preview row; block drawer
   open/closed, empty state, ok/err/running/idle dots, rerun disabled while busy or for unsafe/multi-line
-  commands, explain hint toggled, blocks toggle `selected` + label swap; paste confirm open/closed,
+  commands, explain panel open/closed/hint/loading/error/done, close `ai.close`, blocks toggle
+  `selected` + label swap; palette AI pinned first, selection follows first concrete match, hover/selected
+  states, snippet form validation, AI preview/error states; ghost strip visible with mono prefix/suffix;
+  paste confirm open/closed,
   rerun confirm open/closed (sanitized command preview, max 4096 chars), single-line bypass, Terminal
   read-only while open.
 - Motion: every line of the inventory above checked in the running app (see changelog for evidence).
@@ -336,9 +428,10 @@ detail/history pages are still deferred (block stream replacement awaits NSH gri
 content is untrusted in-band text: `buildBlockContext` marks every entry `untrusted: true` and clips
 command/output; any future approval/audit feature must not rely on block content as trusted evidence.
 
-Known follow-ups before AI surfaces consume blocks: session-scoped unguessable marker/nonce (or similar
-anti-forgery signal), redaction/sensitivity policy for output sent to AI, zsh/PowerShell integration,
-and wiring the Explain-failure entry to a real AI backend (currently the guidance state). `Bash` integration writes its rc under `<dataDir>/shell-integration/bash.rc` via
+Follow-ups before AI surfaces consume blocks broadly: session-scoped unguessable marker/nonce (or similar
+anti-forgery signal), redaction/sensitivity policy for output sent to AI, too-many sensitive-command
+policies, and zsh/PowerShell integration. M3 wires Explain failure to the real BYOK backend
+(`BlockAiExplain`). `Bash` integration writes its rc under `<dataDir>/shell-integration/bash.rc` via
 native `ShellIntegration` (no TSX `fs.write` capability).
 
 ## Known design-authority follow-ups (not changed in app; tokens/spec are upstream)

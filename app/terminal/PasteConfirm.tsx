@@ -1,4 +1,4 @@
-import { computed, keymap, Text, token, View } from "nsh";
+import { computed, keymap, Scroll, Text, token, View } from "nsh";
 import { t } from "nsh/i18n";
 
 import { Button } from "../ui/Button";
@@ -18,9 +18,15 @@ export interface PasteConfirmProps {
  */
 export function PasteConfirm(props: PasteConfirmProps) {
   const workspace = props.workspace;
+  const isPaste = computed(() => workspace.confirmKind() === "paste");
   const isRerun = computed(() => workspace.confirmKind() === "rerun");
+  const isAi = computed(() => workspace.confirmKind() === "ai-command");
   const title = computed(() =>
-    isRerun() ? t("blocks.rerunConfirmTitle") : t("paste.confirmTitle"),
+    isAi()
+      ? t("ai.confirmCommandTitle")
+      : isRerun()
+        ? t("blocks.rerunConfirmTitle")
+        : t("paste.confirmTitle"),
   );
   keymap.bind("escape", () => workspace.cancelPaste(), {
     when: "always",
@@ -54,7 +60,12 @@ export function PasteConfirm(props: PasteConfirmProps) {
             {t("blocks.rerunConfirmHint")}
           </Text>
         </If>
-        <If when={!isRerun()}>
+        <If when={isAi()}>
+          <Text class="text-(length:--text-caption) text-ink-2">
+            {t("ai.confirmCommandHint")}
+          </Text>
+        </If>
+        <If when={isPaste()}>
           <Text
             class="text-(length:--text-caption) text-ink-2"
             testID={`paste-confirm-lines-${props.panelId}`}
@@ -64,17 +75,27 @@ export function PasteConfirm(props: PasteConfirmProps) {
         </If>
         <View class="flex-col gap-1 rounded-(--r-seg) border border-sep bg-term px-2.5 py-2">
           <Text class="text-(length:--text-micro) text-ink-3">
-            {isRerun() ? t("blocks.rerunConfirmCommand") : t("paste.firstLine")}
+            {isAi()
+              ? t("ai.generatedCommand")
+              : isRerun()
+                ? t("blocks.rerunConfirmCommand")
+                : t("paste.firstLine")}
           </Text>
-          <Text
-            class={`font-mono text-(length:--text-caption) text-term-ink ${isRerun() ? "" : "truncate"}`}
-            style={{ minWidth: 0 }}
-            testID={`paste-confirm-first-${props.panelId}`}
+          <Scroll
+            class="max-h-[140px] min-h-0"
+            contentClass="flex-col"
+            testID={`paste-confirm-scroll-${props.panelId}`}
           >
-            {isRerun()
-              ? workspace.rerunConfirmCommand()
-              : workspace.pasteConfirmFirstLine()}
-          </Text>
+            <Text
+              class={`font-mono text-(length:--text-caption) text-term-ink ${isPaste() ? "truncate" : ""}`}
+              style={{ minWidth: 0 }}
+              testID={`paste-confirm-first-${props.panelId}`}
+            >
+              {isPaste()
+                ? workspace.pasteConfirmFirstLine()
+                : workspace.rerunConfirmCommand()}
+            </Text>
+          </Scroll>
         </View>
         <View class="flex-row justify-end gap-2 pt-1">
           <Button
@@ -85,7 +106,7 @@ export function PasteConfirm(props: PasteConfirmProps) {
             onPress={() => workspace.cancelPaste()}
           />
           <Button
-            label={isRerun() ? t("blocks.rerunConfirm") : t("paste.confirm")}
+            label={isPaste() ? t("paste.confirm") : t("blocks.rerunConfirm")}
             size="sm"
             variant="primary"
             testID={`paste-confirm-ok-${props.panelId}`}

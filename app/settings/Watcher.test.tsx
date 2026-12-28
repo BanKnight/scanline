@@ -32,7 +32,7 @@ test("applies valid file edits and keeps the last valid config on errors", async
   const h = setup('theme = "amber"\nfont_size = 14\n');
   await h.watcher.refresh();
   expect(h.configs).toEqual([
-    { theme: "amber", fontFamily: null, fontSize: 14, lineHeight: null, scrollback: null },
+    { ...DEFAULT_CONFIG, theme: "amber", fontSize: 14 },
   ]);
   expect(h.errors).toEqual([]);
 

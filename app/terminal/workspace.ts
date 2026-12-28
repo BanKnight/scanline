@@ -1,6 +1,13 @@
 import { Clipboard, signal } from "nsh";
 import type { DockAreaLayout } from "nsh/base";
 
+import { chatComplete, isLocalAiConfig, resolveAi } from "../ai/client";
+import {
+  buildGhostMessages,
+  extractCommandCandidate,
+  MAX_GHOST_PREFIX_CHARS,
+} from "../ai/prompts";
+import { DEFAULT_CONFIG, type AppConfig } from "../settings/config";
 import {
   allPanels,
   findGroup,
@@ -16,6 +23,7 @@ import {
   type PaneDirection,
   type SplitDirection,
 } from "./layout";
+import { historyCompletion, type InputUpdate } from "./inputLine";
 import { needsPasteConfirmation, pasteSummary } from "./paste";
 import { isRerunAllowed, sanitizeInlineText } from "./safeText";
 import {
@@ -32,6 +40,20 @@ import { TerminalSession } from "./session";
 const SEARCH_DEBOUNCE_MS = 60;
 /** Display cap for the rerun confirmation preview (full command is sent). */
 const MAX_RERUN_CONFIRM_CHARS = 4096;
+/** Wait after the last keystroke before asking the configured model for ghost text. */
+const GHOST_DEBOUNCE_MS = 350;
+/**
+ * Suffix cap stays well inside the strip's displayed suffix width (~24
+ * cells) so Tab never accepts text the user cannot see. The prefix is capped
+ * by the same `MAX_GHOST_PREFIX_CHARS` used for model prompts.
+ */
+const GHOST_SUFFIX_MAX_CHARS = 24;
+const GHOST_PREFIX_MAX_CHARS = MAX_GHOST_PREFIX_CHARS;
+const GHOST_CANDIDATE_MAX_CHARS = 1024;
+
+export type GhostSource = "history" | "model" | "";
+export type CommandGate = "ok" | "prompt" | "busy";
+export type ConfirmKind = "paste" | "rerun" | "ai-command";
 
 /** The workspace holds at most this many panes (design spec §4.4). */
 export const MAX_PANES = 4;
@@ -65,16 +87,33 @@ export class TerminalWorkspace {
 
   /** Panel whose command-block drawer is open; "" when closed. */
   readonly blocksPanel = signal("");
-  /** Panel waiting for a confirmation overlay (paste or rerun); "" when closed. */
+  /** Panel waiting for a confirmation overlay (paste/rerun/AI command); "" when closed. */
   readonly pasteConfirmPanel = signal("");
   /** Which confirmation overlay is pending on `pasteConfirmPanel`. */
-  readonly confirmKind = signal<"paste" | "rerun">("paste");
+  readonly confirmKind = signal<ConfirmKind>("paste");
   /** Clipboard line count shown in the paste confirmation overlay. */
   readonly pasteConfirmLines = signal(0);
   /** First clipboard line preview shown in the paste confirmation overlay. */
   readonly pasteConfirmFirstLine = signal("");
   /** Bounded sanitized command shown in the rerun confirmation overlay. */
   readonly rerunConfirmCommand = signal("");
+
+  /** Whether the global Ctrl+K command palette overlay is open. */
+  readonly paletteOpen = signal(false);
+  /** Incremented to focus/select the palette query when opened or re-invoked. */
+  readonly paletteFocusTick = signal(0);
+
+  /** Pane showing the ghost completion strip; "" when none. */
+  readonly ghostPanel = signal("");
+  readonly ghostPrefix = signal("");
+  readonly ghostSuffix = signal("");
+  readonly ghostSource = signal<GhostSource>("");
+  /**
+   * Bumped whenever a session's prompt line may have become non-empty/empty
+   * in a way signal subscribers (blocks panel) need to observe.
+   */
+  readonly inputRevision = signal(0);
+  private readonly inputGateKeys = new Map<string, string>();
 
   private readonly sessions = new Map<string, TerminalSession>();
   private readonly panelSessions = new Map<string, string>();
@@ -87,6 +126,18 @@ export class TerminalWorkspace {
   private searchTimer: ReturnType<typeof setTimeout> | null = null;
   private pendingPaste = "";
   private pendingRerun = "";
+  private pendingAiCommand = "";
+  private config: AppConfig = {
+    ...DEFAULT_CONFIG,
+    ai: { ...DEFAULT_CONFIG.ai },
+    snippets: [],
+  };
+  private ghostTimer: ReturnType<typeof setTimeout> | null = null;
+  private ghostAbort: AbortController | null = null;
+  private ghostSeq = 0;
+  private dismissedGhostLine = "";
+  /** Cached: local model ghost config is valid (updated on configure). */
+  private modelGhostReady = false;
 
   constructor() {
     const sessionId = this.createSession();
@@ -164,6 +215,8 @@ export class TerminalWorkspace {
     if (this.pasteConfirmPanel() !== "" && this.pasteConfirmPanel() !== panelId) {
       this.cancelPaste(false);
     }
+    if (this.paletteOpen()) this.closePalette(false);
+    this.resetGhost();
     this.focusedPanel.set(panelId);
   }
 
@@ -214,6 +267,8 @@ export class TerminalWorkspace {
     if (this.pasteConfirmPanel() !== "" && this.pasteConfirmPanel() !== panelId) {
       this.cancelPaste(false);
     }
+    if (this.paletteOpen()) this.closePalette(false);
+    this.resetGhost();
     this.focusedPanel.set(panelId);
   }
 
@@ -361,7 +416,10 @@ export class TerminalWorkspace {
     if (this.pasteConfirmPanel() !== "" && this.pasteConfirmPanel() !== panelId) {
       this.cancelPaste(false);
     }
-    if (this.focusedPanel() !== panelId) this.focusedPanel.set(panelId);
+    if (this.focusedPanel() !== panelId) {
+      this.focusedPanel.set(panelId);
+      this.resetGhost();
+    }
     // While search is open on this pane its input owns the keyboard focus.
     if (this.searchPanel() === panelId) return;
     this.sessionFor(panelId)?.focus(panelId);
@@ -379,6 +437,8 @@ export class TerminalWorkspace {
     }
     if (this.blocksPanel() !== "") this.closeBlocksPanel(false);
     if (this.pasteConfirmPanel() !== "") this.cancelPaste(false);
+    if (this.paletteOpen()) this.closePalette(false);
+    this.resetGhost();
     this.searchPanel.set(panel);
     this.searchQuery.set("");
     this.searchCaseSensitive.set(false);
@@ -399,6 +459,8 @@ export class TerminalWorkspace {
     if (this.focusedPanel() !== panel) this.focusPanel(panel);
     if (this.searchPanel() !== "") this.closeSearch(false);
     if (this.pasteConfirmPanel() !== "") this.cancelPaste(false);
+    if (this.paletteOpen()) this.closePalette(false);
+    this.resetGhost();
     this.blocksPanel.set(panel);
   }
 
@@ -424,6 +486,22 @@ export class TerminalWorkspace {
   }
 
   /**
+   * Current ability to inject a command into `panelId`'s prompt. Actions use
+   * the fresh native foreground check; `fresh = false` is a UI hint that
+   * avoids a native query on every render/block tick.
+   */
+  commandGate(panelId: string, fresh = true): CommandGate {
+    const session = this.sessionFor(panelId);
+    if (
+      session === undefined ||
+      !(fresh ? session.canRerun() : session.canRerunHint())
+    ) {
+      return "busy";
+    }
+    return session.inputLine.isEmptyKnown() ? "ok" : "prompt";
+  }
+
+  /**
    * Opens the rerun confirmation for a captured command; false when not
    * allowed. OSC 133 is untrusted in-band text, so rerun always asks first
    * (showing the sanitized full command) and rejects multi-line or
@@ -438,24 +516,20 @@ export class TerminalWorkspace {
       return false;
     }
     const session = this.sessionFor(panelId);
-    if (session === undefined || !session.canRerun()) return false;
+    if (session === undefined || this.commandGate(panelId) !== "ok") {
+      return false;
+    }
     if (!isRerunAllowed(command)) return false;
     const trimmed = command.trim();
+    // The overlay must show the whole command that will be sent, so reject
+    // commands longer than the preview bound instead of truncating them.
+    if (trimmed.length > MAX_RERUN_CONFIRM_CHARS) return false;
+    this.resetGhost();
     this.pendingRerun = trimmed;
     this.confirmKind.set("rerun");
     this.pasteConfirmLines.set(0);
     this.pasteConfirmFirstLine.set("");
-    // isRerunAllowed already rejected controls/bidi/zero-width and line
-    // breaks; cap the display so a forged 256 KiB command cannot make the
-    // overlay lay out unbounded text while the full command stays pending.
-    const preview =
-      trimmed.length > MAX_RERUN_CONFIRM_CHARS
-        ? trimmed.slice(0, MAX_RERUN_CONFIRM_CHARS)
-        : trimmed;
-    const clean = sanitizeInlineText(preview);
-    this.rerunConfirmCommand.set(
-      trimmed.length > MAX_RERUN_CONFIRM_CHARS ? `${clean}…` : clean,
-    );
+    this.rerunConfirmCommand.set(sanitizeInlineText(trimmed));
     this.pasteConfirmPanel.set(panelId);
     return true;
   }
@@ -471,6 +545,7 @@ export class TerminalWorkspace {
     if (!this.panelSessions.has(panel)) return;
     if (this.searchPanel() !== "") return;
     if (this.pasteConfirmPanel() !== "") return;
+    if (this.paletteOpen()) return;
     let text = "";
     try {
       text = await Clipboard.readText();
@@ -479,16 +554,21 @@ export class TerminalWorkspace {
       return;
     }
     if (this.disposed || text.length === 0) return;
-    // Search or a confirmation may have opened while the clipboard read was
-    // pending; do not overlap overlays or paste into a reordered state.
+    // Search, a confirmation, the palette or a focus change may have happened
+    // while the clipboard read was pending; do not overlap overlays or paste
+    // into a reordered state.
     if (this.searchPanel() !== "") return;
     if (this.pasteConfirmPanel() !== "") return;
+    if (this.paletteOpen()) return;
+    if (this.focusedPanel() !== panel) return;
     if (!this.panelSessions.has(panel)) return;
     const session = this.sessionFor(panel);
     if (session === undefined) return;
     if (this.blocksPanel() === panel) this.closeBlocksPanel(false);
+    this.resetGhost();
     if (!needsPasteConfirmation(text)) {
       session.pasteText(text);
+      this.bumpInputRevision();
       return;
     }
     const summary = pasteSummary(text);
@@ -500,10 +580,14 @@ export class TerminalWorkspace {
     this.pasteConfirmPanel.set(panel);
   }
 
-  /** Confirms the pending paste or rerun confirmation overlay. */
+  /** Confirms the pending paste, rerun or AI-command confirmation overlay. */
   confirmPaste() {
     if (this.confirmKind() === "rerun") {
       this.confirmRerun();
+      return;
+    }
+    if (this.confirmKind() === "ai-command") {
+      this.confirmAiCommand();
       return;
     }
     const panel = this.pasteConfirmPanel();
@@ -512,7 +596,9 @@ export class TerminalWorkspace {
     this.clearPasteConfirm();
     const session = this.sessionFor(panel);
     if (session === undefined) return;
+    this.resetGhost();
     session.pasteText(text);
+    this.bumpInputRevision();
     this.scheduleRefocus(panel);
   }
 
@@ -524,12 +610,221 @@ export class TerminalWorkspace {
     this.clearPasteConfirm();
     const session = this.sessionFor(panel);
     if (session === undefined) return;
+    this.resetGhost();
     if (!session.rerun(command)) {
+      this.bumpInputRevision();
       this.scheduleRefocus(panel);
       return;
     }
+    this.bumpInputRevision();
     if (this.blocksPanel() === panel) this.closeBlocksPanel(false);
     this.scheduleRefocus(panel);
+  }
+
+  /** Opens the Ctrl+K command palette (global overlay; closes other overlays). */
+  openPalette() {
+    if (this.disposed) return;
+    if (this.pasteConfirmPanel() !== "") return;
+    if (this.paletteOpen()) {
+      this.paletteFocusTick.update((tick) => tick + 1);
+      return;
+    }
+    if (this.searchPanel() !== "") this.closeSearch(false);
+    if (this.blocksPanel() !== "") this.closeBlocksPanel(false);
+    this.resetGhost();
+    this.paletteOpen.set(true);
+    this.paletteFocusTick.update((tick) => tick + 1);
+  }
+
+  closePalette(returnFocus = true) {
+    if (!this.paletteOpen()) return;
+    this.paletteOpen.set(false);
+    if (returnFocus && !this.disposed) {
+      this.scheduleRefocus(this.focusedPanel());
+    }
+  }
+
+  togglePalette() {
+    if (this.paletteOpen()) this.closePalette();
+    else this.openPalette();
+  }
+
+  /**
+   * Opens the confirmation gate for an AI/snippet command generated by a
+   * model or palette action. The command is never run without this overlay.
+   */
+  requestAiCommand(panelId: string, command: string): boolean {
+    if (
+      this.disposed ||
+      this.pasteConfirmPanel() !== "" ||
+      this.searchPanel() !== ""
+    ) {
+      return false;
+    }
+    const session = this.sessionFor(panelId);
+    if (session === undefined || this.commandGate(panelId) !== "ok") {
+      return false;
+    }
+    if (!isRerunAllowed(command)) return false;
+    const trimmed = command.trim();
+    if (trimmed.length > MAX_RERUN_CONFIRM_CHARS) return false;
+    if (this.paletteOpen()) this.closePalette(false);
+    this.resetGhost();
+    this.pendingAiCommand = trimmed;
+    this.confirmKind.set("ai-command");
+    this.pasteConfirmLines.set(0);
+    this.pasteConfirmFirstLine.set("");
+    this.rerunConfirmCommand.set(sanitizeInlineText(trimmed));
+    this.pasteConfirmPanel.set(panelId);
+    return true;
+  }
+
+  private confirmAiCommand() {
+    const panel = this.pasteConfirmPanel();
+    if (panel === "" || this.confirmKind() !== "ai-command") return;
+    const command = this.pendingAiCommand;
+    this.clearPasteConfirm();
+    const session = this.sessionFor(panel);
+    if (session === undefined) return;
+    this.resetGhost();
+    if (!session.rerun(command)) {
+      this.bumpInputRevision();
+      this.scheduleRefocus(panel);
+      return;
+    }
+    this.bumpInputRevision();
+    if (this.blocksPanel() === panel) this.closeBlocksPanel(false);
+    this.scheduleRefocus(panel);
+  }
+
+  /**
+   * Sends a validated single-line command into the prompt without Enter
+   * (palette snippets / AI preview insertion). Returns false when refused.
+   */
+  injectCommand(panelId: string, command: string): boolean {
+    if (
+      this.disposed ||
+      this.pasteConfirmPanel() !== "" ||
+      this.searchPanel() !== ""
+    ) {
+      return false;
+    }
+    const session = this.sessionFor(panelId);
+    if (session === undefined || this.commandGate(panelId) !== "ok") {
+      return false;
+    }
+    if (!isRerunAllowed(command)) return false;
+    // The fresh command gate above already ran; reuse the session's cached
+    // eligibility view instead of issuing a second native foreground query.
+    if (!session.injectInput(command.trim(), false)) return false;
+    this.resetGhost();
+    this.bumpInputRevision();
+    return true;
+  }
+
+  /** TerminalPane input path: feed the tracker and refresh ghost completion. */
+  noteInput(panelId: string, update: InputUpdate) {
+    if (this.disposed) return;
+    const session = this.sessionFor(panelId);
+    if (session !== undefined) {
+      const gateKey = `${session.canRerunHint() ? "1" : "0"}:${
+        session.inputLine.isEmptyKnown() ? "1" : "0"
+      }`;
+      if (this.inputGateKeys.get(panelId) !== gateKey) {
+        this.inputGateKeys.set(panelId, gateKey);
+        this.bumpInputRevision();
+      }
+    }
+    if (session === undefined) {
+      this.resetGhost();
+      return;
+    }
+    this.clearGhostRequest();
+    const line = session.inputLine.current();
+    if (update.submitted.length > 0 || line.length === 0) {
+      this.dismissedGhostLine = "";
+    }
+    // Pure JS gates run before any extra foreground query; `userInput`
+    // already supplied a cached Windows hint / fresh Unix check.
+    if (
+      panelId !== this.focusedPanel() ||
+      !update.changed ||
+      update.submitted.length > 0 ||
+      line.length === 0 ||
+      line.length > GHOST_PREFIX_MAX_CHARS ||
+      line === this.dismissedGhostLine ||
+      !session.inputLine.isKnown() ||
+      update.foreground === false ||
+      !this.ghostVisibleContext() ||
+      session.status() !== "running" ||
+      session.blockState() === "running" ||
+      !this.config.ai.ghostCompletion
+    ) {
+      this.clearGhost();
+      return;
+    }
+    const local = historyCompletion(session.inputLine.history(), line);
+    if (
+      local !== null &&
+      local.length <= GHOST_SUFFIX_MAX_CHARS &&
+      isRerunAllowed(`${line}${local}`)
+    ) {
+      this.setGhost(panelId, line, local, "history");
+      return;
+    }
+    this.clearGhost();
+    if (this.canModelComplete(line)) {
+      this.scheduleModelGhost(panelId, session, line);
+    }
+  }
+
+  /** Tab accepts the visible ghost suffix as keyboard input. */
+  acceptGhost() {
+    const panel = this.ghostPanel();
+    if (panel === "" || panel !== this.focusedPanel()) return;
+    const session = this.sessionFor(panel);
+    if (session === undefined) {
+      this.resetGhost();
+      return;
+    }
+    const prefix = this.ghostPrefix();
+    const suffix = this.ghostSuffix();
+    this.clearGhostRequest();
+    this.clearGhost();
+    if (!session.acceptCompletion(prefix, suffix)) return;
+    this.dismissedGhostLine = session.inputLine.current();
+    this.bumpInputRevision();
+  }
+
+  /** Esc ignores the visible ghost suggestion for the current line. */
+  dismissGhost() {
+    if (this.ghostPanel() === "") return;
+    const panel = this.focusedPanel();
+    const session = this.sessionFor(panel);
+    const line = session?.inputLine.current() ?? "";
+    this.resetGhost();
+    this.dismissedGhostLine = line;
+  }
+
+  /** Stores the latest live config so ghost completion follows settings. */
+  configure(next: AppConfig) {
+    if (this.disposed) return;
+    const prev = this.config;
+    this.config = next;
+    this.updateModelGhostReady();
+    const ghostChanged =
+      prev.ai.ghostCompletion !== next.ai.ghostCompletion ||
+      prev.ai.provider !== next.ai.provider ||
+      prev.ai.endpoint !== next.ai.endpoint ||
+      prev.ai.model !== next.ai.model ||
+      prev.ai.apiKeyEnv !== next.ai.apiKeyEnv;
+    if (!ghostChanged) return;
+    this.clearGhostRequest();
+    if (!next.ai.ghostCompletion || next.ai.provider === null) {
+      this.clearGhost();
+    } else if (this.ghostSource() === "model") {
+      this.clearGhost();
+    }
   }
 
   /** Dismisses the pending confirmation overlay without sending anything. */
@@ -553,6 +848,7 @@ export class TerminalWorkspace {
       if (this.panelSessions.get(panel) === undefined) return;
       if (this.pasteConfirmPanel() !== "") return;
       if (this.searchPanel() === panel) return;
+      if (this.paletteOpen()) return;
       this.sessionFor(panel)?.focus(panel);
     }, 0);
   }
@@ -560,6 +856,7 @@ export class TerminalWorkspace {
   private clearPasteConfirm() {
     this.pendingPaste = "";
     this.pendingRerun = "";
+    this.pendingAiCommand = "";
     this.pasteConfirmPanel.set("");
     this.confirmKind.set("paste");
     this.pasteConfirmLines.set(0);
@@ -693,10 +990,134 @@ export class TerminalWorkspace {
     this.searchQuery.set("");
     this.clearSearchResults();
     this.blocksPanel.set("");
+    this.paletteOpen.set(false);
+    this.resetGhost();
     this.clearPasteConfirm();
     for (const session of this.sessions.values()) session.dispose();
     this.sessions.clear();
     this.panelSessions.clear();
+    this.inputGateKeys.clear();
+  }
+
+  private ghostVisibleContext(): boolean {
+    return (
+      !this.paletteOpen() &&
+      this.searchPanel() === "" &&
+      this.pasteConfirmPanel() === "" &&
+      this.blocksPanel() === ""
+    );
+  }
+
+  private canModelComplete(line: string): boolean {
+    return this.modelGhostReady && line.length <= GHOST_PREFIX_MAX_CHARS;
+  }
+
+  /** Re-evaluates the local-model ghost gate after a config change. */
+  private updateModelGhostReady() {
+    const ai = this.config.ai;
+    if (!ai.ghostCompletion || ai.provider === null || !isLocalAiConfig(ai)) {
+      this.modelGhostReady = false;
+      return;
+    }
+    try {
+      // Missing model/key or an invalid endpoint is a config guidance state,
+      // not something ghost completion should report per keystroke.
+      resolveAi(ai);
+      this.modelGhostReady = true;
+    } catch {
+      this.modelGhostReady = false;
+    }
+  }
+
+  private bumpInputRevision() {
+    this.inputRevision.update((value) => value + 1);
+  }
+
+  private scheduleModelGhost(
+    panelId: string,
+    session: TerminalSession,
+    line: string,
+  ) {
+    const seq = ++this.ghostSeq;
+    const controller = new AbortController();
+    this.ghostAbort = controller;
+    const ai = this.config.ai;
+    this.ghostTimer = setTimeout(() => {
+      this.ghostTimer = null;
+      void chatComplete(ai, buildGhostMessages(line), {
+        signal: controller.signal,
+      })
+        .then((result) => {
+          if (this.ghostAbort === controller) this.ghostAbort = null;
+          if (this.disposed || this.ghostSeq !== seq) return;
+          if (this.focusedPanel() !== panelId) return;
+          if (this.sessionFor(panelId) !== session) return;
+          if (!this.ghostVisibleContext()) return;
+          if (!session.shellInForeground()) return;
+          if (session.blockState() === "running") return;
+          if (!session.inputLine.isKnown()) return;
+          if (session.inputLine.current() !== line) return;
+          const candidate = extractCommandCandidate(result.text);
+          if (
+            candidate.length === 0 ||
+            candidate.length > GHOST_CANDIDATE_MAX_CHARS ||
+            candidate.length <= line.length ||
+            !candidate.startsWith(line)
+          ) {
+            return;
+          }
+          const suffix = candidate.slice(line.length);
+          if (
+            suffix.length > GHOST_SUFFIX_MAX_CHARS ||
+            !isRerunAllowed(candidate)
+          ) {
+            return;
+          }
+          this.setGhost(panelId, line, suffix, "model");
+        })
+        .catch(() => {
+          if (this.ghostAbort === controller) this.ghostAbort = null;
+          // Ghost completion is advisory; a failed request stays silent and
+          // the terminal remains usable with history-only suggestions.
+        });
+    }, GHOST_DEBOUNCE_MS);
+  }
+
+  private setGhost(
+    panelId: string,
+    prefix: string,
+    suffix: string,
+    source: "history" | "model",
+  ) {
+    if (this.ghostPanel() !== panelId) this.ghostPanel.set(panelId);
+    if (this.ghostPrefix() !== prefix) this.ghostPrefix.set(prefix);
+    if (this.ghostSuffix() !== suffix) this.ghostSuffix.set(suffix);
+    if (this.ghostSource() !== source) this.ghostSource.set(source);
+  }
+
+  private clearGhost() {
+    if (this.ghostPanel() !== "") this.ghostPanel.set("");
+    if (this.ghostPrefix() !== "") this.ghostPrefix.set("");
+    if (this.ghostSuffix() !== "") this.ghostSuffix.set("");
+    if (this.ghostSource() !== "") this.ghostSource.set("");
+  }
+
+  private clearGhostRequest() {
+    if (this.ghostTimer !== null) {
+      clearTimeout(this.ghostTimer);
+      this.ghostTimer = null;
+    }
+    if (this.ghostAbort !== null) {
+      this.ghostAbort.abort();
+      this.ghostAbort = null;
+    }
+    this.ghostSeq += 1;
+  }
+
+  private resetGhost() {
+    this.clearGhostRequest();
+    this.clearGhost();
+    this.dismissedGhostLine = "";
   }
 
   private createSession(): string {
@@ -767,9 +1188,11 @@ export class TerminalWorkspace {
 
   /** Drops a panel's mapping and disposes its session when nothing else uses it. */
   private forgetPanel(panelId: string) {
+    this.inputGateKeys.delete(panelId);
     if (this.searchPanel() === panelId) this.closeSearch(false);
     if (this.blocksPanel() === panelId) this.closeBlocksPanel(false);
     if (this.pasteConfirmPanel() === panelId) this.cancelPaste(false);
+    if (this.ghostPanel() === panelId) this.resetGhost();
     const sessionId = this.panelSessions.get(panelId);
     this.panelSessions.delete(panelId);
     if (sessionId === undefined) return;

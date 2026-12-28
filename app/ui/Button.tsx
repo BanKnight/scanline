@@ -66,9 +66,9 @@ const VARIANT: Record<ButtonVariant, { root: string; label: string; icon: IconTo
     icon: "term-ink",
   },
   "term-brand": {
-    root: "bg-brand-tint hover:opacity-90 active:opacity-80",
-    label: "text-brand",
-    icon: "brand",
+    root: "bg-term-brand-tint hover:opacity-90 active:opacity-80",
+    label: "text-term-brand",
+    icon: "term-brand",
   },
 };
 

@@ -4,6 +4,7 @@ import blocksIcon from "../assets/icons/blocks.svg";
 import chevronDownIcon from "../assets/icons/chevron-down.svg";
 import chevronUpIcon from "../assets/icons/chevron-up.svg";
 import closeIcon from "../assets/icons/close.svg";
+import commandIcon from "../assets/icons/command.svg";
 import copyIcon from "../assets/icons/copy.svg";
 import plusIcon from "../assets/icons/plus.svg";
 import rerunIcon from "../assets/icons/rerun.svg";
@@ -21,6 +22,7 @@ export type IconName =
   | "chevron-up"
   | "chevron-down"
   | "blocks"
+  | "command"
   | "copy"
   | "rerun"
   | "sparkles";
@@ -33,7 +35,9 @@ export type IconTone =
   | "ink-2"
   | "ink-3"
   | "term-ink"
-  | "term-ink-2";
+  | "term-ink-2"
+  | "term-brand"
+  | "term-danger";
 
 const ICONS: Record<IconName, typeof terminalIcon> = {
   terminal: terminalIcon,
@@ -44,6 +48,7 @@ const ICONS: Record<IconName, typeof terminalIcon> = {
   "chevron-up": chevronUpIcon,
   "chevron-down": chevronDownIcon,
   blocks: blocksIcon,
+  command: commandIcon,
   copy: copyIcon,
   rerun: rerunIcon,
   sparkles: sparklesIcon,
@@ -58,6 +63,8 @@ const TONES: Record<IconTone, () => string> = {
   "ink-3": () => token("ink-3"),
   "term-ink": () => token("term-ink"),
   "term-ink-2": () => token("term-ink-2"),
+  "term-brand": () => token("term-brand"),
+  "term-danger": () => token("term-danger"),
 };
 
 export interface IconProps {

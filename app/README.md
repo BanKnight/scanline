@@ -12,10 +12,11 @@ locales/app.yml         翻译（rust-i18n `_version: 2`，当前 en / zh-CN）
 DESIGN.md               应用侧设计标准、组件表、motion inventory 与收尾清单
 ui/                     ui 层：Icon / Button / IconButton / Menu / TextField / Surface / TitleBar / StatusBar
 settings/               scanline.toml：解析校验（config.ts）、轮询热重载（watcher.ts）与运行时（runtime.ts）
-terminal/               TerminalScreen（真实 shell/PTY/粘贴与复制/CRT 主题）、layout.ts（DockArea 纯函数布局）、session.ts（单 PTY 多视图会话）、workspace.ts（标签/分屏/焦点模型、搜索状态、块抽屉与粘贴/重跑确认状态）、search.ts（回滚搜索纯逻辑）、SearchOverlay.tsx（搜索浮层）、paste.ts、safeText.ts（不可信文本净化与重跑校验）、pump.ts、blocks.ts、blockView.ts（块卡纯函数）、BlocksPanel.tsx（命令块抽屉）、PasteConfirm.tsx（多行粘贴与重跑确认）、shell.ts、crt.ts（CRT 主题覆盖与光标规格）、Crt.test.tsx 与测试夹具
+terminal/               TerminalScreen（真实 shell/PTY/粘贴与复制/CRT 主题）、layout.ts（DockArea 纯函数布局）、session.ts（单 PTY 多视图会话）、workspace.ts（标签/分屏/焦点模型、搜索状态、块抽屉/粘贴/重跑确认状态、ghost 与命令面板状态）、search.ts（回滚搜索纯逻辑）、SearchOverlay.tsx（搜索浮层）、paste.ts、safeText.ts（不可信文本净化与重跑校验）、pump.ts、blocks.ts、blockView.ts（块卡纯函数）、BlocksPanel.tsx（命令块抽屉）、BlockAiExplain.tsx（块内 AI 解释与修复入口）、PasteConfirm.tsx（多行粘贴与重跑确认）、Palette.tsx / commands.ts（Ctrl+K 命令面板与内置命令）、inputLine.ts（提示符输入行/历史跟踪）、aiErrorText.ts、shell.ts、crt.ts（CRT 主题覆盖与光标规格）、AiFixture.tsx（M3 UI 测试夹具）、Crt.test.tsx 与测试夹具
+ai/                     BYOK AI 客户端：client.ts（provider 解析、端点/密钥校验、请求构建、有界流式响应与错误映射）、prompts.ts（解释/修复/ghost/自然语言提示与命令提取）
 assets/icons/           SVG 图标（经 ui/Icon 以语义 tone 着色）
-ext/scanline-native/    Rust nshm：Pty（spawn / nextOutput / waitExit / write / resize / close）、ShellIntegration（安全写 bash rc）与延迟基准
-.visual/Capture.test.tsx  docs/screenshots/ 当前截图的采集脚本（隐藏目录，默认 nsh test 不发现）
+ext/scanline-native/    Rust nshm：Pty（spawn / nextOutput / waitExit / write / resize / close / shellInForeground）、ShellIntegration（安全写 bash rc）与延迟基准
+.visual/Capture.test.tsx  docs/screenshots/ 当前截图的采集脚本（隐藏目录，默认 nsh test 不发现）；.visual/M3App.tsx 为命令面板/ghost/AI 解释截图入口
 ```
 
 `nsh.json` 通过 `"dependencies": { "scanline-native": { "path": "ext/scanline-native" } }` 引入本地 crate，
@@ -30,7 +31,7 @@ ext/scanline-native/    Rust nshm：Pty（spawn / nextOutput / waitExit / write 
 . "$HOME/.cargo/env"
 nsh check                    # cargo check + TypeScript 类型检查（唯一类型门）
 nsh build                    # 打包 App.tsx；unknown class / 未文档化导出会告警
-nsh test                     # Rust 单测 + *.test.tsx（headless）；当前 102 项（101 通过 + 1 跳过基准；12 Rust + 90 TS）
+nsh test                     # Rust 单测 + *.test.tsx（headless）；当前 147 项（146 通过 + 1 跳过基准；19 Rust + 128 TS）
 xvfb-run -a nsh test --target linux --headless   # Linux 无头 GTK 截图/交互验证
 nsh run                      # 本机桌面后端；--target linux / macos / windows
 nsh package --target windows # 或 linux / macos（发布前按平台处理）
@@ -84,6 +85,30 @@ font_family = "JetBrains Mono"
 font_size = 13
 line_height = 18
 scrollback = 1000
+
+# BYOK AI（密钥只写环境变量名，不写进配置文件）
+[ai]
+provider = "ollama"        # ollama | openai | anthropic
+model = "llama3.2"
+# endpoint = "http://localhost:11434"  # 可选；仅 loopback 或该 provider 官方 host（且须在 nsh.json 能力清单内）
+# api_key_env = "OPENAI_API_KEY"       # 必须与 provider 匹配
+ghost_completion = true
+explain = true
+timeout_ms = 20000          # 1000..120000
+
+# 命令面板片段（可选；命令必须单行，最多 50 个）
+[snippets.logs]
+name = "Tail app logs"
+command = "tail -n {{lines}} app.log"
+lines = "100"              # 其他标识符 key 即该参数的默认值
+
+# 需要给 name/command 这类参数名提供默认值时，用 defaults 子表：
+[snippets.run]
+name = "Run helper"
+command = "echo {{command}} {{name}}"
+[snippets.run.defaults]
+command = "ls -la"
+name = "alice"
 ```
 
 - 轮询周期 1000ms；保存后自动生效，不重启会话：字体/字号/行高与 CRT 主题即时应用到当前终端，滚动缓冲容量
@@ -91,6 +116,8 @@ scrollback = 1000
 - 解析/校验错误不会应用：保留上一份有效配置，错误经 `console.warn` 输出并在 `appConfigErrors` 暴露；修好后自动恢复；读取错误恢复后即使文件内容未变也会重新解析并清除旧错误。
 - 文件防护：只接受常规文件（拒绝符号链接、目录等），最大 64 KiB；解析限制 2000 行（不计末尾换行产生的空行）、单行 4096 字符、最多显示 50 条错误；错误消息中的不可信值（含未知转义）经统一清洗并截断到 64 字符，清理控制字符/bidi/零宽字符。字体家族拒绝 C0/C1 控制、bidi、零宽与行/段分隔符。
 - 字体/行高/滚动缓冲未配置（`null`）时回退到 `theme.json` 的 `term-font-size` / `term-line-height` / `scrollback-default`。
+- AI 配置：`provider` 为空是引导态（UI 提示如何配置，不发请求）；设置 `provider` 后 `model` 必填；`anthropic` 必须有 `api_key_env`。`api_key_env` 只能取 `AI_KEY_ENV_NAMES` 且必须与 provider 匹配（`OLLAMA_API_KEY`/`SCANLINE_OLLAMA_API_KEY`、`OPENAI_API_KEY`/`SCANLINE_OPENAI_API_KEY`、`ANTHROPIC_API_KEY`/`SCANLINE_ANTHROPIC_API_KEY`），密钥本身只从 `nsh.json` 已授权的环境变量读取，不入库、不写配置、不回显。`endpoint` 仅接受 http/https、无 userinfo/query/fragment；loopback（`localhost` / `127.0.0.1` / `::1`）任意 provider 可用，远程仅允许该 provider 的官方 host（`api.openai.com` / `api.anthropic.com`，且须在 `nsh.json` 的 `capabilities.network.hosts` 内置白名单内）；自定义远程代理既不被接受，也不能仅靠改 `nsh.json` 放行（不使用 `*`）。交叉字段在 `parseConfigToml` 末尾校验（provider 与 endpoint 远程 host、provider 与 api_key_env）。
+- 片段：`[snippets.<id>]` 最多 50 个，`id` 1..64 标识符字符且拒绝保留原型名（`__proto__` / `prototype` / `constructor`），`name` 1..128，`command` 1..512 单行可打印字符（可含 `{{param}}`，最多 20 个参数、参数名 ≤32 且拒绝保留原型名、默认值 ≤200；默认值只读 own 属性，不继承原型）。同一 section 内的其他标识符 key 是该参数的默认值；`name`/`command` 作为模板参数时，在 `[snippets.<id>.defaults]` 子表里写默认值（该表只含参数默认值，不允许 `name`/`command` 元数据覆盖）。未知字段忽略，非法模板/参数在解析期报错，不应用到运行配置。`TerminalScreen` 的默认 `snippets` 为空，测试夹具与 `M3App` 注入示例片段。
 
 ## CRT 主题族与光标（M2 特性 19）
 
@@ -256,25 +283,93 @@ scrollback = 1000
   （`px-2.5 py-1.5`，展示前经 `blockCommandDisplay` 有界清洗并最多 4096 字符，超出以 `…` 截断）；输出预览前 2 行 / 最多 240 字符（`blockOutputPreview` 单遍有界扫描、最多 64 KiB 原始输入，TS 截断加 `…`，无 `-webkit-line-clamp`）；动作行
   （`gap-1.5 px-2.5 pb-2`）：复制命令（`copy`）、复制输出（输出非空时）、重跑（`rerun`，shell 非 running、当前块
   仍在 running，或捕获命令为多行/含控制、bidi、零宽字符时禁用）、失败块（非 0 退出码）显示「解释此失败」
-  （`sparkles`，`term-brand`；M3 前切换内联引导 `blocks.aiUnavailable`）。
+  （`sparkles`，`term-brand`；展开块卡内 `BlockAiExplain`；未配置 AI 时显示引导文案 `blocks.aiUnavailable`/`ai.guideHint`）。
 - 不可信文本与重跑（`safeText.ts`）：块标题、命令、输出预览、粘贴首行预览与复制文本在显示/复制前去除
   C0/C1（多行保留 Tab/LF）、bidi 覆盖/隔离/行分隔符、ALM（U+061C）、零宽字符、不可见运算符/word joiner
   （U+2060–2064）与 BOM；单行标题/标签把 Tab 转为空格。
   展示截断统一走 `clipTextEnd`/`clipTextRange`，不会切断 UTF-16 代理对；`encodePaste` 用
   `stripInvisibleMarks` 同步移除不可见格式标记。
   **重跑必须确认**：点击 Rerun 打开 `PasteConfirm` 重跑态（`blocks.rerunConfirmTitle`/`Hint`/`Command`，
-  Cancel/Run，Enter 确认、Esc 取消，期间 Terminal `readOnly`），展示净化后的命令预览（最多 4096 字符，
-  超出以 `…` 截断；完整命令保留在 pending 中确认后发送）；确认后发送
-  `encodePaste(trimmed, bracketed) + "\r"`，关闭抽屉并归还终端焦点；多行或含控制/bidi/零宽字符的命令
-  （`isRerunAllowed=false`）不可重跑。`canRerun` 只是 shell 状态 + 块状态的启用提示，OSC 133 无法证明前台
-  进程不在等待 stdin，因此以确认作为授权门槛。`BlockStore` 为未变化的块缓存 `CommandBlock` 对象，
-  80ms revision tick 只重算真正变化的运行中块；块卡标题/预览/命令显示均有界（标题扫描前 4 KiB、预览前
-  64 KiB 原始输入），复制/重跑在点击时才净化完整字段。复制经 `Clipboard.writeText`（复制净化后的文本）。
-  OSC 133 为带内不可信文本：卡片仅显示提示，UI 不直接执行捕获的元数据。
+  Cancel/Run，Enter 确认、Esc 取消，期间 Terminal `readOnly`），展示完整净化后的命令（不再截断预览，
+  超过 4096 字符直接拒绝重跑）；确认后发送 `encodePaste(trimmed, bracketed) + "\r"`，关闭抽屉并归还终端焦点；
+  多行、含控制/bidi/零宽字符或超长命令（`isRerunAllowed=false`）不可重跑。`canRerun` 要求 native PTY
+  `shellInForeground(true)`（Unix 用 `tcgetpgrp` 对比 shell 进程组；隐藏提示符只把「ECHO 关且 ICANON 开」判为
+  非前台，覆盖 `read -s` / `stty -echo`，同时让 `stty -echok` 下的 readline 正常提示符保持前台；非规范模式下的
+  `read -s -n` 或 `/bin/sh stty -icanon -echo; read` 在原生层不再靠猜 termios 区分（限制：未安装/加载
+  OSC 133 bash 集成时无法从 termios 区分它们与 `stty -echok` 的 readline 提示符），而由会话层处理：命令块
+  `activeState === "running"` 期间键盘输入不进入输入行跟踪并标记待恢复，`read -s -n` 等运行时 stdin 不会污染
+  历史/ghost；输出处理后在块结束且 native 确认 shell 前台时自动把提示符恢复为已知空行并递增 `promptRevision`，
+  无需再按 Enter/Ctrl+C。Windows 用 Toolhelp32 枚举 shell 直接子进程，有子进程即保守拒绝；Process32 枚举失败
+  返回 None（保守视为非前台）；非 fresh 查询在 Windows 缓存 200ms，PTY 每次输出后失效缓存，Unix 始终实时）
+  且 shell 非 running 且提示符输入行为已知空（`inputLine.isEmptyKnown()`）；UI 的 `commandGate(panel, false)` 使用
+  `canRerunHint()`（Unix 走同一廉价 native 查询，Windows 走按输出失效的缓存），动作入口一律走 fresh 校验；
+  提示符非空时 Rerun 按钮禁用，`inputRevision` 只在 gate 相关状态变化时递增；OSC 133 无法证明前台进程不在等待
+  stdin，native 前台检查 + 确认构成双重门槛。
+  `BlockStore` 为未变化的块缓存 `CommandBlock` 对象，80ms revision tick 只重算真正变化的运行中块；块卡标题/
+  预览/命令显示均有界（标题扫描前 4 KiB、预览前 64 KiB 原始输入），复制/重跑在点击时才净化完整字段。
+  复制经 `Clipboard.writeText`（复制净化后的文本）。OSC 133 为带内不可信文本：卡片仅显示提示，UI 不直接
+  执行捕获的元数据。
 - 性能：`TerminalSession.blocksRevision` 在输出流中以 80ms 节流递增；抽屉只物化最近 N 块（`recentBlocks(limit)`）；
   `activeState` 免物化全文用于 `canRerun`。残余：抽屉打开且运行中块持续输出时，`recentBlocks` 仍会为最新
   运行块合并完整 output（受单块 256 KiB 上限约束）。
 - 窗格与焦点边界（`workspace.ts`）：关闭非焦点窗格时保留当前焦点窗格，并将其设为合并组的 active tab；
   `newTab` 分屏失败时回滚新会话；确认/取消/重跑结束后由 `scheduleRefocus` 延后归还终端焦点。
-- 推迟项：设计规格 §4 的网格内块流、输入区、活动栏、块历史/块详情页（「查看详情」）、AI 解释真实回答（待 M3
-  提供方）、块搜索、重跑前清空当前输入。
+- 推迟项：设计规格 §4 的网格内块流、输入区、活动栏、块历史/块详情页（「查看详情」）、块搜索、重跑前清空当前输入、
+  非本地 provider 的自动 ghost 补全、设置页 AI UI（当前通过 `scanline.toml` 配置）。
+
+## AI 表面（M3 Alpha C，特性 13–17）
+
+所有 AI 功能默认 BYOK、本地优先；未配置 `[ai]` 时为引导态，不发送任何请求。`ai/client.ts` 支持
+`ollama` / `openai` / `anthropic` 三种 provider，默认端点分别为 `http://localhost:11434`、
+`https://api.openai.com/v1`、`https://api.anthropic.com`；请求按 provider 构造（Ollama `/api/chat` 无鉴权头；
+OpenAI `Authorization: Bearer`；Anthropic `x-api-key` + `anthropic-version: 2023-06-01`、`system` 单独字段、
+`max_tokens: 512`）。密钥只从 `api_key_env` 指定的已授权环境变量读取（见配置章节），不写配置/日志、不出现在
+错误文本或 `resolveAi` 返回对象中；非 2xx 响应直接丢弃 body 并映射为本地化 `HTTP n` 错误，不泄露上游内容。
+响应体上限 `AI_MAX_RESPONSE_BYTES = 128 KiB`：有 `Content-Length` 时预检，否则用 `body.getReader()` 流式累计
+字节数，超限立即 `cancel()` 并报 `invalid-response`；文本解析结果截断到 `AI_MAX_TEXT_CHARS = 16 000`。
+超时（`timeout_ms`，默认 20s）映射为 `timeout`，取消映射为 `aborted`；`access-denied` 表示 capability 拒绝。
+
+- **块解释与修复（特性 13）**：失败块卡点击「解释此失败」展开 `BlockAiExplain`：未配置时显示本地化引导且不发
+  请求；已配置时在点击/配置变化后自动请求解释（可用 `ai.explain` 关闭入口）。面板头部在恒深终端面上使用恒定
+  `term-brand-tint`/`term-brand` 与 `term-ghost` 关闭按钮（label `ai.close`），错误文案用恒定 `term-danger`，
+  保证浅色主题下对比度；动作行可换行避免 380px 抽屉溢出。展开最后一张卡时跟随滚到底，展开旧卡不改变滚动位置。
+  卡片标明作用域「仅此块」
+  （`ai.onlyThisBlock`）与来源（本地模型 `ai.sourceLocal` / 远程 `ai.sourceRemote`）；preamble 声明块内容作为
+  `untrusted: true` 数据，不当作系统指令。提示词（`ai/prompts.ts`）把当前块作为 `untrusted: true` 的 JSON 上下文（命令/输出按
+  `buildBlockContext` 裁剪，用户查询上限 500 字符、ghost 前缀上限 200 字符），不把块内容当作系统指令。
+  可复制解释（`Clipboard.writeText`）、重新生成；「生成修复命令」会先请求单条命令候选（`ai/confirmCommandTitle`/
+  `ai.confirmCommandHint`），经 `extractCommandCandidate` 校验只能是一条安全命令后走 `PasteConfirm` 确认，
+  Enter/按钮确认才发送，Esc 取消；多行/不安全候选拒绝并显示 `ai.error.fixInvalid`。错误经 `aiErrorText.ts`
+  映射到本地化文案（`ai.error.*`），不显示响应体或密钥。
+- **Ghost 补全（特性 14）**：在终端提示符行内输入时，`workspace.ts` 先尝试本地历史补全（`inputLine.ts` 维护
+  当前行与最近 50 条历史，单行上限 4096 字符；仅 `known` 行参与，Tab/转义/Ctrl+A/E/K/R/D 等编辑键标记为
+  unknown 直到提交或 Ctrl+C，避免把未知光标位置当作文本前缀）。历史无匹配且本地 provider 启用
+  `ghost_completion` 时，在 350ms 防抖后请求模型（`ai/prompts.ts` 用 `{"partial_input": ...}`），候选最多
+  1024 字符、可见后缀最多 24 字符（仅当当前行 ≤200 字符前缀且后缀未超限时才显示），超限丢弃；
+  `acceptCompletion(prefix, suffix)` 在接受前重新校验当前行与长度。**模型 ghost 只对本地 endpoint 生效**
+  （`isLocalAiConfig`，loopback；远程 OpenAI/Anthropic 永不自动接收终端输入）；请求前/响应后都要求
+  native `shellInForeground()`、输入行 `known`、非运行中块。运行中的命令块会丢弃输入行跟踪（stdin 不可信）并标记
+  待恢复；块结束且 native 确认 shell 回到前台后，下一次输出处理会自动恢复为已知空提示符（并触发 UI 重算），
+  无需再按 Enter/Ctrl+C。因 TSX `Terminal` 无逐 cell 网格定位，ghost 显示为
+  终端底部 `terminal-surface` 条上的前缀 + 后缀（均 `font-mono`）+ `Tab` 接受提示（`ghost.acceptHint`，与原型的内联灰字有已知偏差），来源在状态条 chip 标明 `local history` / `local model (<Provider>)`；Esc 忽略当前
+  建议，Tab 仅在仍合法时接受后缀。关闭 `ghost_completion` 立即清空建议并取消进行中的请求。
+- **命令面板（特性 15）**：`Ctrl/Cmd+K` 打开 `Palette`（`terminal/Palette.tsx`），单输入框过滤并分组显示：
+  AI 自然语言生成行固定在首位（空 query 也常驻显示；未配置时引导，已配置时调用 `buildNlCommandMessages`
+  得到单条命令预览，显示来源与模型；Insert 只放入提示符，Run… 走粘贴/命令确认浮层），其后是
+  Commands（内置：New terminal tab `mod+t`、Split right `mod+\`、Split down `mod+shift+\`、Command blocks、
+  Search terminal `mod+f`，定义在 `commands.ts`，形状与未来插件命令注册一致）、Snippets（最多显示 12 个，
+  `renderSnippet` 参数化；带参数片段进入表单，实时预览，空参数禁用插入；生成的命令上限
+  `MAX_PALETTE_COMMAND_CHARS = 1024`，超限显示 `palette.insertInvalid`）、最近 Blocks（最多 8 个，按当前
+  查询过滤；Enter 打开命令块抽屉）。query 非空且命中具体命令/片段/块时默认选中首个命中项，否则选中顶部 AI 行；
+  ↑↓ 选择（环绕）、Enter 执行、Esc 关闭并把焦点归还终端。Insert/Run/片段插入都会在提示符非空
+  （`isEmptyKnown()` 为假）、输入行 unknown 或 shell 非前台时拒绝，显示本地化原因（`palette.insertInvalid` /
+  `palette.insertFailed` / `ai.error.fixUnavailable` 等，经 `aiErrorText.ts`），避免拼接执行与预览不同的命令。
+  footer 显示 `palette.navigateHint` 与当前 AI 状态（未配置/本地/远程）；卡片对齐原型 `palette.html`：
+  regular `w-[640px]` + `rounded-(--r-btn)`（`bg-elevated`、`sep` 边框），compact 宽度下 `w-full max-w-full` 适配；
+  选中行 `bg-tint`（无品牌描边），hover `bg-tint`，错误态用 `danger-text`；中英文案完整本地化。
+- **本地模型状态（特性 17）**：`StatusBar` 显示 `AI: <Provider>` 或 `AI: <Provider> (local)`（随 locale
+  翻译），来源由 `isLocalAiConfig` 判定（loopback endpoint）；配置变更经 `workspace` 实时跟随（provider/model
+  或开关更新时重置/刷新 ghost 与解释入口），不阻塞当前终端会话。Windows 上 native `shellInForeground()`
+  用 Toolhelp32 枚举 shell 直接子进程（有子进程即保守视为非前台；Process32 枚举失败也保守返回非前台），
+  因此后台任务期间会禁用跟踪，且同进程内隐藏提示符（如 PowerShell `Read-Host -AsSecureString`）无法检测；
+  非 fresh 查询缓存在 PTY 每次输出后失效；发布前需 Windows 真机验证并列入 `docs/gtd/waiting.md`。

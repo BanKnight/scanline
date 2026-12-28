@@ -390,6 +390,8 @@ fn abort_spawn(
 pub struct Pty {
     shared: Arc<Shared>,
     session: Option<Session>,
+    #[cfg(windows)]
+    foreground_cache: Mutex<Option<(u32, std::time::Instant, bool)>>,
 }
 
 impl Drop for Pty {
@@ -405,6 +407,8 @@ impl Pty {
         Pty {
             shared: Arc::new(Shared::new()),
             session: None,
+            #[cfg(windows)]
+            foreground_cache: Mutex::new(None),
         }
     }
 
@@ -506,6 +510,7 @@ impl Pty {
             exit_shared.mark_exit(code);
         });
 
+        self.clear_foreground_cache();
         self.session = Some(Session {
             master: pair.master,
             input,
@@ -559,6 +564,7 @@ impl Pty {
     /// Stops the child and closes the PTY. Safe to call more than once.
     pub fn close(&mut self) {
         self.shared.set_closed();
+        self.clear_foreground_cache();
         if let Some(mut session) = self.session.take() {
             let _ = session.killer.kill();
             kill_after_grace(session.pid);
@@ -575,6 +581,182 @@ impl Pty {
     pub fn pid(&self) -> Option<u32> {
         self.session.as_ref().map(|session| session.pid)
     }
+
+    #[cfg(windows)]
+    fn clear_foreground_cache(&self) {
+        if let Ok(mut cache) = self.foreground_cache.lock() {
+            *cache = None;
+        }
+    }
+
+    #[cfg(not(windows))]
+    fn clear_foreground_cache(&self) {}
+
+    /// Drops the Windows foreground cache after PTY output, so a positive
+    /// prompt hint never survives a command being started/echoed.
+    pub fn invalidate_foreground_cache(&self) {
+        self.clear_foreground_cache();
+    }
+
+    /// Whether the spawned shell is the foreground process group of its PTY.
+    /// On Unix this asks the kernel (`tcgetpgrp` + termios) so a foreground
+    /// child and hidden echo-off prompts are refused; every call is fresh.
+    /// On Windows (ConPTY has no such query) it is true only while the shell
+    /// has no child process, and in-process hidden prompts remain undetected.
+    /// Windows process enumeration is cached briefly for `fresh == false`
+    /// (input tracking / UI hints); `fresh == true` (actions) always queries.
+    /// Other platforms return false so callers stay conservative.
+    pub fn shell_in_foreground(&self, fresh: bool) -> bool {
+        match self.session.as_ref() {
+            Some(session) => {
+                #[cfg(windows)]
+                {
+                    const CACHE_TTL: std::time::Duration =
+                        std::time::Duration::from_millis(200);
+                    if !fresh {
+                        if let Ok(cache) = self.foreground_cache.lock() {
+                            if let Some((pid, at, value)) = *cache {
+                                if pid == session.pid && at.elapsed() < CACHE_TTL {
+                                    return value;
+                                }
+                            }
+                        }
+                    }
+                    let value = session_shell_in_foreground(session);
+                    if let Ok(mut cache) = self.foreground_cache.lock() {
+                        *cache =
+                            Some((session.pid, std::time::Instant::now(), value));
+                    }
+                    return value;
+                }
+                #[cfg(not(windows))]
+                {
+                    let _ = fresh;
+                    session_shell_in_foreground(session)
+                }
+            }
+            None => false,
+        }
+    }
+}
+
+#[cfg(unix)]
+fn session_shell_in_foreground(session: &Session) -> bool {
+    if session.master.process_group_leader() != Some(session.pid as i32) {
+        return false;
+    }
+    // A shell prompt that hides typed input (`read -s`, `stty -echo`) may be
+    // reading a secret; never track or autocomplete it.
+    let Some(fd) = session.master.as_raw_fd() else {
+        return false;
+    };
+    let mut termios: libc::termios = unsafe { std::mem::zeroed() };
+    if unsafe { libc::tcgetattr(fd, &mut termios) } != 0 {
+        return false;
+    }
+    // Hidden prompts: canonical input with echo off (`read -s`, `stty -echo`).
+    // Non-canonical echo-off is indistinguishable from bash readline's own
+    // no-echo modes in some configurations, so a command-block running state
+    // in the session layer suppresses typed stdin instead of guessing from
+    // termios alone.
+    let echo_off = (termios.c_lflag & libc::ECHO) == 0;
+    let canonical = (termios.c_lflag & libc::ICANON) != 0;
+    !(echo_off && canonical)
+}
+
+#[cfg(windows)]
+mod windows_foreground {
+    use std::ffi::c_void;
+
+    const TH32CS_SNAPPROCESS: u32 = 0x0000_0002;
+    const INVALID_HANDLE_VALUE: *mut c_void = -1isize as *mut c_void;
+
+    #[repr(C)]
+    struct ProcessEntry32W {
+        dw_size: u32,
+        cnt_usage: u32,
+        th32_process_id: u32,
+        th32_default_heap_id: usize,
+        th32_module_id: u32,
+        cnt_threads: u32,
+        th32_parent_process_id: u32,
+        pc_pri_class_base: i32,
+        dw_flags: u32,
+        sz_exe_file: [u16; 260],
+    }
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn CreateToolhelp32Snapshot(dw_flags: u32, th32_process_id: u32) -> *mut c_void;
+        fn Process32FirstW(
+            h_snapshot: *mut c_void,
+            lppe: *mut ProcessEntry32W,
+        ) -> i32;
+        fn Process32NextW(
+            h_snapshot: *mut c_void,
+            lppe: *mut ProcessEntry32W,
+        ) -> i32;
+        fn CloseHandle(h_object: *mut c_void) -> i32;
+        fn GetLastError() -> u32;
+    }
+
+    const ERROR_NO_MORE_FILES: u32 = 18;
+
+    /// Whether the shell has no live direct child process. Returns None when
+    /// the snapshot cannot be taken. ConPTY exposes no foreground process
+    /// group or terminal-mode query, so this is the conservative proxy: a
+    /// running child (and background jobs) disable prompt tracking.
+    pub fn shell_has_no_child(shell_pid: u32) -> Option<bool> {
+        if shell_pid == 0 {
+            return None;
+        }
+        let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
+        if snapshot == INVALID_HANDLE_VALUE || snapshot.is_null() {
+            return None;
+        }
+        let size = std::mem::size_of::<ProcessEntry32W>();
+        let mut entry: ProcessEntry32W = unsafe { std::mem::zeroed() };
+        entry.dw_size = size as u32;
+        let mut has_child = false;
+        if unsafe { Process32FirstW(snapshot, &mut entry) } == 0 {
+            unsafe {
+                CloseHandle(snapshot);
+            }
+            return None;
+        }
+        loop {
+            if entry.th32_parent_process_id == shell_pid
+                && entry.th32_process_id != shell_pid
+            {
+                has_child = true;
+                break;
+            }
+            entry.dw_size = size as u32;
+            if unsafe { Process32NextW(snapshot, &mut entry) } == 0 {
+                if unsafe { GetLastError() } != ERROR_NO_MORE_FILES {
+                    unsafe {
+                        CloseHandle(snapshot);
+                    }
+                    return None;
+                }
+                break;
+            }
+        }
+        unsafe {
+            CloseHandle(snapshot);
+        }
+        Some(!has_child)
+    }
+}
+
+#[cfg(windows)]
+fn session_shell_in_foreground(session: &Session) -> bool {
+    windows_foreground::shell_has_no_child(session.pid).unwrap_or(false)
+}
+
+#[cfg(not(any(unix, windows)))]
+fn session_shell_in_foreground(_session: &Session) -> bool {
+    false
 }
 
 #[cfg(test)]
@@ -590,6 +772,114 @@ mod tests {
         shared.mark_eof();
         assert_eq!(shared.wait_output(), Ok(b"hello".to_vec()));
         assert_eq!(shared.wait_output(), Ok(Vec::new()));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn echo_disabled_prompt_is_not_treated_as_foreground() {
+        let mut pty = Pty::new();
+        pty.spawn(
+            "/bin/sh".to_owned(),
+            Vec::new(),
+            BTreeMap::new(),
+            80,
+            24,
+        )
+        .expect("spawn shell");
+        assert!(pty.shell_in_foreground(true));
+        // Written with an octal escape so the command echo cannot satisfy the
+        // marker wait when echo is still enabled.
+        pty.write(b"stty -echo; printf 'ECHO\\137OFF\\n'\n".to_vec())
+            .expect("disable echo");
+        wait_for(&pty.shared, b"ECHO_OFF", Duration::from_secs(5));
+        assert!(!pty.shell_in_foreground(true));
+        pty.write(b"stty echo; printf 'ECHO\\137ON\\n'\n".to_vec())
+            .expect("enable echo");
+        wait_for(&pty.shared, b"ECHO_ON", Duration::from_secs(5));
+        assert!(pty.shell_in_foreground(true));
+        pty.close();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn readline_prompt_stays_foreground_while_read_s_is_hidden() {
+        let mut pty = Pty::new();
+        pty.spawn(
+            "/bin/bash".to_owned(),
+            vec!["-i".to_owned()],
+            BTreeMap::new(),
+            80,
+            24,
+        )
+        .expect("spawn bash");
+        // Interactive bash uses non-canonical no-echo input for readline while
+        // waiting at a normal prompt; that must still count as foreground.
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !pty.shell_in_foreground(true) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(pty.shell_in_foreground(true));
+        // `read -s` switches to canonical input with echo off, which is a
+        // hidden prompt and must not be tracked or autocompleted.
+        pty.write(
+            b"printf 'READ\\137WAIT\\n'; read -s -p 'PW:' x; printf 'READ\\137DONE\\n'\n"
+                .to_vec(),
+        )
+        .expect("start read -s");
+        wait_for(&pty.shared, b"PW:", Duration::from_secs(5));
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while pty.shell_in_foreground(true) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(!pty.shell_in_foreground(true));
+        pty.write(b"secret\n".to_vec()).expect("answer read");
+        wait_for(&pty.shared, b"READ_DONE", Duration::from_secs(5));
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !pty.shell_in_foreground(true) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(pty.shell_in_foreground(true));
+        pty.close();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stty_echok_prompt_stays_foreground() {
+        let mut pty = Pty::new();
+        pty.spawn(
+            "/bin/bash".to_owned(),
+            vec!["-i".to_owned()],
+            BTreeMap::new(),
+            80,
+            24,
+        )
+        .expect("spawn bash");
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !pty.shell_in_foreground(true) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(pty.shell_in_foreground(true));
+        // Disabling ECHOK at a normal prompt must not turn a healthy readline
+        // prompt into a hidden prompt.
+        pty.write(
+            b"stty -echok; printf 'ECHOK\\137OFF\n'\n".to_vec(),
+        )
+        .expect("disable echok");
+        wait_for(&pty.shared, b"ECHOK_OFF", Duration::from_secs(5));
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !pty.shell_in_foreground(true) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(pty.shell_in_foreground(true));
+        pty.write(b"stty echok; printf 'ECHOK\\137ON\n'\n".to_vec())
+            .expect("enable echok");
+        wait_for(&pty.shared, b"ECHOK_ON", Duration::from_secs(5));
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !pty.shell_in_foreground(true) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(pty.shell_in_foreground(true));
+        pty.close();
     }
 
     #[test]

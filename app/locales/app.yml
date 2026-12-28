@@ -185,8 +185,8 @@ blocks.explainFailure:
   zh-CN: 解释此失败
 
 blocks.aiUnavailable:
-  en: No AI model configured yet — add a provider in settings later.
-  zh-CN: 尚未配置 AI 模型——稍后可在设置中添加提供方。
+  en: No AI model configured yet — add an [ai] provider and model in scanline.toml.
+  zh-CN: 尚未配置 AI 模型——请在 scanline.toml 的 [ai] 中填写 provider 与 model。
 
 blocks.rerunConfirmTitle:
   en: Rerun this command?
@@ -223,3 +223,247 @@ paste.confirm:
 paste.cancel:
   en: Cancel
   zh-CN: 取消
+
+status.aiProvider:
+  en: "AI: %{provider}"
+  zh-CN: "AI：%{provider}"
+
+status.aiProviderLocal:
+  en: "AI: %{provider} (local)"
+  zh-CN: "AI：%{provider}（本地）"
+
+status.completionHistory:
+  en: "Completion: local history"
+  zh-CN: "补全：本地历史"
+
+status.completionModelLocal:
+  en: "Completion: local model (%{provider})"
+  zh-CN: "补全：本地模型（%{provider}）"
+
+status.completionModelRemote:
+  en: "Completion: %{provider}"
+  zh-CN: "补全：%{provider}"
+
+ai.explainTitle:
+  en: AI explanation
+  zh-CN: AI 解释
+
+ai.close:
+  en: Close AI explanation
+  zh-CN: 关闭 AI 解释
+
+ai.onlyThisBlock:
+  en: this block only
+  zh-CN: 只依据本块
+
+ai.sourceLocal:
+  en: "%{provider} local"
+  zh-CN: "%{provider} 本地"
+
+ai.sourceRemote:
+  en: "%{provider} remote"
+  zh-CN: "%{provider} 远程"
+
+ai.guideHint:
+  en: Set provider and model under [ai] in scanline.toml (add api_key_env when the provider needs a key).
+  zh-CN: 在 scanline.toml 的 [ai] 中填写 provider 与 model（需要密钥时再填写 api_key_env）。
+
+ai.explainLoading:
+  en: Explaining this block…
+  zh-CN: 正在解释此命令块…
+
+ai.copyExplanation:
+  en: Copy explanation
+  zh-CN: 复制解释
+
+ai.regenerate:
+  en: Regenerate
+  zh-CN: 重新生成
+
+ai.generateFix:
+  en: Generate fix (confirm)
+  zh-CN: 生成修复命令（需确认）
+
+ai.confirmCommandTitle:
+  en: Run this AI-generated command?
+  zh-CN: 运行这条 AI 生成的命令？
+
+ai.confirmCommandHint:
+  en: Review the generated command. It will not run until you confirm.
+  zh-CN: 请检查生成的命令；确认前不会执行。
+
+ai.generatedCommand:
+  en: Generated command
+  zh-CN: 生成的命令
+
+ai.error.unconfigured:
+  en: No AI provider is configured.
+  zh-CN: 尚未配置 AI 提供方。
+
+ai.error.missingModel:
+  en: No AI model is configured.
+  zh-CN: 尚未配置 AI 模型。
+
+ai.error.missingKey:
+  en: The configured API key environment variable is not set.
+  zh-CN: 尚未设置配置的 API 密钥环境变量。
+
+ai.error.invalidKeyEnv:
+  en: The configured API key variable is not allowed for this provider.
+  zh-CN: 配置的 API 密钥变量不适用于当前供应商。
+
+ai.error.invalidEndpoint:
+  en: The configured AI endpoint is invalid.
+  zh-CN: 配置的 AI 端点无效。
+
+ai.error.network:
+  en: Could not reach the AI provider.
+  zh-CN: 无法连接到 AI 提供方。
+
+ai.error.accessDenied:
+  en: Network access was denied by the app capability manifest.
+  zh-CN: 网络访问被应用能力清单拒绝。
+
+ai.error.http:
+  en: The AI provider returned an error (HTTP %{status}).
+  zh-CN: AI 提供方返回错误（HTTP %{status}）。
+
+ai.error.timeout:
+  en: The AI request timed out.
+  zh-CN: AI 请求超时。
+
+ai.error.aborted:
+  en: Request cancelled.
+  zh-CN: 请求已取消。
+
+ai.error.invalidResponse:
+  en: The AI provider returned an unexpected response.
+  zh-CN: AI 提供方返回了无法识别的响应。
+
+ai.error.fixInvalid:
+  en: The model did not return a single safe command.
+  zh-CN: 模型未返回单行安全命令。
+
+ai.error.fixUnavailable:
+  en: Cannot run a command right now.
+  zh-CN: 当前无法运行命令。
+
+ghost.label:
+  en: Completion suggestion
+  zh-CN: 补全建议
+
+ghost.acceptHint:
+  en: Tab to accept · Esc to ignore
+  zh-CN: Tab 采纳 · Esc 忽略
+
+palette.open:
+  en: Command palette
+  zh-CN: 命令面板
+
+palette.title:
+  en: Command palette
+  zh-CN: 命令面板
+
+palette.placeholder:
+  en: Type a command, search blocks, or ask AI…
+  zh-CN: 输入命令、搜索块或让 AI 生成…
+
+palette.close:
+  en: Close command palette
+  zh-CN: 关闭命令面板
+
+palette.sectionCommands:
+  en: Commands
+  zh-CN: 命令
+
+palette.sectionSnippets:
+  en: Snippets
+  zh-CN: 片段
+
+palette.sectionBlocks:
+  en: Command blocks
+  zh-CN: 命令块
+
+palette.sectionAi:
+  en: AI
+  zh-CN: AI
+
+palette.aiGenerate:
+  en: Generate command with AI
+  zh-CN: 让 AI 生成命令
+
+palette.aiUnconfigured:
+  en: AI not configured — add [ai] in scanline.toml
+  zh-CN: 尚未配置 AI——请在 scanline.toml 中添加 [ai]
+
+palette.aiLoading:
+  en: Generating command…
+  zh-CN: 正在生成命令…
+
+palette.aiPreviewTitle:
+  en: AI command preview (needs confirmation)
+  zh-CN: AI 命令预览（需确认）
+
+palette.aiInsert:
+  en: Insert to prompt
+  zh-CN: 注入输入行
+
+palette.aiRun:
+  en: Run…
+  zh-CN: 运行…
+
+palette.aiBack:
+  en: Back
+  zh-CN: 返回
+
+palette.snippetParamsTitle:
+  en: Fill snippet parameters
+  zh-CN: 填写片段参数
+
+palette.snippetInsert:
+  en: Insert to prompt
+  zh-CN: 注入输入行
+
+palette.snippetPreview:
+  en: Command preview
+  zh-CN: 命令预览
+
+palette.paramsRequired:
+  en: Fill every parameter before inserting.
+  zh-CN: 插入前请填写所有参数。
+
+palette.insertInvalid:
+  en: The command contains characters that cannot be inserted safely.
+  zh-CN: 命令包含无法安全插入的字符。
+
+palette.insertFailed:
+  en: Cannot insert right now — clear the prompt line and wait for the shell.
+  zh-CN: 当前无法插入：请先清空提示符行并等待 shell 就绪。
+
+palette.empty:
+  en: No matching commands
+  zh-CN: 没有匹配的命令
+
+palette.navigateHint:
+  en: ↑↓ select · Enter run · Esc close
+  zh-CN: ↑↓ 选择 · Enter 运行 · Esc 关闭
+
+palette.cmd.newTab:
+  en: New terminal tab
+  zh-CN: 新建终端标签
+
+palette.cmd.splitRight:
+  en: Split right
+  zh-CN: 向右分屏
+
+palette.cmd.splitDown:
+  en: Split down
+  zh-CN: 向下分屏
+
+palette.cmd.blocks:
+  en: Toggle command blocks
+  zh-CN: 打开/关闭命令块
+
+palette.cmd.search:
+  en: Search terminal
+  zh-CN: 搜索终端
