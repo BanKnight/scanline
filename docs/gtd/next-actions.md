@@ -3,9 +3,9 @@
 > 开干前先看这里；**只放当前可执行动作**。完成后勾选，定期 `/gtd review` 归档到 `docs/archive/`。
 > 现状看 [../STATUS.md](../STATUS.md)；里程碑出口标准看 [../feature-roadmap.md](../feature-roadmap.md)。
 
-## @m2-alpha-b（当前里程碑：M2 Alpha B「Daily driver」，分支 `feat/m2-alpha-b`）
+## @m2-alpha-b（里程碑：M2 Alpha B「Daily driver」— 已合并 `main`）
 
-> 特性 10（标签+分屏）、11（回滚搜索）、12（命令块核心适配层）、13（命令块 UI + 粘贴保护）、19（CRT 主题族+光标动画收口）与 security/design/perf/code reviewer 修复已完成；M2 Alpha B 已提交 `57bda48` 并 push `origin/feat/m2-alpha-b`。按用户要求不间断连续推进实现 → 验证 → reviewer → 文档；后续验收/合入与下一里程碑需用户确认。
+> 特性 10（标签+分屏）、11（回滚搜索）、12（命令块核心适配层）、13（命令块 UI + 粘贴保护）、19（CRT 主题族+光标动画收口）与 security/design/perf/code reviewer 修复已完成；M2 Alpha B 已提交 `57bda48`，并由用户通过 PR #1 合并 `main`（`0100e7e`），合并后 `feat/m2-alpha-b` 已删除（2026-12-28）。按用户要求不间断连续推进；后续默认直接在 `main` 上开发并合入 `main`，不再逐次询问合入。
 
 - [x] 特性 12 命令块核心适配层（2026-12-28）：`terminal/blocks.ts`（`Osc133Parser` 流式 A/B/C/D、BEL/ST、CAN/SUB、未知/超长 OSC 丢弃；`BlockStore` 状态机、退出码 0–255、`maxBlocks` 1000 / 字段 256 KiB / 会话总预算 4 MiB 淘汰最旧；`buildBlockContext` current 优先 + `untrusted: true` + command/output 裁剪）、`terminal/pump.ts` 共享 `OutputPipeline`（`TerminalScreen` 与 `LatencyFixture` 共用）；`Blocks.test.tsx` 11 项含真实 bash 端到端。
 - [x] bash OSC 133 集成与安全写 rc（2026-12-28）：`terminal/shell.ts`（`BASH_INTEGRATION_RC`、`prepareShell`）、Rust `ShellIntegration.writeBashRc`（`<dataDir>/shell-integration/bash.rc`，0700/0600、`O_EXCL` 临时文件 + `fsync` + rename、拒 symlink/属主检查，3 项 Rust 单测）；`nsh.json` 移除 `fs.write`；security-reviewer 6 项结论已处理（残余：nonce/脱敏、zsh/PowerShell）。
@@ -19,7 +19,7 @@
 - [x] M2 Alpha B code-reviewer 修复（2026-12-28）：code-reviewer 报 6 CONFIRMED + 10 PLAUSIBLE。修复：`shell.ts` `createBashRcLoader` 失败可重试 + `BASH_INTEGRATION_RC` D→用户 `PROMPT_COMMAND`（标量/数组）→A 且 `unset` 防数组类型残留（真实 bash fixture 验证）；`workspace.ts` `requestPaste` 前后检查搜索/确认层、`rerunBlock` 搜索打开拒绝、`scheduleRefocus` 延后焦点（含 `confirmRerun` 失败）、`newTab` 失败回滚、`closePane` 非焦点保留焦点；`safeText.ts` 新增 `stripInvisibleMarks`/`clipTextEnd`/`clipTextRange`，`encodePaste` 剥离不可见标记，显示/搜索裁切防代理对切断；`search.ts` 正则 2 KiB 行上限 + 每 256 行 50ms 预算、CR 原地替换；`session.ts` 退出发送守卫与重试清理；`blocks.ts` 去死状态 + `visibleCount`，`BlocksPanel` 总数/`50+` 计数；`shell.rs` fd `set_permissions` + 原始字节比较（非 UTF-8 重写）；新增/更新 `Shell.test.tsx`、`PasteConfirmUi.test.tsx`、`Workspace.test.tsx`、`Blocks.test.tsx`、`BlockView.test.tsx`、Rust 测试。`nsh check` 通过、`nsh build` 无 warning（193.6 KB js / 429.6 KB bytecode / 11 assets）、`nsh test` 102 项（101 通过 + 1 跳过；12 Rust + 90 TS）通过；定向复核追加 2 项修复：`shell.rs` `ensure_private_dir` 改 `mode & 0o777 != 0o700`（测试覆盖 0755/0777）与 `safeText.ts` 补 ALM U+061C/U+2060–2064（含测试）；残余：搜索正则单次 `exec` 回溯、运行中块 80ms 全量物化（256 KiB 上限）。
 - [x] M2 reviewer 复核（2026-12-28）：security/design/perf 结论已全部修复；code-reviewer 6 CONFIRMED + 10 PLAUSIBLE 与定向复核 2 项（目录 0755 收紧、ALM/U+2060–2064）均已修复并获 reviewer 确认“无阻塞问题”；门禁通过：`nsh check`、`nsh build` 无 warning（193.6 KB js / 429.6 KB bytecode / 11 assets）、`nsh test` 102 项（101 通过 + 1 跳过；12 Rust + 90 TS）。
 - [x] M2 Alpha B 里程碑汇报与提交确认（2026-12-28）：已提交 `57bda48` 并 push `origin/feat/m2-alpha-b`（用户确认）；reviewer 全部复核完成且无阻塞问题。
-- [ ] M2 Alpha B 验收 / 合入 `main` 与下一里程碑确认（待用户）：是否合入 `main`、是否进入 M3 Alpha C。
+- [x] M2 Alpha B 验收 / 合入 `main` 与分支清理（2026-12-28）：用户通过 PR #1 合入 `main`（`0100e7e`）；`feat/m2-alpha-b` 本地与远端分支已删除；按用户授权，后续直接 `main` 开发并默认合入 `main`。下一步进入 M3 Alpha C「AI surfaces」。
 - [ ] 待用户裁决项（不阻塞开发）：app id 定案（占位 `com.example.scanline`）、字节精确 PTY `write_bytes` 边界、设计权威偏差（`light.term` vs `ansi-0`、`on-accent` 对比度、line-height tokens、搜索浮层定位/边框/阴影/圆角）、Windows 真机/打包延后发布前。
 
 ## @dev-prep（当前开发准备，M1 入口）

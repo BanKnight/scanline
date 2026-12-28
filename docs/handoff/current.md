@@ -1,10 +1,10 @@
 # 当前状态（current.md — 滚动更新）
 
-> 最后更新：2026-12-28（M2 Alpha B：code-reviewer 修复与定向复核完成，reviewer 确认无阻塞问题；`nsh test` 102 项 101 通过 + 1 跳过基准；分支 `feat/m2-alpha-b` 已提交 `57bda48` 并 push；待用户验收/合入与下一步）
+> 最后更新：2026-12-28（M2 Alpha B 已通过 PR #1 合并 `main`（`0100e7e`），`feat/m2-alpha-b` 已删除；按用户授权直接在 `main` 开发并默认合入；下一步进入 M3 Alpha C；`nsh test` 102 项 101 通过 + 1 跳过基准）
 
 ## 一句话状态
 
-Harness、ADR 0001/0002、官方 `nsh` skill、`dev-loop` 与 M0 Linux 验证均已落地；Windows 真机实测延后到发布前再议（2026-12-27 用户裁决）。M1 终端壳层第一片与 P0 余项已合并 `main` 并 push（`e64ab0d`）。当前处于 M2 Alpha B（分支 `feat/m2-alpha-b`，按用户「不间断开发里程碑」连续推进）：已完成特性 12 命令块核心适配层（`terminal/blocks.ts`、`terminal/pump.ts`）、bash OSC 133 集成与安全写 rc（`terminal/shell.ts`、Rust `ShellIntegration.writeBashRc`）、security-reviewer 6 项结论加固、M1 遗留 perf/design 修复、特性 10 标签 + 分屏、特性 11 回滚搜索，特性 13 命令块 UI + 多行粘贴确认浮层（`blockView.ts`、`BlocksPanel.tsx`、`PasteConfirm.tsx`、`workspace.ts`/`session.ts`/`blocks.ts`/`TerminalScreen.tsx`、`ui/Button` term-ghost/term-brand、图标 blocks/copy/rerun/sparkles、i18n `blocks.*`/`paste.*`），特性 19 CRT 主题族与光标收口（`crt.ts` 导出 `crtThemeOverrides`/`crtCursorSpec`，`TerminalScreen` 绑身份槽 `cursorClass` + `cursorBlink` accessor，`Crt.test.tsx`），security/design reviewer 修复（新增 `terminal/safeText.ts` 净化块卡/粘贴/复制文本；块重跑改走 `PasteConfirm` 重跑确认并拒绝多行/控制/bidi/零宽命令；`Button` `text-on-accent`、`Menu` 默认缓动、块卡间距对齐原型、块抽屉按钮 `selected` + `blocks.close`），以及 perf-reviewer 修复（有界块标题/预览/命令显示、BlockStore 稳定对象缓存、TextField 小 chunk 合并、搜索逐行扫描与 `searchLines` 缓存、重跑预览 4096 上限、发送队列背压重试）和 code-reviewer 16 项修复（bash 集成 D→用户钩子→A/数组兼容/失败重试、浮层互斥与 `scheduleRefocus` 延后焦点、`encodePaste` 不可见标记与代理对裁切、搜索正则 2 KiB/50ms 预算、退出发送守卫、`visibleCount`/`50+` 计数、Rust fd chmod/非 UTF-8 重写）；`nsh check` / `nsh build`（无 warning）/ `nsh test` **102 项（101 通过 + 1 跳过 release 延迟基准；12 Rust + 90 TS）**通过；`docs/screenshots/` 为十张清洁 GTK 截图（light/dark/compact/zh-CN/amber/ice/split/search/blocks/paste-confirm）。M2 Alpha B 已提交 `57bda48` 并 push `origin/feat/m2-alpha-b`；app id 仍为占位 `com.example.scanline`。
+Harness、ADR 0001/0002、官方 `nsh` skill、`dev-loop` 与 M0 Linux 验证均已落地；Windows 真机实测延后到发布前再议（2026-12-27 用户裁决）。M1 终端壳层第一片与 P0 余项已合并 `main` 并 push（`e64ab0d`）。当前处于 M2 Alpha B（按用户「不间断开发里程碑」连续推进）：已完成特性 12 命令块核心适配层（`terminal/blocks.ts`、`terminal/pump.ts`）、bash OSC 133 集成与安全写 rc（`terminal/shell.ts`、Rust `ShellIntegration.writeBashRc`）、security-reviewer 6 项结论加固、M1 遗留 perf/design 修复、特性 10 标签 + 分屏、特性 11 回滚搜索，特性 13 命令块 UI + 多行粘贴确认浮层（`blockView.ts`、`BlocksPanel.tsx`、`PasteConfirm.tsx`、`workspace.ts`/`session.ts`/`blocks.ts`/`TerminalScreen.tsx`、`ui/Button` term-ghost/term-brand、图标 blocks/copy/rerun/sparkles、i18n `blocks.*`/`paste.*`），特性 19 CRT 主题族与光标收口（`crt.ts` 导出 `crtThemeOverrides`/`crtCursorSpec`，`TerminalScreen` 绑身份槽 `cursorClass` + `cursorBlink` accessor，`Crt.test.tsx`），security/design reviewer 修复（新增 `terminal/safeText.ts` 净化块卡/粘贴/复制文本；块重跑改走 `PasteConfirm` 重跑确认并拒绝多行/控制/bidi/零宽命令；`Button` `text-on-accent`、`Menu` 默认缓动、块卡间距对齐原型、块抽屉按钮 `selected` + `blocks.close`），以及 perf-reviewer 修复（有界块标题/预览/命令显示、BlockStore 稳定对象缓存、TextField 小 chunk 合并、搜索逐行扫描与 `searchLines` 缓存、重跑预览 4096 上限、发送队列背压重试）和 code-reviewer 16 项修复（bash 集成 D→用户钩子→A/数组兼容/失败重试、浮层互斥与 `scheduleRefocus` 延后焦点、`encodePaste` 不可见标记与代理对裁切、搜索正则 2 KiB/50ms 预算、退出发送守卫、`visibleCount`/`50+` 计数、Rust fd chmod/非 UTF-8 重写）；`nsh check` / `nsh build`（无 warning）/ `nsh test` **102 项（101 通过 + 1 跳过 release 延迟基准；12 Rust + 90 TS）**通过；`docs/screenshots/` 为十张清洁 GTK 截图（light/dark/compact/zh-CN/amber/ice/split/search/blocks/paste-confirm）。M2 Alpha B 已通过 PR #1 合并 `main`（`0100e7e`），合并后 `feat/m2-alpha-b` 本地与远端分支已删除；按用户 2026-12-28 授权，后续直接在 `main` 上开发并默认合入 `main`；下一步进入 M3 Alpha C；app id 仍为占位 `com.example.scanline`。
 
 ## 本 session 焦点
 
@@ -72,7 +72,7 @@ Harness、ADR 0001/0002、官方 `nsh` skill、`dev-loop` 与 M0 Linux 验证均
 - **测试**：`nsh check` 通过；`nsh build` 无 warning（193.6 KB js / 429.6 KB bytecode / 11 assets）；`nsh test` 102 项（101 通过 + 1 跳过；Rust 12 + TS 90，30.3s）；最近延迟基线 `echo_p50=0.261ms echo_p99=1.086ms command_p50=0.622ms command_p99=1.081ms chunk_p50=0.247ms chunk_p99=0.258ms chunk64_p50=3.728ms chunk64_p99=3.849ms block_p50=1.742ms block_p99=1.806ms`。
 - **测试引擎教训（重要）**：行为测试用默认 `nsh test`（headless QuickJS，几秒）；`--target linux --headless` 是真实 GTK/Pango 宿主（需 xvfb），`app.type` 对 Terminal 1pt sink 会报 covered，该宿主仅用于 `.visual/Capture.test.tsx` 截图且用 `keyboard.press` 逐键输入。不要并发运行多个 `nsh test`/cargo build。
 - **文档同步（本轮）**：`docs/changelog.md`（reviewer 修复条目）、`docs/STATUS.md`、`docs/gtd/next-actions.md`、`docs/screenshots/README.md`、`app/DESIGN.md`、`app/README.md`、本文件。
-- **下一步**：M2 Alpha B 已提交 `57bda48` 并 push `origin/feat/m2-alpha-b`（reviewer 全部复核完成、门禁通过）；等待用户验收、是否合入 `main` 及是否进入 M3 Alpha C。
+- **下一步**：M2 Alpha B 已通过 PR #1 合并 `main`（`0100e7e`），`feat/m2-alpha-b` 已删除；按用户 2026-12-28 授权直接在 `main` 上开发并默认合入 `main`；进入 M3 Alpha C「AI surfaces」规划与实现（特性 13 剩余 AI 解释、14–17）。
 
 ## 关键决策（本阶段不可丢）
 
@@ -90,12 +90,12 @@ Harness、ADR 0001/0002、官方 `nsh` skill、`dev-loop` 与 M0 Linux 验证均
 - **TSX 无 PTY**：TSX `process` 仅管道；真实 PTY/ConPTY 由小型 Rust nshm 桥接承担。
 - **开发与验收分离（2026-12-27）**：Linux 无头日常快反馈；Windows 真机验收延后到发布前再议；出包可行性不单列验证；web/TUI/headless 不能作为 Windows 真机验收证据。
 - **TSX 优先、少编译**：开发期大多数 UI/插件/策略走 TSX；Rust nshm 只承载原生热路径与平台能力；「少编译」不等于跳过 `nsh check` / `nsh build`；界面改动必须看截图或 cell 快照。
-- **里程碑内连续推进（用户要求 2026-12-28）**：已认领任务连续完成实现 → 验证 → reviewer → 文档 → 汇报；仅在不可逆动作需确认、需求裁决或里程碑出口停下；提交/push 仍需用户指令。
+- **里程碑内连续推进（用户要求 2026-12-28）**：已认领任务连续完成实现 → 验证 → reviewer → 文档 → 汇报；仅在不可逆动作（初始化/部署/删除/外发）需确认、需求裁决或里程碑出口停下。**主干开发（用户要求 2026-12-28）**：直接在 `main` 上开发，验证后直接提交/推送 `main`（默认合入 `main`，无需逐次询问）。
 - **既有规则**：`.zcode/workflows/uiux-regression-qa.dwf.ts` 原样保留；AGENTS.md 唯一常驻入口；五视角文档互不复述；官方 `.claude/skills/nsh/` 不改；远程桌面排期待定。
 
 ## 进度
 
-- **已提交**：ADR 0001（`601fb19`）；官方 `nsh` skill 与 Rust 构建策略（`8863244`）；远程桌面待定、M0 优先级、插件信任模型、TSX 无编译边界与 Windows 文档确认（`da97490`）；Linux PTY/portable-pty/nshpkg 宿主路径等尖刺证据（`049ca12`）；M1 终端壳层第一片、多语言响应式与 PTY 硬化（`d3a4746`）；M1 P0 余项（`e64ab0d`）；M2 Alpha B（`57bda48`，分支 `feat/m2-alpha-b` 已 push `origin/feat/m2-alpha-b`）：命令块适配层/bash OSC 133 集成、标签+分屏、回滚搜索、命令块抽屉/粘贴保护、CRT 主题族/光标、各轮 reviewer 修复、102 项测试与文档/截图。
+- **已提交**：ADR 0001（`601fb19`）；官方 `nsh` skill 与 Rust 构建策略（`8863244`）；远程桌面待定、M0 优先级、插件信任模型、TSX 无编译边界与 Windows 文档确认（`da97490`）；Linux PTY/portable-pty/nshpkg 宿主路径等尖刺证据（`049ca12`）；M1 终端壳层第一片、多语言响应式与 PTY 硬化（`d3a4746`）；M1 P0 余项（`e64ab0d`）；M2 Alpha B（`57bda48`，已通过 PR #1 合并 `main` `0100e7e`，`feat/m2-alpha-b` 已删除）：命令块适配层/bash OSC 133 集成、标签+分屏、回滚搜索、命令块抽屉/粘贴保护、CRT 主题族/光标、各轮 reviewer 修复、102 项测试与文档/截图。
 - **待办指针**：`docs/gtd/next-actions.md` `@m2-alpha-b`。
 
 ## 阻塞 / 风险
@@ -125,7 +125,7 @@ Harness、ADR 0001/0002、官方 `nsh` skill、`dev-loop` 与 M0 Linux 验证均
 ## 待用户讨论 / 验收
 
 1. **app id / 局域网访问**：app id 是本地 bundle identifier；占位 `com.example.scanline` 待以后定案。
-2. **M2 Alpha B 验收 / 合入**：已提交 `57bda48` 并 push `origin/feat/m2-alpha-b`；是否合入 `main`、下一步是否进入 M3 待确认。
+2. **M2 Alpha B 验收 / 合入**：用户已通过 PR #1 合入 `main`（`0100e7e`），`feat/m2-alpha-b` 已删除；后续直接 `main` 开发并默认合入（2026-12-28 授权），下一步进入 M3 Alpha C。
 3. **字节精确 PTY**：`write_bytes` 为 Rust-only；是否接受 `write(string)` + 流式 `TextDecoder` 边界，或走 Rust 侧接线/上游 raw bytes API。
 4. **设计权威偏差**：`light.term` vs `ansi-0`、白字对比度、line-height token 消费、caption bar 副标题临时位置、搜索浮层定位/边框/阴影/圆角待裁决。
 5. **Windows 真机 / 打包**：按 2026-12-27 裁决发布前再议，不阻塞当前开发。
@@ -135,4 +135,4 @@ Harness、ADR 0001/0002、官方 `nsh` skill、`dev-loop` 与 M0 Linux 验证均
 - 守 AGENTS.md 全局底线；开干前看 docs/gtd/next-actions.md，现状看 docs/STATUS.md。
 - 到达里程碑、阶段收尾或感知将 compact 时，主动 /handoff save；变更记 docs/changelog.md。UI 改动后刷新 `docs/screenshots/`。
 
-> 最后更新：2026-12-28（触发：M2 Alpha B 已提交 `57bda48` 并 push `origin/feat/m2-alpha-b` + 文档同步；待用户验收/合入与下一步）
+> 最后更新：2026-12-28（触发：M2 Alpha B 已通过 PR #1 合并 `main`（`0100e7e`）、`feat/m2-alpha-b` 已删除 + 主干开发约定同步；下一步进入 M3 Alpha C）

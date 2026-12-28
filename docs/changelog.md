@@ -3,6 +3,14 @@
 > 项目变更 / 交付 / 规则进化的**唯一流水账**（倒序追加）。
 > 当前状态快照见 [STATUS.md](STATUS.md)；待办见 [gtd/next-actions.md](gtd/next-actions.md)；会话交接见 [handoff/current.md](handoff/current.md)。
 
+## 2026-12-28 — 🧹 M2 Alpha B 合并 `main`、分支清理与主干开发约定
+
+- **触发**：用户已在网页端将 PR #1（`feat/m2-alpha-b`）合入 `main`，要求删除已合并分支，并明确「默认合并 `main`，不需要向我询问」「直接在 `main` 上开发，减少摩擦」。
+- **Git 清理**：`fetch --prune` 后本地 `main` 快进到 `origin/main` `0100e7e`（PR #1 合并提交）；删除远端 `origin/feat/m2-alpha-b` 与本地 `feat/m2-alpha-b`；`git branch -a` 仅剩 `main` 与旧本地分支 `feat/m1-p0-remainder`（`e64ab0d`，未动）。
+- **规则进化（`AGENTS.md`）**：启动纪律第 5 条与全局底线第 2 条更新为——开发期直接在 `main` 上开发，验证后直接提交/推送 `main`（默认合入 `main`，无需逐次询问）；此授权仅限 `main` 开发流程，初始化/部署/删除/外发等其他不可逆动作仍需确认。`AGENTS.md` 顶部阶段描述更新为 M2 早期实现阶段。
+- **文档同步**：`docs/STATUS.md`、`docs/gtd/next-actions.md`、`docs/handoff/current.md`、本文件记录 M2 Alpha B 合并（`0100e7e`）、分支删除与后续主干开发约定；无代码改动，门禁基线保持 `nsh check` / `nsh build` 无 warning / `nsh test` 102 项（101 通过 + 1 跳过）。
+- **下一步**：直接在 `main` 上进入 M3 Alpha C「AI surfaces」（特性 13 剩余 AI 解释、14–17）。
+
 ## 2026-12-28 — 🧪 M2 Alpha B code-reviewer 修复：bash 集成顺序/数组兼容、浮层互斥与焦点、代理对裁切、搜索预算与 Rust rc 硬化
 
 - **触发**：M2 Alpha B 的 code-reviewer 结论（6 CONFIRMED / 10 PLAUSIBLE）；按用户「不间断开发」连续修复并复验，本轮未提交。
