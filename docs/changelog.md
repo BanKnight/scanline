@@ -6,6 +6,7 @@
 ## 2026-12-28 — 🧪 M2 Alpha B code-reviewer 修复：bash 集成顺序/数组兼容、浮层互斥与焦点、代理对裁切、搜索预算与 Rust rc 硬化
 
 - **触发**：M2 Alpha B 的 code-reviewer 结论（6 CONFIRMED / 10 PLAUSIBLE）；按用户「不间断开发」连续修复并复验，本轮未提交。
+- **提交**：M2 Alpha B 全部改动随后由用户确认提交 `57bda48` 并 push `origin/feat/m2-alpha-b`（2026-12-28）。
 - **Bash 集成（`app/terminal/shell.ts`、`BlocksFixture.tsx`、`Blocks.test.tsx`、新增 `Shell.test.tsx`）**：
   - `createBashRcLoader` 以微任务 + identity guard 缓存 rc 路径：同步 throw/异步 reject 后重置缓存供下一会话重试，成功 `null` 仍缓存；`ensureBashIntegrationRc` 委托它。
   - `BASH_INTEGRATION_RC` 改为 `D;<ec>` → 用户 `PROMPT_COMMAND` → `A`（prompt 的 `B` 标记）顺序，用户钩子输出不再进入上一块/提示符；同时保留标量/数组两种 `PROMPT_COMMAND` 形式，并在 wrapper 赋值前 `unset PROMPT_COMMAND`（避免数组类型残留导致用户条目在 precmd 之后再次执行并覆盖 PS1 的 B 标记）。真实 bash fixture 写入数组形式 `PROMPT_COMMAND` 验证 prompt/output 隔离。
