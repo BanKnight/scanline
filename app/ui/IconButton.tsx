@@ -4,7 +4,7 @@ import { computed } from "nsh";
 import { Icon, type IconName, type IconTone } from "./Icon";
 
 export type IconButtonVariant = "ghost" | "secondary";
-export type IconButtonSize = "sm" | "md" | "lg";
+export type IconButtonSize = "xs" | "sm" | "md" | "lg";
 
 export interface IconButtonProps {
   /** Icon to draw. */
@@ -13,6 +13,8 @@ export interface IconButtonProps {
   label: string;
   /** Visual weight; defaults to `ghost`. */
   variant?: IconButtonVariant;
+  /** Selected state for a toggle button; screen readers announce it. */
+  selected?: boolean;
   /** Edge length; defaults to `md` (32pt). */
   size?: IconButtonSize;
   disabled?: boolean;
@@ -26,6 +28,7 @@ const VARIANT: Record<IconButtonVariant, { root: string; tone: IconTone }> = {
 };
 
 const SIZE: Record<IconButtonSize, { root: string; icon: number }> = {
+  xs: { root: "size-(--caption-glyph) rounded-(--r-glyph)", icon: 12 },
   sm: { root: "size-(--control-sm) rounded-(--r-seg)", icon: 14 },
   md: { root: "size-(--control-md) rounded-(--r-seg)", icon: 16 },
   lg: { root: "size-(--control-lg) rounded-(--r-seg)", icon: 18 },
@@ -38,6 +41,7 @@ export function IconButton(props: IconButtonProps) {
   return (
     <BaseButton
       accessibilityLabel={props.label}
+      selected={props.selected}
       disabled={props.disabled}
       onPress={props.onPress}
       testID={props.testID}

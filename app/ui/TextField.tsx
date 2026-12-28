@@ -1,0 +1,52 @@
+import { View, type InputRef } from "nsh";
+import { Input } from "nsh/base";
+
+import { Icon, type IconName } from "./Icon";
+
+export interface TextFieldProps {
+  /** Current text. */
+  value: string;
+  placeholder?: string;
+  /** Accessible name for screen readers. */
+  accessibilityLabel: string;
+  /** Takes focus when it appears. */
+  autoFocus?: boolean;
+  /** Maximum characters (Unicode code points). */
+  maxLength?: number;
+  /** Optional leading icon (decorative). */
+  icon?: IconName;
+  /** Receives the underlying input ref for focus and selection control. */
+  inputRef?: (ref: InputRef) => void;
+  onChange: (value: string) => void;
+  onSubmit?: () => void;
+  testID?: string;
+  class?: string;
+}
+
+/** Single-line styled text input; behavior comes from `nsh/base` Input. */
+export function TextField(props: TextFieldProps) {
+  return (
+    <View
+      class={`h-(--control-sm) flex-row items-center gap-1.5 rounded-(--r-seg) bg-fill-input px-2.5 ${props.class ?? ""}`}
+    >
+      <If when={props.icon}>
+        {(name) => <Icon name={name()} size={14} tone="ink-3" />}
+      </If>
+      <Input
+        value={props.value}
+        placeholder={props.placeholder}
+        accessibilityLabel={props.accessibilityLabel}
+        autoFocus={props.autoFocus}
+        maxLength={props.maxLength}
+        autoCorrect={false}
+        autoCapitalize="none"
+        submitBehavior="submit"
+        onChange={(event) => props.onChange(event.value)}
+        onSubmit={() => props.onSubmit?.()}
+        ref={props.inputRef}
+        testID={props.testID}
+        class="flex-1 min-w-0 bg-transparent px-0 text-(length:--text-caption) text-ink-1"
+      />
+    </View>
+  );
+}

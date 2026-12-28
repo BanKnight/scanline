@@ -43,3 +43,183 @@ theme.amberCrt:
 theme.iceCrt:
   en: Ice CRT
   zh-CN: Ice CRT
+
+tabs.new:
+  en: New terminal tab
+  zh-CN: 新建终端标签
+
+tabs.close:
+  en: Close tab
+  zh-CN: 关闭标签
+
+tabs.paneMenu:
+  en: Pane actions
+  zh-CN: 窗格操作
+
+tabs.splitRight:
+  en: Split right
+  zh-CN: 向右分屏
+
+tabs.splitDown:
+  en: Split down
+  zh-CN: 向下分屏
+
+tabs.mirrorRight:
+  en: Mirror right
+  zh-CN: 向右镜像
+
+tabs.mirrorDown:
+  en: Mirror down
+  zh-CN: 向下镜像
+
+tabs.closePane:
+  en: Close pane
+  zh-CN: 关闭窗格
+
+tabs.mirrored:
+  en: Mirrored
+  zh-CN: 分屏
+
+tabs.splitter:
+  en: Resize panes
+  zh-CN: 调整窗格大小
+
+search.label:
+  en: Search terminal
+  zh-CN: 搜索终端
+
+search.placeholder:
+  en: Find in terminal
+  zh-CN: 在终端中查找
+
+search.caseSensitive:
+  en: Match case
+  zh-CN: 区分大小写
+
+search.regex:
+  en: Regular expression
+  zh-CN: 正则表达式
+
+search.previous:
+  en: Previous match
+  zh-CN: 上一处
+
+search.next:
+  en: Next match
+  zh-CN: 下一处
+
+search.close:
+  en: Close search
+  zh-CN: 关闭搜索
+
+search.invalid:
+  en: Invalid regular expression
+  zh-CN: 正则表达式无效
+
+search.noMatches:
+  en: No matches
+  zh-CN: 无匹配
+
+search.line:
+  en: Line %{line}
+  zh-CN: 第 %{line} 行
+
+search.status:
+  en: Search %{current}/%{total} · Enter next
+  zh-CN: 搜索 %{current}/%{total} · Enter 下一处
+
+search.statusTruncated:
+  en: Search %{current}/%{total}+ · Enter next
+  zh-CN: 搜索 %{current}/%{total}+ · Enter 下一处
+
+search.statusNone:
+  en: No matches · Esc close
+  zh-CN: 无匹配 · Esc 关闭
+
+search.statusInvalid:
+  en: Invalid regex · Esc close
+  zh-CN: 正则无效 · Esc 关闭
+
+blocks.toggle:
+  en: Command blocks
+  zh-CN: 命令块
+
+blocks.title:
+  en: Command blocks
+  zh-CN: 命令块
+
+blocks.close:
+  en: Close command blocks
+  zh-CN: 关闭命令块
+
+blocks.empty:
+  en: Run a command to see its block here
+  zh-CN: 运行命令后，命令块会显示在这里
+
+blocks.untitled:
+  en: Command
+  zh-CN: 命令
+
+blocks.running:
+  en: Running
+  zh-CN: 运行中
+
+blocks.exitCode:
+  en: exit %{code}
+  zh-CN: 退出码 %{code}
+
+blocks.copyCommand:
+  en: Copy
+  zh-CN: 复制
+
+blocks.copyOutput:
+  en: Copy output
+  zh-CN: 复制输出
+
+blocks.rerun:
+  en: Rerun
+  zh-CN: 重跑
+
+blocks.explainFailure:
+  en: Explain failure
+  zh-CN: 解释此失败
+
+blocks.aiUnavailable:
+  en: No AI model configured yet — add a provider in settings later.
+  zh-CN: 尚未配置 AI 模型——稍后可在设置中添加提供方。
+
+blocks.rerunConfirmTitle:
+  en: Rerun this command?
+  zh-CN: 重新运行此命令？
+
+blocks.rerunConfirmHint:
+  en: The command was captured from terminal output and shown without invisible characters.
+  zh-CN: 该命令来自终端输出，显示前已去除不可见字符。
+
+blocks.rerunConfirmCommand:
+  en: Command
+  zh-CN: 命令
+
+blocks.rerunConfirm:
+  en: Run
+  zh-CN: 运行
+
+paste.confirmTitle:
+  en: Paste multiple lines?
+  zh-CN: 粘贴多行内容？
+
+paste.confirmLines:
+  en: The clipboard has %{count} lines. Paste them into the terminal?
+  zh-CN: 剪贴板内容共 %{count} 行，粘贴到终端？
+
+paste.firstLine:
+  en: First line
+  zh-CN: 首行
+
+paste.confirm:
+  en: Paste
+  zh-CN: 粘贴
+
+paste.cancel:
+  en: Cancel
+  zh-CN: 取消

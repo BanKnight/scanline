@@ -3,6 +3,165 @@
 > 项目变更 / 交付 / 规则进化的**唯一流水账**（倒序追加）。
 > 当前状态快照见 [STATUS.md](STATUS.md)；待办见 [gtd/next-actions.md](gtd/next-actions.md)；会话交接见 [handoff/current.md](handoff/current.md)。
 
+## 2026-12-28 — 🧪 M2 Alpha B code-reviewer 修复：bash 集成顺序/数组兼容、浮层互斥与焦点、代理对裁切、搜索预算与 Rust rc 硬化
+
+- **触发**：M2 Alpha B 的 code-reviewer 结论（6 CONFIRMED / 10 PLAUSIBLE）；按用户「不间断开发」连续修复并复验，本轮未提交。
+- **Bash 集成（`app/terminal/shell.ts`、`BlocksFixture.tsx`、`Blocks.test.tsx`、新增 `Shell.test.tsx`）**：
+  - `createBashRcLoader` 以微任务 + identity guard 缓存 rc 路径：同步 throw/异步 reject 后重置缓存供下一会话重试，成功 `null` 仍缓存；`ensureBashIntegrationRc` 委托它。
+  - `BASH_INTEGRATION_RC` 改为 `D;<ec>` → 用户 `PROMPT_COMMAND` → `A`（prompt 的 `B` 标记）顺序，用户钩子输出不再进入上一块/提示符；同时保留标量/数组两种 `PROMPT_COMMAND` 形式，并在 wrapper 赋值前 `unset PROMPT_COMMAND`（避免数组类型残留导致用户条目在 precmd 之后再次执行并覆盖 PS1 的 B 标记）。真实 bash fixture 写入数组形式 `PROMPT_COMMAND` 验证 prompt/output 隔离。
+- **浮层、焦点与窗格（`app/terminal/workspace.ts`、`PasteConfirmUi.test.tsx`、`Workspace.test.tsx`）**：
+  - `requestPaste` 在 `Clipboard.readText()` 前后都检查搜索/已有确认浮层与面板存在，`rerunBlock` 搜索打开时拒绝，避免浮层重叠或 Enter 被隐藏确认层劫持。
+  - `confirmPaste`/`confirmRerun`/`cancelPaste` 改用 `scheduleRefocus` 延后到下一 tick 并复查 disposed/焦点/面板/浮层状态后归还焦点，避开 Terminal `readOnly` 尚未翻转的竞态；`confirmRerun` 在 `session.rerun` 返回 false 时也归还焦点。
+  - `newTab` 分屏失败时 `forgetPanel` 回滚新会话；`closePane` 关闭非焦点窗格时保留焦点窗格并将其设为合并组 active tab（新增 Workspace 测试）。
+- **不可信文本与编码（`safeText.ts`、`paste.ts`、`blockView.ts`、`search.ts`、`BlockView.test.tsx`）**：
+  - `safeText.ts` 新增 `stripInvisibleMarks`（仅移除 bidi/隔离/行分隔符/零宽/BOM）、`clipTextEnd`、`clipTextRange`（避免切断 UTF-16 代理对）；`encodePaste` 剥离不可见格式标记，使发送字节与确认预览一致；块显示/粘贴首行/搜索预览裁切改用上述 helper。
+  - `matchPreviewFromLines` 将 `\r` 原地替换为空格以保持偏移不再先删除；搜索正则模式单行上限 2 KiB，每 256 行检查 50ms 墙钟预算并标 `truncated`（单次 `exec` 回溯仍为残余）。
+- **会话发送与块层（`session.ts`、`blocks.ts`、`BlocksPanel.tsx`）**：
+  - `TerminalSession.acceptsInput()` 排除 stopped/exited/failed；`send`/`drainSend`/重试回调/`watchExit` 在退出或失败时清理待发送数据与定时器，不再空转重试。
+  - 删除 `Osc133Parser` 未使用的 `MAX_CSI`/`csiLength` 死状态；新增 `BlockStore.visibleCount`、`session.visibleBlockCount()`，`BlocksPanel` 取最近 50 可见块并以总数显示计数（超过 50 为 `50+`）。
+- **Rust rc 写入（`app/ext/scanline-native/src/shell.rs`）**：已有 rc 的 chmod 改为在已打开 fd 上 `file.set_permissions`（避免路径 TOCTOU），内容按原始字节比较，非 UTF-8 文件视为不匹配并原子重写；新增 Rust 单测。
+- **定向复核追加修复**：reviewer 复核发现 2 项——`shell.rs` `ensure_private_dir` 只检查 `mode & 0o022`，`0755` 目录不会收紧到 `0700`（已改为 `mode & 0o777 != 0o700`，测试循环覆盖 `0o777`/`0o755`）；`safeText.ts` 遗漏 ALM（U+061C）与不可见运算符/word joiner（U+2060–2064，已补入共享 `INVISIBLE_BODY`，`BlockView.test.tsx` 增加净化/`isRerunAllowed`/`encodePaste` 断言）。随后 reviewer 确认两处修复并回复“无阻塞问题”。
+- **测试与门禁**：新增 `Shell.test.tsx` 2 项、`PasteConfirmUi.test.tsx` 搜索/粘贴互斥 1 项、`Workspace.test.tsx` 非焦点关窗格 1 项、`Blocks.test.tsx` 数组 `PROMPT_COMMAND` 断言、`BlockView.test.tsx` 代理对裁切与 `encodePaste` 不可见标记断言、Rust 非 UTF-8 重写 1 项；`nsh check` exit 0；`nsh build` 无 warning（193.6 KB js / 429.6 KB bytecode / 11 assets）；`nsh test` **102 项（101 通过 + 1 跳过 release 延迟基准；12 Rust + 90 TS，30.3s）**通过；最新延迟 `echo_p50=0.261ms echo_p99=1.086ms command_p50=0.622ms command_p99=1.081ms chunk_p50=0.247ms chunk_p99=0.258ms chunk64_p50=3.728ms chunk64_p99=3.849ms block_p50=1.742ms block_p99=1.806ms`（单次运行，均远低于门禁）。无可见 UI 改动（计数仅在 >50 块时显示 `50+`），10 张截图保持最新。
+- **文档同步**：`app/README.md`、`app/DESIGN.md`、`docs/STATUS.md`、`docs/gtd/next-actions.md`、`docs/handoff/current.md`、本文件。
+- **残余**：搜索正则单次 `exec` 仍可能同步回溯（已限制单行 2 KiB + 行间 50ms 预算）；抽屉打开且运行中块持续输出时 `recentBlocks` 仍会合并完整 running output（上限 256 KiB/块）；`session.send` 队列长期不消费约 4s 后放弃；平台直接粘贴事件绕过确认、OSC 133 无 nonce 等既有残余不变。
+
+## 2026-12-28 — ⚡ M2 Alpha B perf-reviewer 修复：块卡有界展示/稳定缓存、搜索逐行扫描与缓存、发送背压
+
+- **触发**：M2 Alpha B 的 perf-reviewer 结论（1 High / 4 Medium / 1 Low）；按用户「不间断开发」连续修复并复验，本轮未提交。
+- **High — 块抽屉每 80ms revision 重算全部可见块（`blockView.ts`、`BlocksPanel.tsx`、`blocks.ts`）**：
+  - `blockTitle` 仅扫描前 4 KiB、逐行找首个非空行，前两个词不再全行 `split(/\s+/)`；`blockOutputPreview` 改为单遍有界扫描（最多 64 KiB 原始输入、2 行/240 字符即停、保留 Tab/LF、CRLF 归一、过滤控制/bidi/零宽/BOM）；新增 `blockCommandDisplay`（最多 4096 字符 + `…`）。
+  - `BlocksPanel` 不再预计算完整命令/输出清洗串：展示用有界 helper，Copy/Copy output 在点击时 `sanitizeMultilineText` 原始字段，Rerun 传原始命令（由 `workspace.rerunBlock`/`session.rerun` 校验），输出按钮按预览非空显示。
+  - `BlockStore` 为每个 slot 缓存物化 `CommandBlock`（文本/状态/退出码变更时失效），未变化的 done 块在 `recentBlocks` 间保持同一对象引用，keyed 行不因 80ms tick 重算全部卡片；`TextField.append` 合并小 chunk（8 KiB 尾块、最多 64 parts）降低小 chunk 流的数组/内存放大。
+- **Medium — 搜索同步全拆分与重复预览（`search.ts`、`workspace.ts`）**：`findMatches` 改为 `indexOf("\n")` 逐行扫描并在总字符/单行上限处截断，不预拆全文；新增 `splitSearchLines`（仅可检索窗口 `MAX_SEARCH_TEXT_CHARS + MAX_SEARCH_LINE_CHARS`）与 `matchPreviewFromLines`，`workspace` 每次刷新缓存 `searchLines`，切命中不再整串 split。`matchPreview` 保留原 API 供测试/外部使用。正则回溯无超时仍有残余（见下）。
+- **Medium — 重跑确认层完整长命令（`workspace.ts`、`PasteConfirm.tsx`）**：`rerunBlock` 只在打开时对前 4096 字符做一次 `sanitizeInlineText` 并加 `…` 存入 `rerunConfirmCommand`（完整命令保留在 `pendingRerun` 确认后发送，`isRerunAllowed` 仍校验完整字符串）；`PasteConfirm` 直接绑定信号，不再每次渲染二次清洗；粘贴首行同样直接绑定已净化的 `pasteConfirmFirstLine`。
+- **Medium — 大粘贴同步多遍编码与静默截断（`paste.ts`、`session.ts`）**：`encodePaste` 在无换行/`~`/控制字符时跳过对应整串扫描；`pasteSummary` 行数计数改为 `indexOf` 扫描（上限 1 MiB 不变）；`session.send` 在 Rust 有界输入队列暂满时保留剩余尾部并每 4ms 重试（最多 1000 次，成功即重置），重试期间新输入追加到 pending 保持顺序，`dispose`/`fail` 清理 pending 与定时器。
+- **Low — TextField 小 chunk parts 放大**：同上 `pushPart` 合并（8 KiB 尾块 / 64 parts 上限）。
+- **测试**：`BlockView.test.tsx` 新增 `block display helpers bound huge untrusted text`（有界命令显示/预览、大量 bidi、超长空白标题）；`Blocks.test.tsx` `recentBlocks` 断言稳定对象引用；`nsh check` 通过；`nsh build` 无 warning（188.4 KB js / 421.2 KB bytecode / 11 assets）；`nsh test` **97 项（96 通过 + 1 跳过 release 延迟基准；11 Rust + 86 TS，15.6s）**通过；延迟基线 `echo_p50=0.266ms echo_p99=1.023ms command_p50=0.793ms command_p99=2.759ms chunk_p50=0.247ms chunk_p99=0.260ms chunk64_p50=3.717ms chunk64_p99=4.405ms block_p50=1.769ms block_p99=1.813ms`；无可见界面改动（截图保持 10 张）。
+- **文档同步**：`app/README.md`（粘贴背压、搜索缓存/逐行扫描、块卡有界显示与稳定缓存、97 项）、`app/DESIGN.md`（命令显示/重跑预览 4096 上限、预览 64 KiB 扫描、throttling 稳定对象）、`docs/STATUS.md`、`docs/gtd/next-actions.md`、`docs/handoff/current.md`、本文件。
+- **残余 / 后续**：搜索正则模式仍无执行超时（`searchSeq` 只能丢弃过期结果，无法中断同步回溯）；`LatencyFixture` 未覆盖抽屉打开 + 流式输出 + 50 块 / 搜索扫描 / 大粘贴编码，缺回归门禁；`session.send` 队列长期不消费时最多重试约 4s 后放弃；`BlockStore` 4 MiB 会话预算不变。
+
+## 2026-12-28 — 🛡️ M2 Alpha B reviewer 修复：块重跑确认/文本净化、按钮与菜单 token、块卡间距与抽屉可访问态
+
+- **触发**：M2 Alpha B feature 10/11/13/19 的 security-reviewer（2 项中风险）与 design-reviewer（5 项确认偏差）结论；按用户「不间断开发」连续修复并复验，本轮未提交。
+- **Security 修复（`terminal/safeText.ts` 新增、`paste.ts`、`blockView.ts`、`session.ts`、`workspace.ts`、`BlocksPanel.tsx`、`PasteConfirm.tsx`）**：
+  - 新增 `sanitizeInlineText`/`sanitizeMultilineText`/`isRerunAllowed`：剥离 C0/C1 控制、bidi 覆盖/隔离/行分隔符、零宽字符与 BOM（多行保留 Tab/LF；单行 Tab 转空格）。
+  - 块卡标题/命令/输出预览、复制命令/输出、粘贴确认首行预览均使用净化文本；`pasteSummary` 首行扫描上限 8×120 字符后净化并截断。
+  - 重跑不再直发：`workspace.rerunBlock` 校验 `canRerun` + `isRerunAllowed`，打开 `PasteConfirm` 重跑态展示净化后的完整命令（`confirmKind: "rerun"`、`rerunConfirmCommand`、`blocks.rerunConfirmTitle`/`Hint`/`Command`/`RerunConfirm`，Enter 确认/Esc 取消，确认前 Terminal `readOnly`）；`session.rerun` 再次校验仅接受单行可打印命令；多行或含控制/bidi/零宽字符的块 Rerun 按钮禁用。`canRerun` 仅为启用提示：OSC 133 无法证明前台进程空闲，确认作为授权门槛。
+  - `workspace.pasteConfirmPanel` 统一承载粘贴/重跑确认，`confirmPaste` 按 `confirmKind` 分派（新增 `confirmRerun`），`cancelPaste`/`clearPasteConfirm` 清理两类 pending 与信号；取消时即使块抽屉仍开也归还终端焦点。
+- **Design 修复（`ui/Button.tsx`、`ui/Menu.tsx`、`ui/IconButton.tsx`、`BlocksPanel.tsx`、`TerminalScreen.tsx`、`DESIGN.md`）**：
+  - `Button` primary/danger 标签改用 `text-on-accent`（tokens.json `c-on-accent` 路径）。
+  - `Menu` 弹层去掉写死的 Tailwind `ease-out`，使用 NSH 默认 `ease-between` 过渡并保留 `motion-reduce`；`DESIGN.md` motion inventory 更新。
+  - 块卡间距对齐原型 `.blk-cmd`/`.blk-actions`：命令 `px-2.5 py-1.5`、动作行 `gap-1.5 px-2.5 pb-2`；`DESIGN.md` 收尾清单同步。
+  - 工具栏块抽屉开关 `IconButton` 支持 `selected`（透传 `nsh/base` Button），打开时 label 切换为 `blocks.close`，屏幕阅读器可感知开合态。
+  - `crt.ts` 34 个 HEX 与 tokens.json 唯一源问题：`app/theme.json` 仅含 light/dark，CRT 调色板作为 theme-data 镜像手写并已有 `Crt.test.tsx` 约束（`term === ansi-0`、槽位互异、关键色值），在 `DESIGN.md` 后续项记录待 token 生成器纳入 app 主题数据。
+- **测试与验证**：新增/更新 `BlockView.test.tsx`（净化与 `isRerunAllowed` + 粘贴首行净化 2 项）、`BlocksUi.test.tsx`（重跑确认流程、伪造 bidi/零宽/多行块净化与禁用 1 项）、`PasteConfirmUi.test.tsx`（粘贴首行净化 1 项）；`nsh check` 通过；`nsh build` 无 warning（183.1 KB js / 411.9 KB bytecode / 11 assets）；`nsh test` **96 项（95 通过 + 1 跳过 release 延迟基准；11 Rust + 85 TS，15.5s）**通过。
+- **截图**：块卡间距改动为可见变化，已重拍并查看 `docs/screenshots/current-blocks.png`；其余 9 张不受影响（Button 标签颜色值未变、Menu 缓动仅动效、抽屉开关视觉态不变）。
+- **文档同步**：`app/DESIGN.md`（组件表、工具栏、块卡、净化/重跑确认、粘贴确认共用浮层、motion inventory、收尾清单、后续项）、`app/README.md`（结构 `safeText.ts`、96 项、粘贴/块卡/重跑/净化说明）、`docs/STATUS.md`、`docs/gtd/next-actions.md`、`docs/handoff/current.md`、本文件。
+- **残余 / 后续**：块重跑仍无法从 OSC 133 证明前台进程空闲（已由确认门槛覆盖）；复制净化后文本会去掉不可见字符/统一 CRLF；`crt.ts` 调色板仍需手工与 tokens.json 同步；code-reviewer 与 perf-reviewer 仍需重试复审。
+
+## 2026-12-28 — 🖥️ M2 Alpha B 特性 19：CRT 主题族与光标规格收口（身份槽光标/原生 blink + 边界审计）
+
+- **触发 / 用户要求**：按用户「不间断开发里程碑」连续推进 M2 Alpha B；特性 13 后完成特性 19，本轮未提交。
+- **审计结论（能力边界）**：
+  - 设计规格 §7.3 要求 CRT 主题族重映射三层——chrome（`c-primary`/`c-brand`/扫描线质感）、`bg-term`、ANSI 0–15；`tokens.json`/`tokens.css` v1.10 仅定义 amber/ice 的 `bg-term` 与 ANSI 0–15，chrome 只有 `$value`/`$light`，扫描线质感属特性 23。应用继续只重映射 `term` + ANSI 0–15（`term === ansi-0`，256/24-bit 直通不重映射），chrome 重映射与扫描线记为设计权威后续项（不编造颜色，light 对比度需 token 裁决）。
+  - NSH `TerminalProps` 仅暴露 `cursorBlink`、`cursorClass`、`cursorStyle`（单一光标外观：聚焦前景块/非聚焦描边；无光标形状 bar/underline/block API，无自定义 keyframe 动画钩子）；`cursorBlink` 在 reduced motion 下由 NSH 自动关闭。设置行为页的光标样式三段与数据模型 `Theme.cursor_anim` 的自定义动画推迟，当前主题族以身份槽配色 + 原生 blink 覆盖「光标动画」。
+- **代码（`app/terminal/crt.ts`、`app/terminal/TerminalScreen.tsx`）**：
+  - 导出 `CrtColorTheme`、`CrtPalette`、`CrtCursorSpec`；新增 `crtThemeOverrides(theme)`（phosphor 返回 `{}`，amber/ice 返回 `term` + `ansi-0..15`，`term === ansi-0`；`buildTheme` 复用）；新增 `crtCursorSpec(theme)`（`slot`/`className`/`blink`：phosphor `ansi-2`、amber `ansi-3`、ice `ansi-6`，`blink: true`）。
+  - `TerminalScreen` 移除内联 `cursorBase` 条件分支，改为 `cursorSpec = computed(() => crtCursorSpec(theme()))` 并传给 `TerminalPane`（`cursorSpec` accessor → `cursorClass` + `cursorBlink`；非焦点仍 `opacity-35`）。
+- **测试（`app/terminal/Crt.test.tsx` 新增 2 项）**：三主题身份槽/class/blink；amber/ice 调色板 16 槽、互不重复、`#RRGGBB`、`term === ansi-0`、覆盖表 17 键逐项对应，以及 amber `#0F0D08`/`ansi-3 #FFB000`、ice `#080D11`/`ansi-6 #6FE3F5`、phosphor 覆盖为空。`nsh check` 通过；`nsh build` 无 warning（178.2 KB js / 401.7 KB bytecode / 11 assets）；`nsh test` **92 项（91 通过 + 1 跳过 release 延迟基准）**；既有 `Settings.test.tsx` 继续验证三主题实际终端底色/ANSI 颜色切换。
+- **截图**：本轮无可见界面改动（主题切换、身份槽光标与 amber/ice 图此前已刷新），`docs/screenshots/` 10 张保持当前版本一致。
+- **文档同步**：`app/DESIGN.md`（主题族边界、motion inventory 光标行、后续项 chrome 重映射与光标形状/动画）、`app/README.md`（新增「CRT 主题族与光标」章节、结构、92 项）、`docs/STATUS.md`、`docs/gtd/next-actions.md`、`docs/handoff/current.md`。
+- **残余 / 后续**：chrome（`c-primary`/`c-brand`）amber/ice token 与扫描线（特性 23）；NSH 光标形状/自定义动画（设置行为页三段、`cursor_anim`）；主题试穿全屏 cover 与设置页（后续 UI 特性）；M2 改动待用户确认提交。
+
+## 2026-12-28 — 🧱 M2 Alpha B 特性 13：命令块抽屉（块卡/复制/重跑/解释入口）与多行粘贴确认浮层
+
+- **触发 / 用户要求**：按用户「不间断开发里程碑」连续推进 M2 Alpha B；在特性 11 后完成特性 13 命令块 UI 与粘贴保护，本轮未提交。
+- **能力边界与设计裁决**：NSH `Terminal` 为单一网格（无逐 cell 访问/回放 API），设计规格 §4 的网格内块流暂不能替换终端；实现为每窗格可开关的覆盖式「命令块抽屉」（工具栏 `blocks` 图标 `blocks-toggle-<panel>`、Esc/关闭按钮，不抢终端键盘焦点），块卡沿用原型 `.block`/`.blk-*` 结构与 `--term-*` token。偏差与残余记入 `app/DESIGN.md`（抽屉 vs §4 完整块流、抽屉/遮罩无原型 token、无 `-webkit-line-clamp` 改用 TS 2 行/240 字符截断、平台直接粘贴事件无 `onPaste` 可拦截、重跑保留 prompt 已有半截输入）。
+- **纯逻辑（`app/terminal/blockView.ts` 新增、`app/terminal/paste.ts` 追加）**：
+  - `blockView.ts`：`blockDot`/`blockDotClass`（running→warning、done 退出码 0→success/非 0→danger/未知→ink-3、其他→idle）、`blockTitle`（首行前两词、32 字符截断 `…`、空回退）、`blockOutputPreview`（前 2 行、240 字符上限、`…`）、`formatBlockDuration`/`blockDuration`（`340ms`/`1.2s`/`1m 5s`）、`isBlockFailure`。
+  - `paste.ts`：`needsPasteConfirmation`（含 `\r`/`\n` 即需确认）、`pasteSummary`（行数含 CRLF/CR/尾换行计空行；首行截断 `MAX_PASTE_PREVIEW_CHARS=120`；行数扫描上限 1 MiB）。
+- **块存储/会话（`blocks.ts`、`session.ts`）**：
+  - `BlockStore` 增加 `revision`（每次变更递增、纯文本外部输出不递增）、`recentBlocks(limit)`（只物化最新 N 块，不构建全量缓存）、`activeState`（免物化全文）、`invalidate()` 统一清缓存并递增 revision。
+  - `TerminalSession`：`blocksRevision` signal（80ms 节流，`pumpOutput` 有输出时调度，`dispose`/`fail` 清理定时器）；`pasteText(text)`（替换原 `pasteFromClipboard`，走 `encodePaste` 括号模式）；`recentBlocks(limit)`；`canRerun()`（shell running 且活动块非 running）；`rerun(command)`（trim 后 `encodePaste(trimmed, bracketed) + "\r"`）。
+- **工作区（`terminal/workspace.ts`）**：新增 `blocksPanel`、`pasteConfirmPanel`、`pasteConfirmLines`、`pasteConfirmFirstLine` signals 与 `pendingPaste`；`toggleBlocksPanel`/`closeBlocksPanel(returnFocus)`（归还终端焦点）、`copyText`、`rerunBlock(panelId, command)`（成功后关闭抽屉）、`requestPaste(panelId?)`（读剪贴板；单行直接 `pasteText`；含换行填充摘要并开确认层）、`confirmPaste`、`cancelPaste(returnFocus)`、`clearPasteConfirm`；`newTab`/`split`/`closePanel`/`focusPanel`/`forgetPanel`/`dispose` 关闭异面板抽屉与确认层，`openSearch` 关闭两者，`toggleBlocksPanel` 关闭搜索与确认层。
+- **界面（`BlocksPanel.tsx`、`PasteConfirm.tsx` 新增；`TerminalScreen.tsx`、`ui/Button.tsx`、`ui/Icon.tsx`）**：
+  - `BlocksPanel`：`absolute top-2 right-3 bottom-2`（compact `left-3`，regular `w-[380px]`），`bg-elevated` + `sep-strong` + `r-input` + `p-2`；头部 `blocks.title` + 计数 + 关闭 `IconButton sm`；空态 `blocks.empty`；`Scroll` + `Each` 按 block id 渲染最近 50 个 running/done 块并滚动跟随末尾；`escape` 关闭（`when:"always", overFocused`）。块卡：头部状态点/短标题/meta（Running 或 `exit N · 耗时`）、完整命令、输出预览、Copy/Copy output/Rerun/Explain failure（`copy`/`rerun`/`sparkles` 图标），失败块 Explain 切换 `blocks.aiUnavailable` 引导文案；`showExplain` 为卡内 signal（`Each` 行稳定）。
+  - `PasteConfirm`：`absolute inset-0` 居中、`token("term")` 0.45 遮罩、`role="alertdialog"` 卡片（`w-[420px] max-w-full`、`bg-elevated`、`sep-strong`、`r-btn`、`p-3`）、标题、行数、首行预览盒、Cancel/Paste；`escape` 取消、`enter` 确认（`when:"always", overFocused`）。
+  - `TerminalScreen`：条件 `mod+v` 绑定（搜索打开时不安装）；`Terminal readOnly={pasteConfirmPanel() === panelId}`；右键 `onContextMenu` 改走 `requestPaste`；按窗格渲染 `BlocksPanel`/`PasteConfirm`；工具栏新增 `blocks-toggle-${tab.panel}` 按钮（打开时 `secondary`）。
+  - `ui/Button.tsx` 新增 `term-ghost`（`term-ink` 标签、透明底、hover `term-elev`）与 `term-brand`（`brand` 标签、`brand-tint` 底）variant；`ui/Icon.tsx` 新增 `blocks`/`copy`/`rerun`/`sparkles`；新增 4 个 SVG（24 网格、stroke 2、`#000` 经 tint）。
+  - `locales/app.yml` 新增 `blocks.*`（14 key）与 `paste.*`（5 key），en/zh-CN。
+- **既有测试适配**：`Clipboard.test.tsx` 两项右键多行剪贴板改为先等待确认浮层（验证行数/首行）再点「粘贴」，随后断言括号粘贴/立即执行；`app.paste("label:Terminal", ...)` 段落保留（平台直接粘贴事件绕过确认，作为能力边界）。
+- **测试与验证（Linux 无头，`app/`）**：
+  - `Blocks.test.tsx` 追加 1 项（revision/activeState/recentBlocks 及纯文本不递增、limit<=0/超量）；新增 `BlockView.test.tsx` 4 项（blockTitle/blockOutputPreview/状态·耗时·失败判定/needsPasteConfirmation+pasteSummary）；新增 `BlocksUi.test.tsx` 3 项（抽屉空态、注入 OSC 133 块卡 ok/err、复制命令与输出到剪贴板、Explain 引导态、Rerun 执行并关闭；running 块 meta/Rerun `enabled=false`、D 后 enabled 且重跑、Esc 关闭逐键输入焦点归还；zh-CN 文案、分屏关闭旧抽屉/新窗格隔离、切换焦点关闭、与搜索互斥、compact 560 抽屉不越界）；新增 `PasteConfirmUi.test.tsx` 3 项（多行 `mod+v` 显示 3 行与首行、Esc 取消无粘贴、再开 Enter 确认插入但未执行、Enter 运行两行；zh-CN 右键确认、取消/确认按钮、compact 卡片在窗内；单行直接粘贴无确认）。
+  - `nsh check` 通过；`nsh build` 无 warning（177.6 KB js / 401.0 KB bytecode / 11 assets）；`nsh test` **90 项（89 通过 + 1 跳过 release 延迟基准；11 Rust + 79 TS，15.4s）**通过；延迟基线 `echo_p50=0.274ms echo_p99=1.161ms command_p50=0.622ms command_p99=1.576ms chunk_p50=0.247ms chunk_p99=0.259ms chunk64_p50=3.716ms chunk64_p99=3.919ms block_p50=1.762ms block_p99=1.980ms`。
+  - `docs/screenshots/` 刷新为 **10 张**（新增 `current-blocks.png`：注入 5 个伪造 OSC 133 块的抽屉；`current-paste-confirm.png`：3 行剪贴板确认浮层；此前 8 张重采因工具栏新增 blocks 按钮），由 `xvfb-run -a nsh test .visual/Capture.test.tsx --target linux --headless` 生成（4m30s + 两次重拍，其中块图 2m07s 超时放宽到 300s）并查看核对；`Capture.test.tsx` 新增 `fakeBlock` 帮助函数与两测试；`docs/screenshots/README.md`、`app/README.md`、`app/DESIGN.md`（新章节、组件表、图标、motion inventory、收尾清单、偏差）、`docs/STATUS.md`、`docs/gtd/next-actions.md`、本文件同步。
+- **残余 / 后续**：块抽屉不是 §4 网格内块流；块历史/块详情页、活动栏、输入区、AI 解释真实回答待后续；平台直接粘贴事件无 `onPaste` 无法拦截；重跑附加在已有输入后；`pasteSummary` 1 MiB 扫描上限为下界；reviewer：feature 10+11 后的 code-reviewer 重试仍 API EOF，design/perf/security 尚未拿到结论（按用户指示继续重试），特性 13 完成后需一并复审 code/perf/design/security。
+
+## 2026-12-28 — 🔍 M2 Alpha B 特性 11：回滚搜索（`Ctrl+F` 浮层、快照命中、Aa/.*、状态条同步与焦点归还）
+
+- **触发 / 用户要求**：按用户「不间断开发里程碑」连续推进 M2 Alpha B；在特性 10 标签+分屏后完成特性 11 回滚搜索，本轮未提交。
+- **能力边界与设计裁决**：NSH `TerminalRef` 仅暴露 `text()`（回滚+屏幕行文本快照），无逐 cell 样式、网格内高亮、当前命中描边或滚动定位 API；采用快照搜索 + 窗格右上浮层 + 当前命中行预览（1-based 行号 + 窗口化行文本）+ 状态栏同步计数。定位按设计规格 §4.1 文字「流区右上」实现（HTML 原型 `terminal-search.html` 为底部右，冲突已记入 `DESIGN.md` 偏差）；浮层边框沿用 `sep-strong`（同 `Menu`）、无阴影（原型 brand 40% 边框与 shadow 无 token）、输入框圆角 `r-seg`（10px，原型 8px 无 token 步进）。
+- **搜索纯逻辑（`app/terminal/search.ts`，上轮已完成并沿用）**：`findMatches`/`escapeLiteral`/`stepMatch`/`matchPreview`；普通查询转义元字符、正则模式直跑；大小写开关；跳过零宽匹配；无效正则返回 `invalid`；上限 `MAX_QUERY_CHARS=128`、`MAX_MATCHES=1000`、`MAX_SEARCH_LINE_CHARS=16*1024`、`MAX_SEARCH_TEXT_CHARS=2*1024*1024`、`PREVIEW_CONTEXT=48`；`Search.test.tsx` 7 项。
+- **会话与状态（`app/terminal/session.ts`、`app/terminal/workspace.ts`）**：
+  - `TerminalSession.text(panelId)` 读取该视图 `TerminalRef.text()` 快照（stopped/无视图/异常返回空串）。
+  - `TerminalWorkspace` 新增搜索 signals（`searchPanel`/`searchQuery`/`searchCaseSensitive`/`searchRegex`/`searchIndex`/`searchTotal`/`searchInvalid`/`searchTruncated`/`searchPreview`/`searchLineNumber`/`searchFocusTick`）与方法：`openSearch`（同面板重复触发 bump tick + 刷新；异面板切到新面板，清空查询/档位/结果）、`setSearchQuery`（clamp 128，空串立即刷新，否则 60ms 防抖）、`toggleSearchCase`、`toggleSearchRegex`（立即刷新）、`nextSearch(±1)`（`stepMatch` 环绕）、`closeSearch(returnFocus=true)`（清状态并 `session.focus(panel)` 归还终端焦点）、`refreshSearch`（`searchSeq` 防过期异步结果）。
+  - 关闭时机：切换焦点窗格、新建标签、分屏、关闭面板、`forgetPanel`、`dispose` 时关闭并重置搜索；`focusPanel` 对搜索打开的面板不再 `session.focus`，防止输入框失焦；`TerminalPane.onLayout` 在该窗格搜索打开时跳过聚焦。
+  - `TerminalScreen.tsx`：绑定 `mod+f`（`when:"always", overFocused`）；`searchStatus` computed 供 `StatusBar` 显示 `n/N · Enter next`（截断 `+`/无匹配/正则无效）；在焦点描边 `<If>` 后按窗格渲染 `SearchOverlay`；`SessionTab` 图标 13→14 对齐 DESIGN 最小 14px 规则。
+- **界面（`app/terminal/SearchOverlay.tsx`、`app/ui/TextField.tsx`、`app/ui/StatusBar.tsx`）**：
+  - 新增 `ui/TextField.tsx`：封装 `nsh/base` `Input`（`InputRef` 从 `nsh` 导入——`nsh/base` 类型未重导出），`control-sm` 高、`r-seg`、`fill-input`、前置图标、`autoFocus`/`maxLength`/`onSubmit`。
+  - `SearchOverlay`：绝对定位 `top-2 right-3`（compact 加 `left-3`）；输入框 + 计数 + `Aa`/`.*` 切换 `Button`（选中 `primary`+`selected`，accessibilityLabel 本地化）+ 上一处/下一处/关闭 `IconButton`（`chevron-up`/`chevron-down`/`close`，无命中时导航禁用）；查询非空显示预览行（无效正则 `danger-text`/无匹配 `ink-3`/`Line N` + `matchPreview` mono truncate max 360pt）；effect 在挂载与 `searchFocusTick` 变化时聚焦并选中查询；Esc 关闭、Shift+Enter 上一处绑定 `when:"always", overFocused`。
+  - `StatusBar`：新增可选 `search?: SearchStatus`，查询非空时在左侧 PID 后显示 `role="status" accessibilityLiveRegion="polite"` 计数/无匹配/无效正则（en/zh-CN）。
+  - `locales/app.yml` 新增 `search.*`（en/zh-CN）；新增 `assets/icons/{search,chevron-up,chevron-down}.svg`（24 网格、stroke 2、`#000` 经 `Icon` 着色）。
+- **测试与验证（Linux 无头，`app/`）**：
+  - 新增 `SearchUi.test.tsx` 3 项：① `Ctrl+F` 搜索、Enter/Shift+Enter/按钮导航与环绕、`Aa` 大小写、状态条同步、Esc 关闭并逐键输入 `echo ok` 验证焦点归还终端；② 正则模式、无效正则提示与清空查询清除预览/状态、无匹配、关闭按钮；③ zh-CN 文案与 `搜索 1/1 · Enter 下一处`、分屏后旧搜索关闭且新窗格只搜自身会话、compact 560 宽浮层不越界。
+  - `nsh check` 通过；`nsh build` 无 warning；`nsh test` **79 项（78 通过 + 1 跳过 release 延迟基准；11 Rust + 68 TS）**通过；延迟基线 `echo_p50=0.265ms echo_p99=1.391ms command_p50=0.640ms command_p99=1.908ms chunk_p50=0.246ms chunk_p99=0.284ms chunk64_p50=3.753ms chunk64_p99=4.352ms block_p50=1.753ms block_p99=1.897ms`。
+  - `docs/screenshots/` 刷新为 **8 张**（新增 `current-search.png`：light en-US，三条 `healthcheck ok`，`Ctrl+F` 输入 `healthcheck` → `1/3`、`Line 2` 预览、状态条 `Search 1/3 · Enter next`；其余 7 张因 tab 图标 14 重采），由 `xvfb-run -a nsh test .visual/Capture.test.tsx --target linux --headless` 生成（3 tests passed，约 2m46s）并查看核对；`docs/screenshots/README.md`、`app/README.md`、`app/DESIGN.md` 同步（DESIGN 含 TextField 组件行、搜索章节、motion inventory、收尾清单与 4 条设计偏差）。
+- **残余 / 后续**：未做网格内高亮/滚动定位、流式输出期间实时刷新命中、移动端入口、跨打开保持选项、RTL 专项；搜索为快照语义；feature 10+11 后 reviewer（design/code/perf/security）待重跑（此前均因 API EOF/连接重置失败）；M2 后续命令块 UI、特性 19。
+
+## 2026-12-28 — ✂️ M2 Alpha B 特性 10：标签 + 分屏（DockArea 多窗格、会话镜像与合并）
+
+- **触发 / 用户要求**：按用户「不间断开发里程碑」连续推进 M2 Alpha B；在分支 `feat/m2-alpha-b` 完成特性 10（标签 + 分屏），本轮未提交。
+- **布局与会话模型**：
+  - 新增 `app/terminal/layout.ts`：`DockAreaLayout` 纯函数操作（`insertTab`、`splitPanel`、`removePanel`、`mergeGroupIntoNeighbor`、`nextActiveAfterRemoval`、`selectPanel`、`paneRects`、`focusDirection`、`groupCount`/`allPanels`/`findGroup`/`firstPanel`）。
+  - 新增 `app/terminal/session.ts` `TerminalSession`：一个会话拥有单 PTY + `OutputPipeline` + 状态 signals（status/pid/cols/rows/title/exitCode/error），多个 `TerminalRef` 视图通过 `attach`/`detach` 共享；输入任一视图都进同一 PTY，焦点视图尺寸驱动 PTY；`detach` 最后视图不销毁（由 workspace 决定），无引用后 `dispose()`。
+  - 新增 `app/terminal/workspace.ts` `TerminalWorkspace`：维护受控 `DockArea` 布局、焦点 panel、panel→session 映射；`newTab`/`split(anchor, direction, mirror)`/`closePanel`/`closeFocusedPane`/`closePane`（单组关闭标签、多组将标签合并入相邻组并保留会话）/`selectPanel`/`selectTabIndex`/`cycleTab`/`focusPane`/`focusPanel`/`handleLayoutChange`（超过 `MAX_PANES = 4` 拒绝并回设）/`handlePanelActive`/`handlePanelRemove`/`dispose`；关闭最后一个面板自动新建会话。
+- **界面（`app/terminal/TerminalScreen.tsx`）**：
+  - 接入 `nsh/base` `DockArea`（受控 `layout`、`renderPanel` 按 panel key 保留状态、`renderTab`、`renderToolbar`、`onLayoutChange`/`onPanelActiveChange`/`onPanelRemove`）；每窗格独立终端，`TerminalPane` 用 `Surface absolute inset-0` + `selectable` 选区复制 + 右键聚焦并粘贴；聚焦面板显示 1.5px `brand` 内描边（55%，`pointerEvents: "none"`），非焦点光标 `opacity-35`；`onFocusIn` 同步焦点；仅聚焦且尺寸 >0 时取终端焦点并驱动 resize。
+  - 标签条：`tabstrip-h` 38px；`SessionTab` 含 `Icon terminal`、截断标题（OSC 标题或 `terminal.label`）、序号 1..9、镜像 chip（`tabs.mirrored`）；`PaneToolbar` 为 `+` 新建标签 + 分屏 `Menu`（向右/向下分屏、向右/向下镜像、关闭窗格；达到 4 窗格时禁用分屏/镜像；`keymap.label` 显示快捷键）。
+  - 快捷键：`mod+t`、`mod+\`、`mod+shift+\`、`mod+w`、`ctrl+tab`/`ctrl+shift+tab` 静态绑定；`alt+方向键`（仅多窗格）与 `alt+1..9`（仅多标签）动态 effect 绑定并在清理时解绑。所有绑定显式 `{ when: "always", overFocused: true }`——NSH `keymap` 默认 `when: "auto"` 会对 `edits_text()` 的按键（alt+数字、alt+方向、ctrl+tab 等）在终端文本输入聚焦时跳过，这是本轮排查的核心坑。
+  - `revealFocusedSoon()` 在布局提交后（`setTimeout(..., 0)`）调用 `dock.selectPanel(focusedPanel)`，保证 compact（<600pt 单组显示）跟随焦点窗格；拉宽恢复完整分屏。
+  - `TitleBar` 副标题改为焦点会话标题；`StatusBar` 读取焦点会话状态。
+- **图标 / 组件 / i18n**：新增 `assets/icons/{plus,split,close}.svg`（24 网格、stroke 2、round cap/join、`#000` + `Icon` tint）、`app/ui/Menu.tsx`（`Menu`/`MenuIconTrigger`/`MenuItem`/`MenuSeparator` 封装）；`locales/app.yml` 新增 `tabs.*`（en / zh-CN）并全部经 `t()`。
+- **测试与验证（Linux 无头，`app/`）**：
+  - 新增 `app/terminal/Workspace.test.tsx` 6 项：新标签/切换/关闭保留其他会话（`alt+1`/`alt+2`/`ctrl+tab`/`mod+w`）、`+` 按窗格加标签、分屏 + `alt+left` + 关闭合并（会话与输出保留、标签数 3、合并后继续运行）、镜像生命周期（Mirrored chip ×2、输入/输出同步、合并后仍同步、关闭镜像标签保留会话）、向下分屏 + 4 窗格上限（菜单项 disabled）、zh-CN 文案 + compact 560 宽单窗格与恢复 2 窗格。
+  - `nsh check` 通过；`nsh build` 无 warning；`nsh test` **69 项（68 通过 + 1 跳过 release 延迟基准；11 Rust + 58 TS）**通过；延迟基线 `echo_p50=0.278ms echo_p99=1.162ms command_p50=0.665ms command_p99=1.357ms chunk_p50=0.249ms chunk_p99=0.273ms chunk64_p50=3.782ms chunk64_p99=4.741ms block_p50=1.769ms block_p99=1.953ms`。
+  - 测试引擎边界：行为测试必须用默认 `nsh test`（headless QuickJS）；`--target linux --headless` 的真实 GTK 宿主的 `app.type` 会对 Terminal 1pt sink 报 covered（HEAD 旧实现同样复现，非回归），故截图脚本用 `keyboard.press` 逐键输入；截图脚本抽出 `CLEAN_PROMPT`/`cleanPrompt()`，每个新窗格先清理为 `scanline$` prompt / `Scanline` 标题。
+  - `docs/screenshots/` 刷新为 **7 张**（新增 `current-split.png`：左窗格 2 标签、右窗格 1 标签、焦点描边、分隔线；其余 6 张重采），由 `xvfb-run -a nsh test .visual/Capture.test.tsx --target linux --headless` 生成（2 tests passed，约 2m15s）并逐张查看；`docs/screenshots/README.md`、`app/README.md`、`app/DESIGN.md` 同步。
+- **推迟项（记录在 DESIGN.md/README.md）**：窗格交换/移入标签/最佳适配/调整模式、拖拽标签与窗格、`Ctrl+A` 前缀序列、类型菜单、agent 分屏入口、`Ctrl+K` chip、输入区/块流、粘贴确认、异步进度。
+- **残余 / 后续**：mirror 新视图只同步实时输出、不回放历史（NSH Terminal 无回放 API）；feature 10 后待跑 reviewer（design/code/perf/security）；M2 后续特性 11 回滚搜索、命令块 UI、特性 19。
+
+## 2026-12-28 — 🧩 M2 Alpha B 第一片：命令块核心适配层、bash OSC 133 集成与安全强化
+
+- **触发 / 用户要求**：M1 P0 合并 push 后按用户「不间断开发里程碑」进入 M2 Alpha B（分支 `feat/m2-alpha-b`）；先落特性 12 命令块核心适配层与 bash OSC 133 集成，并按 security-reviewer 结论加固；本轮未提交。
+- **命令块适配层（`app/terminal/blocks.ts`）**：
+  - `Osc133Parser` 流式解析 A/B/C/D（BEL 与 ST 终止、CAN/SUB 中止、OSC 4096 / CSI 256 上限、DCS/SOS/PM/APC 消费、ESC intermediate 丢弃、其他 OSC 不回显文本），跨 chunk 重组。
+  - `BlockStore`：状态机 `prompt → command → running → done`；`D` 在 prompt 阶段（提示符未结束）忽略、`C` 重复忽略、`A` 终结未完块（exitCode `null`）；退出码仅接受 1–3 位十进制且 0–255，其余回 0；`maxBlocks` 默认 1000、每字段 `maxTextChars` 256 KiB、会话总预算 `maxTotalChars` 4 MiB（超预算淘汰最旧块，不淘汰当前块）；`normalizeField` 统一 `\r\n`/`\r` 归一并同步预算计数。
+  - SECURITY 注释：OSC 133 是带内不可信协议，块仅是不可信显示提示，不得作为审批/审计/执行决策证据。`buildBlockContext` 当前块优先 + 最近 N 块，输出与 command 均按上限裁剪（默认 2000 字符），每项显式 `untrusted: true`。
+  - `pump.ts` `OutputPipeline` 统一 `TextDecoder`（流式、保留 BOM）+ `PasteModeTracker` + `BlockStore`，`TerminalScreen` 与 `LatencyFixture` 共用，避免基准与生产管线漂移。
+- **bash OSC 133 集成与原生安全写 rc（`app/terminal/shell.ts`、`app/ext/scanline-native/src/shell.rs`、`lib.rs`、`app/nsh.json`）**：
+  - `BASH_INTEGRATION_RC` 加载用户 `.bashrc`、保留用户 `PROMPT_COMMAND`，安装 A/B/C/D 标记；`prepareShell()` 在数据目录可用时以 `/bin/bash --rcfile <rc> -i` 启动，否则回退 `/bin/bash -l`（zsh/PowerShell 暂未集成，终端仍可用）。
+  - `ShellIntegration.writeBashRc(script)`（Rust nshm）经 `nsh_core::data_dir()` 写 `<dataDir>/shell-integration/bash.rc`：目录 0700（拒 symlink/非目录/非本用户；过宽权限收紧 0700）、隐藏临时文件 `create_new` + 0600 + `fsync` + 原子 rename、失败清理临时文件；无 dataDir 返回 `null`。TSX 不再需要 `fs.write`，`nsh.json` 恢复为仅 `fs.read: ["${dataDir}"]`；Rust 单测 3 项（原子写入/权限、拒 symlink 目录、收紧 group-writable 目录）。
+- **security-reviewer 结论处理**：① `fs.write` 过宽 → 移到 Rust 原生 `ShellIntegration` 并移除 `fs.write`；② OSC 133 不可信 → 状态机校验、退出码范围、`untrusted: true`、command 裁剪与 SECURITY 注释（会话不可猜测 nonce 未做，列为残余）；③ 无会话内存预算 → 4 MiB 总预算 + 淘汰最旧块；④ rc 权限/symlink → 0700/0600 + `O_EXCL` + 拒 symlink/属主检查；⑤ 测试 fixture 共享 `/tmp` HOME → bash 自建随机 0700 私有 HOME + rc；⑥ 块输出全量保存且 AI 上下文未脱敏 → 已注释/文档登记为 AI 特性接入前待办。
+- **M1 P0 遗留 perf/design 修复**：
+  - `terminal/paste.ts`：`PasteModeTracker` ground 态用正则一次跳过普通文本（不再逐 UTF-16 码元跑状态机）；`encodePaste` 单遍构建；语义与测试不变（9 项通过）。
+  - `settings/runtime.ts`：主题值未变时跳过 `setTheme`（编辑字体/scrollback 不重建全站主题）。
+  - `TerminalScreen.tsx`：标题清理最多扫描 1024 码点并跳过冗余 signal 写入；光标颜色改随主题身份槽（phosphor `ansi-2` / amber `ansi-3` / ice `ansi-6`，`cursorClass` computed）；接入 `prepareShell` 与 `OutputPipeline`。
+  - `pty.rs` 新增 `large_output_streams_without_deadlock`（8 MiB `/dev/zero` 流式读取、分块 ≤ `READ_CHUNK`、30s 超时）；`LatencyFixture.tsx`/`Latency.test.tsx` 改为 p50/p99 聚合（1000 echo / 200 command / 40×4 KiB chunk 样本，含 warmup），门禁 echo p50<3ms/p99<15ms、command p50<6ms/p99<25ms、chunk p50<6ms/p99<25ms；实测 echo_p50=0.284ms/p99=1.321ms、command_p50=0.805ms/p99=1.504ms、chunk_p50=3.419ms/p99=4.228ms。
+- **测试与验证（Linux 无头，`app/`）**：
+  - `nsh check`（scanline-native 构建 + TS 0 错误）、`nsh build`（82.1 KB js / 152.5 KB bytecode / 1 asset，无 warning）通过。
+  - `nsh test`：**60 项（59 通过 + 1 跳过 release 延迟基准；11 Rust + 48 TS）**通过；新增 `Blocks.test.tsx` 11 项（含真实 bash OSC 133 端到端：prompt/command/output/exit 0/42、ANSI 清洗、Unicode 分片、预算/总字符上限、退出码与状态校验、AI 上下文裁剪与 `untrusted`）。
+- **残余 / 后续**：OSC 133 块仍为不可信显示提示（nonce/脱敏待 AI 接入前）；zsh/PowerShell 集成、块 UI/标签分屏/回滚搜索/CRT 主题族余项待 M2 后续；code/perf reviewer 复审进行中。
+
 ## 2026-12-28 — ⌨️ M1 P0 余项：复制/粘贴、TOML 配置、CRT amber/ice、回滚缓冲与输入延迟基线
 
 - **触发 / 用户要求**：用户确认「不要停」继续开发，按已认可 P0 顺序推进（括号粘贴/复制粘贴 → TOML 配置 → CRT amber/ice → 输入延迟测量 → 回滚缓冲验证）；`docs/screenshots/` 保持与最新版本一致；app id 暂不着急、局域网访问不需要域名；本轮改动不自动提交。

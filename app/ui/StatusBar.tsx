@@ -5,6 +5,15 @@ import type { CrtTheme } from "../settings/config";
 
 export type SessionStatus = "starting" | "running" | "exited" | "failed";
 
+/** Live scrollback-search count mirrored in the status strip. */
+export interface SearchStatus {
+  /** 1-based current match; 0 when there is none. */
+  current: number;
+  total: number;
+  invalid: boolean;
+  truncated: boolean;
+}
+
 export interface StatusBarProps {
   /** Lifecycle state of the terminal session. */
   status: SessionStatus;
@@ -20,6 +29,8 @@ export interface StatusBarProps {
   error: string;
   /** Active CRT palette shown as a label in the regular layout. */
   theme: CrtTheme;
+  /** Open scrollback search with a non-empty query; null hides the segment. */
+  search?: SearchStatus | null;
 }
 
 const STATUS: Record<SessionStatus, { dot: string; labelKey: TranslationKey }> = {
@@ -76,6 +87,43 @@ export function StatusBar(props: StatusBarProps) {
           <Text class="shrink-0 text-(length:--text-caption) text-ink-2">
             {t("status.pid", { pid: props.pid })}
           </Text>
+        </If>
+        <If when={props.search}>
+          {(search) => (
+            <View
+              role="status"
+              accessibilityLiveRegion="polite"
+              class="shrink-0 flex-row items-center"
+              style={{ minWidth: 0 }}
+            >
+              <If when={search().invalid}>
+                <Text class="shrink-0 text-(length:--text-caption) text-ink-2">
+                  {t("search.statusInvalid")}
+                </Text>
+              </If>
+              <If when={!search().invalid && search().total <= 0}>
+                <Text class="shrink-0 text-(length:--text-caption) text-ink-2 tabular-nums">
+                  {t("search.statusNone")}
+                </Text>
+              </If>
+              <If when={!search().invalid && search().total > 0 && search().truncated}>
+                <Text class="shrink-0 text-(length:--text-caption) text-ink-2 tabular-nums">
+                  {t("search.statusTruncated", {
+                    current: search().current,
+                    total: search().total,
+                  })}
+                </Text>
+              </If>
+              <If when={!search().invalid && search().total > 0 && !search().truncated}>
+                <Text class="shrink-0 text-(length:--text-caption) text-ink-2 tabular-nums">
+                  {t("search.status", {
+                    current: search().current,
+                    total: search().total,
+                  })}
+                </Text>
+              </If>
+            </View>
+          )}
         </If>
       </View>
       <View class="shrink-0 flex-row items-center gap-3">

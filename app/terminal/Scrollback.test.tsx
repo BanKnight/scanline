@@ -56,20 +56,20 @@ test("follows the bottom and stays parked while scrolled up", async () => {
 
   await app.type(
     "label:Terminal",
-    "clear; seq 1 250; (sleep 0.8; echo LATE_OUTPUT) &\n",
+    "clear; seq 101 350; (sleep 0.8; echo LATE_OUTPUT) &\n",
   );
-  await app.waitUntil(() => app.texts().some((text) => text.trim() === "250"), {
+  await app.waitUntil(() => app.texts().some((text) => text.trim() === "350"), {
     timeout: 5000,
   });
   await app.wait(100);
-  expect(app.texts().includes("250")).toBe(true);
+  expect(app.texts().includes("350")).toBe(true);
 
   // Scrolled up: background output does not yank the viewport to the bottom.
   await app.wheel("id:terminal", { y: -10000 });
-  await app.waitUntil(() => app.texts().includes("1"), { timeout: 5000 });
+  await app.waitUntil(() => app.texts().includes("101"), { timeout: 5000 });
   expect(app.texts().some((text) => text.includes("LATE_OUTPUT"))).toBe(false);
   await app.wait(1200);
-  expect(app.texts().includes("1")).toBe(true);
+  expect(app.texts().includes("101")).toBe(true);
   expect(app.texts().some((text) => text.includes("LATE_OUTPUT"))).toBe(false);
 
   // Returning to the bottom shows the output that arrived meanwhile.
@@ -78,7 +78,7 @@ test("follows the bottom and stays parked while scrolled up", async () => {
     () => app.texts().some((text) => text.includes("LATE_OUTPUT")),
     { timeout: 5000 },
   );
-  expect(app.texts().includes("1")).toBe(false);
+  expect(app.texts().includes("101")).toBe(false);
 
   // At the bottom, new output follows the viewport.
   await app.type("label:Terminal", "echo FOLLOW_OK\n");

@@ -9,15 +9,29 @@ test("measures the TSX PTY pipeline latency", async () => {
       const text = app.texts("id:result")[0] ?? "";
       return text !== "idle" && text !== "running";
     },
-    { timeout: 30000 },
+    { timeout: 60000 },
   );
   const result = app.texts("id:result")[0];
   console.log("latency fixture:", result);
-  const match = result.match(/^echo=([\d.]+)ms command=([\d.]+)ms$/);
-  expect(match).not.toBeNull();
+  const read = (key: string): number => {
+    const match = result.match(new RegExp(`${key}=([\\d.]+)ms`));
+    expect(match).not.toBeNull();
+    return Number(match![1]);
+  };
   // Generous regression guards on the Linux headless dev host; the measured
-  // baseline is ~0.4ms echo / ~1.1ms command (QuickJS debug). A polling
-  // regression (the old 5ms loop) would push echo above 5ms.
-  expect(Number(match![1])).toBeLessThan(5);
-  expect(Number(match![2])).toBeLessThan(10);
-}, 60_000);
+  // baseline is sub-millisecond for echo/command (QuickJS debug) on an idle
+  // host and a few ms for a 64 KiB chunk through decode + trackers + write.
+  // PTY roundtrip samples include OS scheduling, so they get more headroom on
+  // shared hosts; pure pipeline guards stay tighter. p99 guards catch tail
+  // regressions that an average hides.
+  expect(read("echo_p50")).toBeLessThan(4);
+  expect(read("echo_p99")).toBeLessThan(25);
+  expect(read("command_p50")).toBeLessThan(15);
+  expect(read("command_p99")).toBeLessThan(45);
+  expect(read("chunk_p50")).toBeLessThan(6);
+  expect(read("chunk_p99")).toBeLessThan(25);
+  expect(read("chunk64_p50")).toBeLessThan(20);
+  expect(read("chunk64_p99")).toBeLessThan(40);
+  expect(read("block_p50")).toBeLessThan(10);
+  expect(read("block_p99")).toBeLessThan(25);
+}, 120_000);

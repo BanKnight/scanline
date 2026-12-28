@@ -10,7 +10,6 @@
 
 use std::collections::{BTreeMap, VecDeque};
 use std::io::{Read, Write};
-use std::sync::mpsc::{SyncSender, TrySendError, sync_channel};
 use std::sync::{Arc, Condvar, Mutex};
 
 use nsh_core::prelude::*;
@@ -22,8 +21,10 @@ use portable_pty::{
 const MAX_BUFFER: usize = 4 * 1024 * 1024;
 /// One read from the PTY master, and the largest chunk handed to TSX at once.
 const READ_CHUNK: usize = 64 * 1024;
-/// Pending input chunks between the engine thread and the writer thread.
-const INPUT_QUEUE: usize = 64;
+/// Pending input limits between the engine thread and the writer thread.
+const INPUT_QUEUE_ITEMS: usize = 64;
+const INPUT_QUEUE_BYTES: usize = 2 * 1024 * 1024;
+const INPUT_WRITE_CHUNK: usize = 64 * 1024;
 
 /// Environment variables inherited by the shell.
 ///
@@ -137,7 +138,9 @@ fn kill_after_grace(pid: u32) {
 fn kill_after_grace(_pid: u32) {}
 
 struct BufState {
-    data: VecDeque<u8>,
+    /// Chunks of at most [`READ_CHUNK`] bytes, in output order.
+    data: VecDeque<Vec<u8>>,
+    buffered: usize,
     eof: bool,
     error: Option<String>,
     exit_code: Option<i32>,
@@ -154,6 +157,7 @@ impl Shared {
         Shared {
             state: Mutex::new(BufState {
                 data: VecDeque::new(),
+                buffered: 0,
                 eof: false,
                 error: None,
                 exit_code: None,
@@ -168,19 +172,23 @@ impl Shared {
     }
 
     /// Appends PTY output without exceeding [`MAX_BUFFER`]; waits while the
-    /// buffer is full unless closed.
+    /// buffer is full unless closed. Chunks are stored as owned slices so a
+    /// read moves into the queue and out to TSX without a byte-by-byte copy.
     fn push(&self, bytes: &[u8]) {
         let mut rest = bytes;
         while !rest.is_empty() {
             let mut state = self.state.lock().unwrap();
-            while !state.closed && state.data.len() >= MAX_BUFFER {
+            while !state.closed && state.buffered >= MAX_BUFFER {
                 state = self.ready.wait(state).unwrap();
             }
             if state.closed {
                 return;
             }
-            let take = (MAX_BUFFER - state.data.len()).min(rest.len());
-            state.data.extend(&rest[..take]);
+            let take = (MAX_BUFFER - state.buffered)
+                .min(rest.len())
+                .min(READ_CHUNK);
+            state.data.push_back(rest[..take].to_vec());
+            state.buffered += take;
             rest = &rest[take..];
             drop(state);
             self.ready.notify_all();
@@ -212,25 +220,48 @@ impl Shared {
 
     /// Waits for output; an empty chunk once the stream ended or the PTY
     /// closed. Buffered output is returned before EOF or close is reported.
-    fn wait_output(&self) -> Result<Vec<u8>, String> {
+    /// With a deadline, returns `Ok(None)` if nothing arrives in time (used
+    /// by tests and benchmarks).
+    fn wait_output_until(
+        &self,
+        deadline: Option<std::time::Instant>,
+    ) -> Result<Option<Vec<u8>>, String> {
         let mut state = self.state.lock().unwrap();
         loop {
-            if !state.data.is_empty() {
-                let take = state.data.len().min(READ_CHUNK);
-                let chunk: Vec<u8> = state.data.drain(..take).collect();
+            if let Some(chunk) = state.data.pop_front() {
+                state.buffered -= chunk.len();
                 drop(state);
                 // Wake a reader waiting for buffer space.
                 self.ready.notify_all();
-                return Ok(chunk);
+                return Ok(Some(chunk));
             }
             if let Some(error) = &state.error {
                 return Err(error.clone());
             }
             if state.eof || state.closed {
-                return Ok(Vec::new());
+                return Ok(Some(Vec::new()));
             }
-            state = self.ready.wait(state).unwrap();
+            match deadline {
+                None => state = self.ready.wait(state).unwrap(),
+                Some(deadline) => {
+                    let now = std::time::Instant::now();
+                    if now >= deadline {
+                        return Ok(None);
+                    }
+                    let (guard, _) = self
+                        .ready
+                        .wait_timeout(state, deadline - now)
+                        .unwrap();
+                    state = guard;
+                }
+            }
         }
+    }
+
+    /// Waits for output; an empty chunk once the stream ended or the PTY
+    /// closed.
+    fn wait_output(&self) -> Result<Vec<u8>, String> {
+        Ok(self.wait_output_until(None)?.unwrap_or_default())
     }
 
     /// Waits for the child's exit code; `None` if closed first.
@@ -250,16 +281,93 @@ impl Shared {
     /// Drains buffered output without waiting.
     fn drain_now(&self) -> Vec<u8> {
         let mut state = self.state.lock().unwrap();
-        let chunk: Vec<u8> = state.data.drain(..).collect();
+        let mut data = Vec::with_capacity(state.buffered);
+        for chunk in state.data.drain(..) {
+            data.extend_from_slice(&chunk);
+        }
+        state.buffered = 0;
         drop(state);
         self.ready.notify_all();
-        chunk
+        data
+    }
+}
+
+struct InputState {
+    queue: VecDeque<Vec<u8>>,
+    bytes: usize,
+    closed: bool,
+}
+
+/// Bounded non-blocking input queue between the engine thread and the PTY
+/// writer thread, capped by both item count and total bytes. A single write
+/// is split into [`INPUT_WRITE_CHUNK`] entries and either fully accepted or
+/// rejected without partial enqueueing.
+struct InputQueue {
+    state: Mutex<InputState>,
+    ready: Condvar,
+}
+
+impl InputQueue {
+    fn new() -> Self {
+        InputQueue {
+            state: Mutex::new(InputState {
+                queue: VecDeque::new(),
+                bytes: 0,
+                closed: false,
+            }),
+            ready: Condvar::new(),
+        }
+    }
+
+    fn try_push_all(&self, data: Vec<u8>) -> Result<(), String> {
+        if data.is_empty() {
+            return Ok(());
+        }
+        let chunks = data.len().div_ceil(INPUT_WRITE_CHUNK);
+        let mut state = self.state.lock().unwrap();
+        if state.closed {
+            return Err("PTY input is closed".to_owned());
+        }
+        if state.queue.len() + chunks > INPUT_QUEUE_ITEMS
+            || state.bytes + data.len() > INPUT_QUEUE_BYTES
+        {
+            return Err("PTY input queue is full".to_owned());
+        }
+        state.bytes += data.len();
+        let mut offset = 0;
+        while offset < data.len() {
+            let end = (offset + INPUT_WRITE_CHUNK).min(data.len());
+            state.queue.push_back(data[offset..end].to_vec());
+            offset = end;
+        }
+        drop(state);
+        self.ready.notify_all();
+        Ok(())
+    }
+
+    fn pop_blocking(&self) -> Option<Vec<u8>> {
+        let mut state = self.state.lock().unwrap();
+        loop {
+            if state.closed {
+                return None;
+            }
+            if let Some(chunk) = state.queue.pop_front() {
+                state.bytes -= chunk.len();
+                return Some(chunk);
+            }
+            state = self.ready.wait(state).unwrap();
+        }
+    }
+
+    fn close(&self) {
+        self.state.lock().unwrap().closed = true;
+        self.ready.notify_all();
     }
 }
 
 struct Session {
     master: Box<dyn MasterPty>,
-    input: SyncSender<Vec<u8>>,
+    input: Arc<InputQueue>,
     killer: Box<dyn ChildKiller + Send + Sync>,
     pid: u32,
 }
@@ -374,14 +482,16 @@ impl Pty {
             reader_shared.mark_eof();
         });
 
-        let (input, input_rx) = sync_channel::<Vec<u8>>(INPUT_QUEUE);
+        let input = Arc::new(InputQueue::new());
+        let writer_input = Arc::clone(&input);
         std::thread::spawn(move || {
             let mut writer = writer;
-            while let Ok(data) = input_rx.recv() {
+            while let Some(data) = writer_input.pop_blocking() {
                 if writer.write_all(&data).is_err() || writer.flush().is_err() {
                     break;
                 }
             }
+            writer_input.close();
         });
 
         // Reap the child on its own thread so the exit code is available and
@@ -427,10 +537,7 @@ impl Pty {
     /// Queues `data` for the PTY input writer thread without blocking.
     pub fn write(&mut self, data: Vec<u8>) -> Result<(), String> {
         let session = self.session.as_ref().ok_or("PTY session is not running")?;
-        session.input.try_send(data).map_err(|error| match error {
-            TrySendError::Full(_) => "PTY input queue is full".to_owned(),
-            TrySendError::Disconnected(_) => "PTY input is closed".to_owned(),
-        })
+        session.input.try_push_all(data)
     }
 
     /// Drains buffered PTY output without waiting (for tests and
@@ -455,7 +562,7 @@ impl Pty {
         if let Some(mut session) = self.session.take() {
             let _ = session.killer.kill();
             kill_after_grace(session.pid);
-            drop(session.input);
+            session.input.close();
             drop(session.master);
         }
         // Wake any remaining waiters (set_closed already woke them; the
@@ -589,32 +696,7 @@ mod tests {
         shared: &Shared,
         timeout: Duration,
     ) -> Result<Option<Vec<u8>>, String> {
-        let deadline = Instant::now() + timeout;
-        let mut state = shared.state.lock().unwrap();
-        loop {
-            if !state.data.is_empty() {
-                let take = state.data.len().min(READ_CHUNK);
-                let chunk: Vec<u8> = state.data.drain(..take).collect();
-                drop(state);
-                shared.ready.notify_all();
-                return Ok(Some(chunk));
-            }
-            if let Some(error) = &state.error {
-                return Err(error.clone());
-            }
-            if state.eof || state.closed {
-                return Ok(Some(Vec::new()));
-            }
-            let now = Instant::now();
-            if now >= deadline {
-                return Ok(None);
-            }
-            let (guard, _) = shared
-                .ready
-                .wait_timeout(state, deadline - now)
-                .unwrap();
-            state = guard;
-        }
+        shared.wait_output_until(Some(Instant::now() + timeout))
     }
 
     /// Waits until `needle` appears in PTY output, accumulating read chunks.
@@ -631,6 +713,60 @@ mod tests {
             }
         }
         acc
+    }
+
+    #[test]
+    fn large_output_streams_without_deadlock() {
+        if cfg!(target_os = "windows") {
+            return;
+        }
+        const TOTAL: usize = 8 * 1024 * 1024;
+        let mut pty = Pty::new();
+        pty.spawn(
+            "/bin/sh".to_owned(),
+            vec![
+                "-c".to_owned(),
+                format!("head -c {TOTAL} /dev/zero"),
+            ],
+            BTreeMap::new(),
+            80,
+            24,
+        )
+        .expect("spawn");
+        // Pause before draining so the reader fills the 4 MiB bound and the
+        // child hits backpressure; draining must then release the producer
+        // and deliver the full stream without deadlock.
+        std::thread::sleep(Duration::from_millis(50));
+        let start = Instant::now();
+        let deadline = start + Duration::from_secs(30);
+        let mut total = 0usize;
+        let mut chunks = 0usize;
+        loop {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            match wait_output_timeout(&pty.shared, remaining) {
+                Ok(Some(chunk)) if chunk.is_empty() => break,
+                Ok(Some(chunk)) => {
+                    assert!(
+                        chunk.len() <= READ_CHUNK,
+                        "chunk larger than READ_CHUNK: {}",
+                        chunk.len()
+                    );
+                    total += chunk.len();
+                    chunks += 1;
+                }
+                Ok(None) => panic!("timed out after {total} bytes"),
+                Err(error) => panic!("PTY error: {error}"),
+            }
+        }
+        let elapsed = start.elapsed();
+        assert_eq!(total, TOTAL);
+        assert!(chunks > 0);
+        println!(
+            "large_output_streams_without_deadlock: {TOTAL} bytes in {} chunks, {:.1} MiB/s",
+            chunks,
+            TOTAL as f64 / 1024.0 / 1024.0 / elapsed.as_secs_f64(),
+        );
+        pty.close();
     }
 
     /// Measures the production PTY path off the render loop: keystroke echo
@@ -721,5 +857,48 @@ mod tests {
         assert!(checked_size(65_536, 24).is_err());
         let size = checked_size(80, 24).unwrap();
         assert_eq!((size.cols, size.rows), (80, 24));
+    }
+
+    #[test]
+    fn input_queue_bounds_bytes_items_and_splits_large_writes() {
+        let queue = InputQueue::new();
+        queue
+            .try_push_all(vec![7u8; INPUT_WRITE_CHUNK * 2 + 1])
+            .unwrap();
+        {
+            let state = queue.state.lock().unwrap();
+            assert_eq!(state.queue.len(), 3);
+            assert!(state.queue.iter().all(|c| c.len() <= INPUT_WRITE_CHUNK));
+            assert_eq!(state.bytes, INPUT_WRITE_CHUNK * 2 + 1);
+        }
+        // One byte over the session-wide byte budget is rejected atomically.
+        let full = InputQueue::new();
+        assert_eq!(
+            full.try_push_all(vec![0u8; INPUT_QUEUE_BYTES + 1])
+                .unwrap_err(),
+            "PTY input queue is full"
+        );
+        assert!(full.state.lock().unwrap().queue.is_empty());
+
+        // Item count is bounded even when each entry is tiny.
+        let items = InputQueue::new();
+        for _ in 0..INPUT_QUEUE_ITEMS {
+            items.try_push_all(vec![1]).unwrap();
+        }
+        assert_eq!(
+            items.try_push_all(vec![2]).unwrap_err(),
+            "PTY input queue is full"
+        );
+        // Popping frees both bytes and slots for later writes.
+        assert_eq!(items.pop_blocking(), Some(vec![1]));
+        items.try_push_all(vec![2]).unwrap();
+
+        let closed = InputQueue::new();
+        closed.close();
+        assert_eq!(
+            closed.try_push_all(vec![1]).unwrap_err(),
+            "PTY input is closed"
+        );
+        assert_eq!(closed.pop_blocking(), None);
     }
 }
