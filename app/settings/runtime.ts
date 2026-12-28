@@ -20,6 +20,19 @@ export const appConfigErrors = signal<ConfigError[]>([]);
 let activeWatcher: ConfigWatcher | null = null;
 let activeStop: (() => void) | null = null;
 let subscribers = 0;
+// Module-level so a screen remount does not re-run the whole-site setTheme
+// for the theme that is already applied.
+let appliedTheme: AppConfig["theme"] | null = null;
+
+function sameConfig(a: AppConfig, b: AppConfig): boolean {
+  return (
+    a.theme === b.theme &&
+    a.fontFamily === b.fontFamily &&
+    a.fontSize === b.fontSize &&
+    a.lineHeight === b.lineHeight &&
+    a.scrollback === b.scrollback
+  );
+}
 
 /** The largest `scanline.toml` read; protects the poll loop from log files. */
 export const CONFIG_MAX_BYTES = 64 * 1024;
@@ -87,9 +100,14 @@ export function startSettingsWith(source: SettingsSource): () => void {
     schedule: source.schedule,
     pollMs: source.pollMs,
     onChange: (next) => {
-      applyCrtTheme(next.theme);
-      appConfigErrors.set([]);
-      appConfig.set(next);
+      // Editing font/scrollback must not rebuild and reapply the whole-site
+      // theme; only a theme value change triggers setTheme.
+      if (next.theme !== appliedTheme) {
+        appliedTheme = next.theme;
+        applyCrtTheme(next.theme);
+      }
+      if (appConfigErrors().length > 0) appConfigErrors.set([]);
+      if (!sameConfig(appConfig(), next)) appConfig.set(next);
     },
     onErrors: (errors) => {
       appConfigErrors.set(errors);

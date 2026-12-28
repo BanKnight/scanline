@@ -1,56 +1,36 @@
 import {
   cleanup,
-  Clipboard,
   computed,
   effect,
-  platform,
-  signal,
+  keymap,
+  Text,
   token,
   View,
   type Accessor,
 } from "nsh";
-import { Terminal, type TerminalRef } from "nsh/base";
+import {
+  DockArea,
+  Terminal,
+  type DockAreaRef,
+  type DockTab,
+  type TerminalPalette,
+} from "nsh/base";
 import { t } from "nsh/i18n";
-import { Pty } from "scanline-native";
 
 import type { AppConfig, CrtTheme } from "../settings/config";
 import { appConfig, startSettings } from "../settings/runtime";
-import { StatusBar, type SessionStatus } from "../ui/StatusBar";
+import { Icon } from "../ui/Icon";
+import { IconButton } from "../ui/IconButton";
+import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../ui/Menu";
+import { StatusBar, type SearchStatus } from "../ui/StatusBar";
 import { Surface } from "../ui/Surface";
 import { TitleBar } from "../ui/TitleBar";
-import { encodePaste, PasteModeTracker } from "./paste";
-
-interface Shell {
-  program: string;
-  args: string[];
-}
-
-function defaultShell(): Shell {
-  // Shell selection from user configuration (TOML) arrives with M1 P0;
-  // until then use fixed platform defaults rather than trusting env paths.
-  if (platform.os === "windows") {
-    return { program: "powershell.exe", args: ["-NoLogo"] };
-  }
-  if (platform.os === "macos") {
-    return { program: "/bin/zsh", args: ["-l"] };
-  }
-  return { program: "/bin/bash", args: ["-l"] };
-}
-
-const TITLE_MAX_CODE_POINTS = 256;
-
-/** C0/C1 controls, bidi overrides/isolates, zero-width marks and BOM. */
-function isUnsafeTitleChar(ch: string): boolean {
-  const code = ch.codePointAt(0) ?? 0;
-  return (
-    code <= 0x1f ||
-    (code >= 0x7f && code <= 0x9f) ||
-    (code >= 0x200b && code <= 0x200f) ||
-    (code >= 0x2028 && code <= 0x202e) ||
-    (code >= 0x2066 && code <= 0x2069) ||
-    code === 0xfeff
-  );
-}
+import type { PaneDirection } from "./layout";
+import { BlocksPanel } from "./BlocksPanel";
+import { crtCursorSpec, type CrtCursorSpec } from "./crt";
+import { PasteConfirm } from "./PasteConfirm";
+import { SearchOverlay } from "./SearchOverlay";
+import { MAX_PANES, TerminalWorkspace } from "./workspace";
 
 const ANSI_TOKENS = [
   "ansi-0",
@@ -71,19 +51,22 @@ const ANSI_TOKENS = [
   "ansi-15",
 ] as const;
 
+const PANE_KEYS: ReadonlyArray<readonly [string, PaneDirection]> = [
+  ["alt+left", "left"],
+  ["alt+right", "right"],
+  ["alt+up", "up"],
+  ["alt+down", "down"],
+];
+
 export interface TerminalScreenProps {
   /** Injects settings (tests/previews); defaults to the live `scanline.toml`. */
   config?: Accessor<AppConfig>;
 }
 
-/** The terminal shell: caption bar, live PTY-backed terminal, status strip. */
+/** The terminal shell: caption bar, tab/pane workspace, status strip. */
 export function TerminalScreen(props: TerminalScreenProps = {}) {
-  const pty = new Pty();
-  const encoder = new TextEncoder();
-  const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
-  const pasteMode = new PasteModeTracker();
-
-  const config = props.config ?? appConfig;
+  const workspace = new TerminalWorkspace();
+  const config = computed(() => (props.config ?? appConfig)());
   const fontSize = computed(() => config().fontSize ?? token("term-font-size"));
   const lineHeight = computed(() => {
     const configured = config().lineHeight ?? token("term-line-height");
@@ -96,203 +79,457 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
   const scrollback = computed(() => config().scrollback ?? token("scrollback-default"));
   const fontFamily = computed(() => config().fontFamily ?? token("font-mono"));
   const theme = computed<CrtTheme>(() => config().theme);
-  const palette = computed(() => ({
+  const palette = computed<TerminalPalette>(() => ({
     foreground: token("term-ink"),
     background: token("term"),
     ansi: ANSI_TOKENS.map((name) => token(name)),
   }));
-
-  const status = signal<SessionStatus>("starting");
-  const pid = signal(0);
-  const cols = signal(80);
-  const rows = signal(24);
-  const title = signal("");
-  const exitCode = signal<number | null>(null);
-  const error = signal("");
-
-  let terminal: TerminalRef | null = null;
-  let started = false;
-  let stopped = false;
-  let focusPending = true;
+  // Cursor style follows the theme family: identity-slot color (phosphor
+  // ansi-2, amber ansi-3, ice ansi-6) and native blink (reduced motion aware).
+  const cursorSpec = computed(() => crtCursorSpec(theme()));
 
   effect(() => {
     if (props.config !== undefined) return;
     return startSettings();
   });
 
+  let dock: DockAreaRef | null = null;
+  let mounted = true;
   cleanup(() => {
-    stopped = true;
-    terminal = null;
-    pty.close();
+    mounted = false;
+    workspace.dispose();
   });
 
-  const fail = (cause: unknown) => {
-    if (stopped) return;
-    stopped = true;
-    terminal = null;
-    pty.close();
-    status.set("failed");
-    exitCode.set(null);
-    error.set(cause instanceof Error ? cause.message : String(cause));
+  // Keeps the compact presentation on the focused pane's group. Called after
+  // a layout change commits: a ref call before that would edit the previous
+  // controlled layout.
+  const revealFocusedSoon = () => {
+    setTimeout(() => {
+      if (!mounted || dock === null) return;
+      const panelId = workspace.focusedPanel();
+      if (panelId.length > 0) dock.selectPanel(panelId);
+    }, 0);
   };
 
-  const pumpOutput = async () => {
-    while (!stopped) {
-      const chunk = await pty.nextOutput();
-      if (stopped || chunk.length === 0) break;
-      if (terminal === null) continue;
-      const text = decoder.decode(chunk, { stream: true });
-      if (text.length > 0) {
-        pasteMode.feed(text);
-        terminal.write(text);
+  // App-level shortcuts. `overFocused` takes them before the focused
+  // Terminal's own key handling; bindings made during render go away with
+  // the component.
+  keymap.bind(
+    "mod+t",
+    () => {
+      workspace.newTab();
+      revealFocusedSoon();
+    },
+    { when: "always", overFocused: true },
+  );
+  keymap.bind(
+    "mod+\\",
+    () => {
+      workspace.split(undefined, "right", false);
+      revealFocusedSoon();
+    },
+    { when: "always", overFocused: true },
+  );
+  keymap.bind(
+    "mod+shift+\\",
+    () => {
+      workspace.split(undefined, "down", false);
+      revealFocusedSoon();
+    },
+    { when: "always", overFocused: true },
+  );
+  keymap.bind(
+    "mod+w",
+    () => {
+      workspace.closeFocusedPane();
+      revealFocusedSoon();
+    },
+    { when: "always", overFocused: true },
+  );
+  keymap.bind(
+    "ctrl+tab",
+    () => workspace.cycleTab(1),
+    { when: "always", overFocused: true },
+  );
+  keymap.bind(
+    "ctrl+shift+tab",
+    () => workspace.cycleTab(-1),
+    { when: "always", overFocused: true },
+  );
+  keymap.bind(
+    "mod+f",
+    () => workspace.openSearch(),
+    { when: "always", overFocused: true },
+  );
+
+  // Ctrl+V/Cmd+V goes through paste protection (confirm before multi-line
+  // paste). While search is open its input owns paste, so the binding is
+  // only installed when no search field is active.
+  effect(() => {
+    if (workspace.searchPanel() !== "") return;
+    return keymap.bind(
+      "mod+v",
+      () => {
+        void workspace.requestPaste();
+      },
+      { when: "always", overFocused: true },
+    );
+  });
+
+  // Pane and tab navigation only bind while they have a target, so a lone
+  // pane never swallows Alt+arrow or Alt+digit from the terminal.
+  effect(() => {
+    const layout = workspace.layout();
+    if (layout === null) return;
+    const off: Array<() => void> = [];
+    if (workspace.paneCount() > 1) {
+      for (const [key, direction] of PANE_KEYS) {
+        off.push(
+          keymap.bind(
+            key,
+            () => {
+              workspace.focusPane(direction);
+              revealFocusedSoon();
+            },
+            { when: "always", overFocused: true },
+          ),
+        );
       }
     }
-    if (!stopped && terminal !== null) {
-      const tail = decoder.decode();
-      if (tail.length > 0) terminal.write(tail);
-    }
-  };
-
-  const watchExit = async () => {
-    const code = await pty.waitExit();
-    if (stopped) return;
-    status.set("exited");
-    exitCode.set(code);
-  };
-
-  const start = (ref: TerminalRef) => {
-    terminal = ref;
-    if (started) return;
-    started = true;
-    ref.focus();
-
-    const shell = defaultShell();
-    try {
-      const childPid = pty.spawn(
-        shell.program,
-        shell.args,
-        { TERM: "xterm-256color", COLORTERM: "truecolor" },
-        cols(),
-        rows(),
-      );
-      pid.set(childPid);
-      status.set("running");
-    } catch (cause) {
-      fail(cause);
-      return;
-    }
-    pumpOutput().catch((cause) => {
-      if (!stopped) fail(cause);
-    });
-    watchExit().catch((cause) => {
-      if (!stopped) fail(cause);
-    });
-  };
-
-  const send = (data: string) => {
-    if (stopped) return;
-    try {
-      pty.write(encoder.encode(data));
-    } catch {
-      // Input before spawn or after close is dropped; a full bounded input
-      // queue drops that chunk too. The exit/error watchers own the status.
-    }
-  };
-
-  const copySelection = (event: { text: string; dragging: boolean }) => {
-    // Select-to-copy: once the pointer releases a non-empty selection, put it
-    // on the clipboard. Clipboard.writeText refuses cleanly without capability.
-    if (stopped || event.dragging || event.text.length === 0) return;
-    void Clipboard.writeText(event.text).catch(() => {});
-  };
-
-  const pasteFromClipboard = async () => {
-    if (stopped) return;
-    try {
-      const text = await Clipboard.readText();
-      if (stopped || text.length === 0) return;
-      send(encodePaste(text, pasteMode.active));
-    } catch {
-      // Empty or unavailable clipboard: right-click paste does nothing.
-    }
-  };
-
-  const resize = (nextCols: number, nextRows: number) => {
-    const clamp = (value: number, fallback: number) =>
-      Number.isFinite(value)
-        ? Math.max(1, Math.min(65535, Math.trunc(value)))
-        : fallback;
-    const width = clamp(nextCols, cols());
-    const height = clamp(nextRows, rows());
-    cols.set(width);
-    rows.set(height);
-    try {
-      pty.resize(width, height);
-    } catch {
-      // The initial size is applied by spawn; a resize before spawn is kept
-      // in the signals and picked up there.
-    }
-  };
-
-  const updateTitle = (value: string) => {
-    // Drop controls, bidi overrides/isolates and zero-width marks; stop
-    // scanning once 256 kept code points are collected (keeps surrogates).
-    let clean = "";
-    let count = 0;
-    for (const ch of value) {
-      if (count >= TITLE_MAX_CODE_POINTS) break;
-      if (!isUnsafeTitleChar(ch)) {
-        clean += ch;
-        count += 1;
+    const tabCount = workspace.focusedTabCount();
+    if (tabCount > 1) {
+      for (let index = 0; index < Math.min(9, tabCount); index += 1) {
+        off.push(
+          keymap.bind(
+            `alt+${index + 1}`,
+            () => workspace.selectTabIndex(index),
+            { when: "always", overFocused: true },
+          ),
+        );
       }
     }
-    title.set(clean);
-  };
+    return () => {
+      for (const remove of off) remove();
+    };
+  });
+
+  const session = computed(() => workspace.activeSession());
+  const searchStatus = computed<SearchStatus | null>(() => {
+    if (workspace.searchPanel() === "" || workspace.searchQuery().length === 0) {
+      return null;
+    }
+    const total = workspace.searchTotal();
+    return {
+      current:
+        total > 0
+          ? Math.min(Math.max(workspace.searchIndex(), 0), total - 1) + 1
+          : 0,
+      total,
+      invalid: workspace.searchInvalid(),
+      truncated: workspace.searchTruncated(),
+    };
+  });
 
   return (
     <View class="flex-1 flex-col bg-base text-ink-1">
-      <TitleBar title="Scanline" subtitle={title()} />
-      <Surface variant="terminal" testID="terminal-surface" class="flex-1 min-h-0 px-3 py-2">
-        <View class="flex-1 flex-col" selectable onSelectionChange={copySelection}>
+      <TitleBar title="Scanline" subtitle={session()?.title() ?? ""} />
+      <DockArea
+          class="flex-1 min-h-0"
+          ref={(ref) => {
+            dock = ref;
+          }}
+          layout={workspace.layout()}
+          renderPanel={(panel) => (
+            <TerminalPane
+              panelId={panel.id}
+              workspace={workspace}
+              fontSize={fontSize}
+              lineHeight={lineHeight}
+              scrollback={scrollback}
+              fontFamily={fontFamily}
+              palette={palette}
+              cursorSpec={cursorSpec}
+            />
+          )}
+          renderTab={(tab) => <SessionTab tab={tab} workspace={workspace} />}
+          renderToolbar={(tab) => (
+            <PaneToolbar
+              tab={tab}
+              workspace={workspace}
+              onFocusChanged={revealFocusedSoon}
+            />
+          )}
+          onLayoutChange={(event) => workspace.handleLayoutChange(event.layout)}
+          onPanelActiveChange={(event) =>
+            workspace.handlePanelActive(event.panel, event.active)
+          }
+          onPanelRemove={(event) => workspace.handlePanelRemove(event.panel)}
+          handleAccessibilityLabel={t("tabs.splitter")}
+          groupClass="bg-base"
+          tabBarClass="h-(--tabstrip-h) shrink-0 flex-row items-center gap-1 border-b border-sep bg-base px-2"
+          tabClass="h-[27px] shrink-0 flex-row items-center gap-[6px] rounded-(--r-seg) border border-transparent px-[11px] text-(length:--text-caption) text-ink-2 hover:bg-tint selected:border-sep selected:bg-card selected:text-ink-1 transition-[background-color,color,border-color] duration-[120ms] motion-reduce:transition-none"
+          contentClass="bg-term"
+          handleClass="bg-sep"
+          handleThumbClass="h-[38px] w-[3px] rounded-[2px] bg-chevron opacity-0 group-hover:opacity-100 group-active:opacity-100 transition-opacity duration-[120ms] motion-reduce:transition-none"
+          dropIndicatorClass="border border-brand bg-brand-tint"
+        />
+      <StatusBar
+        status={session()?.status() ?? "starting"}
+        pid={session()?.pid() ?? 0}
+        cols={session()?.cols() ?? 80}
+        rows={session()?.rows() ?? 24}
+        exitCode={session()?.exitCode() ?? null}
+        error={session()?.error() ?? ""}
+        theme={theme()}
+        search={searchStatus()}
+      />
+    </View>
+  );
+}
+
+interface TerminalPaneProps {
+  panelId: string;
+  workspace: TerminalWorkspace;
+  fontSize: Accessor<number>;
+  lineHeight: Accessor<number>;
+  scrollback: Accessor<number>;
+  fontFamily: Accessor<string>;
+  palette: Accessor<TerminalPalette>;
+  cursorSpec: Accessor<CrtCursorSpec>;
+}
+
+/** One pane: a full terminal bound to the session behind `panelId`. */
+function TerminalPane(props: TerminalPaneProps) {
+  const session = props.workspace.sessionFor(props.panelId);
+  const focused = computed(() => props.workspace.focusedPanel() === props.panelId);
+  const cursorClass = computed(
+    () => `${props.cursorSpec().className} ${focused() ? "" : "opacity-35"}`,
+  );
+  cleanup(() => {
+    session?.detach(props.panelId);
+  });
+
+  return (
+    <View
+      class="relative min-w-0 min-h-0"
+      onFocusIn={() => {
+        if (!focused()) props.workspace.focusPanel(props.panelId);
+      }}
+    >
+      <Surface
+        variant="terminal"
+        testID={`${props.panelId}-surface`}
+        class="absolute inset-0 min-w-0 min-h-0 px-3 py-2"
+      >
+        <View
+          class="flex-1 flex-col min-h-0"
+          selectable
+          onSelectionChange={(event) => session?.copySelection(event)}
+        >
           <Terminal
             class="flex-1"
-            testID="terminal"
+            testID={props.panelId}
             accessibilityLabel={t("terminal.label")}
-            fontFamily={fontFamily()}
-            scrollback={scrollback()}
-            fontSize={fontSize()}
-            lineHeight={lineHeight()}
-            cursorBlink
-            cursorClass="bg-brand"
-            palette={palette()}
-            ref={start}
-            onLayout={() => {
-              // `focus()` is only honored once the input is mounted and laid
-              // out; the ref callback runs earlier on some hosts.
-              if (focusPending && terminal !== null) {
-                focusPending = false;
-                terminal.focus();
-              }
+            fontFamily={props.fontFamily()}
+            scrollback={props.scrollback()}
+            fontSize={props.fontSize()}
+            lineHeight={props.lineHeight()}
+            cursorBlink={props.cursorSpec().blink}
+            readOnly={props.workspace.pasteConfirmPanel() === props.panelId}
+            cursorClass={cursorClass()}
+            palette={props.palette()}
+            ref={(ref) => {
+              session?.attach(props.panelId, ref);
             }}
-            onData={(event) => send(event.data)}
-            onResize={(event) => resize(event.cols, event.rows)}
-            onTitleChange={(event) => updateTitle(event.title)}
+            onLayout={(event) => {
+              // `focus()` is only honored once the input has a real frame;
+              // a hidden tab (or a compact presentation's other group) lays
+              // out at zero.
+              if (!focused()) return;
+              if (props.workspace.searchPanel() === props.panelId) return;
+              if (event.bounds.size.width <= 0 || event.bounds.size.height <= 0) {
+                return;
+              }
+              session?.focus(props.panelId);
+            }}
+            onData={(event) => session?.send(event.data)}
+            onResize={(event) =>
+              session?.resize(props.panelId, event.cols, event.rows)
+            }
+            onTitleChange={(event) => session?.updateTitle(event.title)}
             onContextMenu={() => {
-              terminal?.focus();
-              void pasteFromClipboard();
+              props.workspace.focusPanel(props.panelId);
+              void props.workspace.requestPaste(props.panelId);
             }}
           />
         </View>
       </Surface>
-      <StatusBar
-        status={status()}
-        pid={pid()}
-        cols={cols()}
-        rows={rows()}
-        exitCode={exitCode()}
-        error={error()}
-        theme={theme()}
+      <If when={focused()}>
+        <View
+          class="absolute inset-0"
+          style={{
+            borderWidth: 1.5,
+            borderColor: token("brand"),
+            opacity: 0.55,
+            pointerEvents: "none",
+          }}
+        />
+      </If>
+      <If when={props.workspace.searchPanel() === props.panelId}>
+        <SearchOverlay panelId={props.panelId} workspace={props.workspace} />
+      </If>
+      <If when={props.workspace.blocksPanel() === props.panelId}>
+        <BlocksPanel panelId={props.panelId} workspace={props.workspace} />
+      </If>
+      <If when={props.workspace.pasteConfirmPanel() === props.panelId}>
+        <PasteConfirm panelId={props.panelId} workspace={props.workspace} />
+      </If>
+    </View>
+  );
+}
+
+interface SessionTabProps {
+  tab: DockTab;
+  workspace: TerminalWorkspace;
+}
+
+/** A tab's content: terminal icon, title, number badge and mirror chip. */
+function SessionTab(props: SessionTabProps) {
+  const session = computed(() => props.workspace.sessionFor(props.tab.panel));
+  const label = computed(() => {
+    const title = session()?.title() ?? "";
+    return title.length > 0 ? title : t("terminal.label");
+  });
+  const mirrored = computed(
+    () => props.workspace.sessionPaneCount(props.tab.panel) > 1,
+  );
+  const number = computed(() => props.tab.index + 1);
+  return (
+    <View class="flex-row items-center gap-[6px]" style={{ minWidth: 0 }}>
+      <Icon name="terminal" size={14} tone="ink-2" />
+      <Text
+        class="truncate text-(length:--text-caption)"
+        style={{ minWidth: 0, maxWidth: 180 }}
+      >
+        {label()}
+      </Text>
+      <If when={number() <= 9}>
+        <Text class="text-(length:--text-micro) text-ink-3 tabular-nums">
+          {number()}
+        </Text>
+      </If>
+      <If when={mirrored()}>
+        <Text class="rounded-(--r-chip) bg-brand-tint px-1.5 py-0.5 text-(length:--text-micro) text-brand">
+          {t("tabs.mirrored")}
+        </Text>
+      </If>
+    </View>
+  );
+}
+
+interface PaneToolbarProps {
+  tab: DockTab;
+  workspace: TerminalWorkspace;
+  /** Reveals the newly focused pane's group in the compact presentation. */
+  onFocusChanged: () => void;
+}
+
+/** The tab bar's trailing actions: new tab, then the pane menu. */
+function PaneToolbar(props: PaneToolbarProps) {
+  const splitRightShortcut = keymap.label("mod+\\");
+  const splitDownShortcut = keymap.label("mod+shift+\\");
+  const closePaneShortcut = keymap.label("mod+w");
+  const atLimit = computed(() => props.workspace.paneCount() >= MAX_PANES);
+  return (
+    <View class="flex-1 flex-row items-center gap-1">
+      <IconButton
+        icon="plus"
+        size="md"
+        label={t("tabs.new")}
+        testID={`new-tab-${props.tab.panel}`}
+        onPress={() => {
+          props.workspace.newTab(props.tab.panel);
+          props.onFocusChanged();
+        }}
       />
+      <View class="flex-1" />
+      <IconButton
+        icon="blocks"
+        size="md"
+        label={
+          props.workspace.blocksPanel() === props.tab.panel
+            ? t("blocks.close")
+            : t("blocks.toggle")
+        }
+        selected={props.workspace.blocksPanel() === props.tab.panel}
+        variant={
+          props.workspace.blocksPanel() === props.tab.panel ? "secondary" : "ghost"
+        }
+        testID={`blocks-toggle-${props.tab.panel}`}
+        onPress={() => props.workspace.toggleBlocksPanel(props.tab.panel)}
+      />
+      <Menu
+        trigger={
+          <MenuIconTrigger
+            icon="split"
+            label={t("tabs.paneMenu")}
+            controlSize="md"
+            testID={`pane-menu-${props.tab.panel}`}
+          />
+        }
+        placement="bottom"
+        align="end"
+      >
+        <MenuItem
+          icon="split"
+          label={t("tabs.splitRight")}
+          shortcut={splitRightShortcut}
+          disabled={atLimit()}
+          onSelect={() => {
+            props.workspace.split(props.tab.panel, "right", false);
+            props.onFocusChanged();
+          }}
+        />
+        <MenuItem
+          icon="split"
+          label={t("tabs.splitDown")}
+          shortcut={splitDownShortcut}
+          disabled={atLimit()}
+          onSelect={() => {
+            props.workspace.split(props.tab.panel, "down", false);
+            props.onFocusChanged();
+          }}
+        />
+        <MenuSeparator />
+        <MenuItem
+          icon="split"
+          label={t("tabs.mirrorRight")}
+          disabled={atLimit()}
+          onSelect={() => {
+            props.workspace.split(props.tab.panel, "right", true);
+            props.onFocusChanged();
+          }}
+        />
+        <MenuItem
+          icon="split"
+          label={t("tabs.mirrorDown")}
+          disabled={atLimit()}
+          onSelect={() => {
+            props.workspace.split(props.tab.panel, "down", true);
+            props.onFocusChanged();
+          }}
+        />
+        <MenuSeparator />
+        <MenuItem
+          icon="close"
+          label={t("tabs.closePane")}
+          shortcut={closePaneShortcut}
+          onSelect={() => {
+            props.workspace.closePane(props.tab.panel);
+            props.onFocusChanged();
+          }}
+        />
+      </Menu>
     </View>
   );
 }

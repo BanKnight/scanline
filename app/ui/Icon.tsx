@@ -1,8 +1,29 @@
 import { Image, token } from "nsh";
 
+import blocksIcon from "../assets/icons/blocks.svg";
+import chevronDownIcon from "../assets/icons/chevron-down.svg";
+import chevronUpIcon from "../assets/icons/chevron-up.svg";
+import closeIcon from "../assets/icons/close.svg";
+import copyIcon from "../assets/icons/copy.svg";
+import plusIcon from "../assets/icons/plus.svg";
+import rerunIcon from "../assets/icons/rerun.svg";
+import searchIcon from "../assets/icons/search.svg";
+import sparklesIcon from "../assets/icons/sparkles.svg";
+import splitIcon from "../assets/icons/split.svg";
 import terminalIcon from "../assets/icons/terminal.svg";
 
-export type IconName = "terminal";
+export type IconName =
+  | "terminal"
+  | "plus"
+  | "split"
+  | "close"
+  | "search"
+  | "chevron-up"
+  | "chevron-down"
+  | "blocks"
+  | "copy"
+  | "rerun"
+  | "sparkles";
 
 export type IconTone =
   | "brand"
@@ -16,6 +37,16 @@ export type IconTone =
 
 const ICONS: Record<IconName, typeof terminalIcon> = {
   terminal: terminalIcon,
+  plus: plusIcon,
+  split: splitIcon,
+  close: closeIcon,
+  search: searchIcon,
+  "chevron-up": chevronUpIcon,
+  "chevron-down": chevronDownIcon,
+  blocks: blocksIcon,
+  copy: copyIcon,
+  rerun: rerunIcon,
+  sparkles: sparklesIcon,
 };
 
 const TONES: Record<IconTone, () => string> = {

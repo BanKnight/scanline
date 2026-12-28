@@ -10,14 +10,19 @@ Every value in `app/theme.json` maps to those tokens; presentation code uses sem
 - Terminal surface is always dark (`bg-term`), in both appearances. The default Phosphor CRT palette comes from
   `theme.json`; Amber CRT and Ice CRT are selectable (`scanline.toml` `theme`, tests/previews) and remap only
   the terminal surface (`term`) and ANSI 0–15 exactly as `scanline-uiux/src/tokens.json` `$amber`/`$ice`
-  specify. Chrome tokens and direct 256/24-bit program colors are untouched.
-- No activity rail, tab strip, command input or block stream until their features exist: M1 renders only
-  the caption bar, the terminal surface and the status strip.
+  specify (`crtThemeOverrides` in `terminal/crt.ts`, with `term === ansi-0`). Chrome tokens and direct
+  256/24-bit program colors are untouched (tokens carry no amber/ice chrome values yet; see follow-ups).
+  The theme family also owns its cursor (`crtCursorSpec`: identity slot phosphor `ansi-2`, amber `ansi-3`,
+  ice `ansi-6`; native blink). NSH `Terminal` has no cursor-shape API and its only cursor animation is the
+  native blink (disabled under reduced motion), so cursor shape/animation beyond blink is deferred.
+- Tabs and split panes (feature 10) are implemented on `nsh/base` `DockArea`; no activity rail, command
+  input or block stream until their features exist.
 - Responsive: layout follows `horizontalSizeClass()`. Regular (window width ≥ 600pt) shows the caption
   subtitle, status PID and theme label; compact hides the subtitle, PID and theme label while keeping
   session state, detail and PTY size. Long subtitles and error details clamp to one line with an ellipsis.
-  Rows use logical flex direction so an RTL locale mirrors them. On the compact shell the terminal keeps
-  full width and the PTY size still follows the layout.
+  Rows use logical flex direction so an RTL locale mirrors them. Below 600pt `DockArea` shows one pane
+  group at a time (the focused pane's group) and switches on focus; widening restores the full split.
+  On the compact shell the terminal keeps full width and the PTY size still follows the layout.
 - Language: every user-visible string comes from `locales/app.yml` through `nsh/i18n` `t()`; currently
   `en` and `zh-CN`, following the user's preferred languages (`setLocale` overrides). Brand names
   (`Scanline`, `Phosphor CRT` / `Amber CRT` / `Ice CRT`) and OS/PTY error text stay as returned.
@@ -55,30 +60,197 @@ Every value in `app/theme.json` maps to those tokens; presentation code uses sem
 - Icons: `ui/Icon` only, SVG files in `assets/icons/` (24-unit grid, stroke 2, round caps/joins, opaque
   `#000` shapes recolored by `tintColor` from a semantic tone). Icons are rendered at 14px or larger so the
   `<14px → 1.6 stroke` rule in `design_spec §7.4` does not apply. The `terminal` icon matches
-  `components.js` `ICONS.terminal` (window frame + prompt chevron + underscore). No text glyphs or emoji
-  as icons.
+  `components.js` `ICONS.terminal` (window frame + prompt chevron + underscore). Feature 10 adds
+  `plus` (new tab), `split` (pane menu) and `close` (close pane); feature 11 adds `search` (search field),
+  `chevron-up` and `chevron-down` (previous/next match); feature 13 adds `blocks` (block drawer toggle),
+  `copy` (copy command/output), `rerun` (rerun block) and `sparkles` (explain failure), all drawn in the
+  same 24-unit grid and stroke family. No text glyphs or emoji as icons.
 
 ## Component layer (`app/ui`)
 
 | Component | Purpose | Variants / sizes |
 | --- | --- | --- |
 | `Icon` | SVG icon tinted by semantic tone | tones `brand`, `on-accent`, `on-success`, `ink-1..3`, `term-ink`, `term-ink-2` |
-| `Button` | Action control on `nsh/base` Button | `primary`, `secondary`, `ghost`, `outline`, `danger`; `sm`, `md`; `busy` also blocks presses via `disabled` |
-| `IconButton` | Icon-only action on `nsh/base` Button | `ghost`, `secondary`; `sm`, `md`, `lg` |
+| `Button` | Action control on `nsh/base` Button | `primary`, `secondary`, `ghost`, `outline`, `danger`, `term-ghost` (`term-ink` label on transparent, hover `term-elev`, for block cards on the constant terminal surface), `term-brand` (`brand` label on `brand-tint`, for the explain-failure entry); `sm`, `md`; `primary`/`danger` labels use `on-accent`; `busy` also blocks presses via `disabled` |
+| `IconButton` | Icon-only action on `nsh/base` Button | `ghost`, `secondary`; `sm`, `md`, `lg`; `selected` exposes toggle state to assistive tech |
+| `Menu` | Menu wrapper on `nsh/base` Menu / MenuItem / MenuSeparator | `MenuIconTrigger` (`sm`/`md`, default `md`); items support icon, shortcut label and disabled |
+| `TextField` | Single-line styled input on `nsh/base` Input | `value`, placeholder, accessible label, leading icon, `autoFocus`, `maxLength`, `inputRef`, `onChange`/`onSubmit`; `control-sm` height, `r-seg`, `fill-input` |
 | `Surface` | Themed background surface | `base`, `chrome`, `terminal`, `card` |
-| `TitleBar` | Self-drawn caption bar for a hidden system title bar; `role="group"` with localized accessible name | title, temporary subtitle (`ink-2`, OSC title until the tab strip exists; hidden in compact, truncated in regular); reserves `titleBar().left/right` |
-| `StatusBar` | Session status strip | localized `starting`, `running`, `exited`, `failed`; exit code / error detail, pid, cols/rows, theme label; compact hides pid and theme label; `status` live region covers only dot + label + detail |
+| `TitleBar` | Self-drawn caption bar for a hidden system title bar; `role="group"` with localized accessible name | title, subtitle (`ink-2`, focused session's OSC title; hidden in compact, truncated in regular); reserves `titleBar().left/right` |
+| `StatusBar` | Session status strip | localized `starting`, `running`, `exited`, `failed`; exit code / error detail, pid, cols/rows, theme label; optional live search segment (`n/N · Enter next`, no-match, invalid regex, truncated `+`); compact hides pid and theme label; `status` live regions cover dot + label + detail and the search segment |
 
 Rules: components take variants, sizes, states, slots and events — never colors or radii. Controls wrap
 their `nsh/base` counterpart. Features compose `ui` components and never import `nsh/base` controls or raw
 hex colors. `TitleBar` uses `desktop={{ windowDrag: true }}`; `Terminal` is the one `nsh/base` element
 composed by the terminal screen because it has no styled wrapper needed yet.
 
-## Motion inventory — M1 terminal shell
+## Tabs and split panes (M2 feature 10)
+
+- Structure: `DockArea` (`nsh/base`) driven by a controlled layout from `TerminalWorkspace`; up to 4 pane
+  groups per window (`design_spec §4.4`). Each group has a `tabstrip-h` (38) tab bar and its own pane
+  toolbar; `TitleBar` subtitle shows the focused session's OSC title.
+- Tab: 27pt high (`h-[27px]`), `r-seg` radius, icon 14 + truncated title (max 180, `text-caption`) +
+  ordinal 1..9 (`text-micro`, `ink-3`) + optional mirror chip (`tabs.mirrored`, `brand-tint`/`brand`,
+  `r-chip`). Selected tab is `card` fill + `sep` border + `ink-1`; rest `ink-2` on transparent.
+- Toolbar: tab bar order is tabs → `+` (`IconButton md`, `tabs.new`) → flexible space → command-block
+  drawer toggle (`IconButton md`; label `blocks.toggle`, switching to `blocks.close` and `selected` when
+  open) → split menu (`MenuIconTrigger md`, `tabs.paneMenu`). Menu items: split right/down, mirror
+  right/down, close pane; split/mirror items disable at the 4-pane limit; each shortcut shows via
+  `keymap.label`.
+- Focus: focused pane draws a 1.5px `brand` inset border at 55% opacity (`pointerEvents: none`); unfocused
+  panes dim their cursor to `opacity-35`. The focused view's size drives the PTY; focus follows real
+  `focusIn` and shortcut/menu actions.
+- Sessions: a session owns one PTY and survives tab/pane moves; closing a pane with several groups merges
+  its tabs into the neighbor (`layout.mergeGroupIntoNeighbor`), closing the last panel spawns a fresh
+  session. Mirrored panes share one session (input from any view reaches the PTY; new mirror views sync
+  live output only, without replaying prior history — NSH `Terminal` has no replay API).
+- Shortcuts (all `when: "always"`, `overFocused`): `mod+t` new tab, `mod+\` split right, `mod+shift+\`
+  split down, `mod+w` close focused pane/tab, `ctrl+tab`/`ctrl+shift+tab` cycle tabs, `alt+1..9` select
+  tab in the focused group (bound only when >1 tab), `alt+arrow` move focus between panes (bound only
+  when >1 pane, so a lone pane never swallows Alt keys).
+- Deferred pane operations (documented, not in feature 10): swap with opposite, move tab into other pane,
+  best-fit layout, resize mode, drag-and-drop tab/pane moves; `Ctrl+A` prefix sequences; type menu;
+  agent-split entry; `Ctrl+K` chip; input bar / block stream; paste confirmation; async progress.
+
+## Scrollback search (M2 feature 11)
+
+- Trigger: `Ctrl+F` opens the overlay on the focused pane; pressing it again while open re-focuses the
+  field and selects the query (and refreshes matches). Mobile app-bar entry is not built yet.
+- Structure (`terminal/SearchOverlay.tsx`): an overlay anchored to the pane's top-right (`top-2 right-3`,
+  following the spec text "流区右上"; compact adds `left-3` so it fits the window). Row: `TextField`
+  with leading `search` icon (`w-[230px]`, `shrink`) · live count `n/N` (semibold, `ink-3`, tabular, `+`
+  when truncated) · `Aa` and `.*` toggle `Button`s (`sm`; `primary` + `selected` when on) · previous/next
+  `IconButton`s (`sm`, `chevron-up`/`chevron-down`, disabled with no matches) · close `IconButton`
+  (`sm`, `close`). Below, when the query is non-empty: the current match's 1-based line number
+  (`search.line`) plus a flattened, windowed line preview (`matchPreview`, mono `text-micro`, truncated
+  at 360pt); invalid regex shows `search.invalid` in `danger-text`; no match shows `search.noMatches`.
+  Container: `bg-elevated`, `sep-strong` border, `r-input`, `p-2`, 8pt gaps; field `fill-input`, `r-seg`,
+  `control-sm` height.
+- Search engine (`terminal/search.ts`, pure): plain queries escape regex metacharacters and run through
+  `RegExp`; `.*` runs the query as a regex; case-insensitive by default, `Aa` matches case; zero-width
+  matches are skipped; invalid patterns report `invalid` with no matches. Bounds: 128-char query
+  (`maxLength` and clamp), 1000 matches (`truncated`, shown as `+`), 16 Ki chars per line and 2 MiB of
+  scanned text before stopping as truncated. Matches are computed on a snapshot of
+  `TerminalRef.text()` (scrollback + screen) and refresh on query/option edits (60ms debounce) or a
+  second `Ctrl+F` — not continuously as output streams.
+- Interaction: focus moves into the field while terminal output keeps rendering below (invariant 8); type
+  to refresh the count and preview instantly; Enter = next, Shift+Enter / `↓` button = next, `↑` button =
+  prev, both wrap; Esc / close returns focus to the pane's terminal. `onLayout` does not steal focus while
+  search is open on that pane. Opening search or changing pane focus closes/reset the search (search is
+  per pane, with a fresh query each open). `StatusBar` mirrors the count (`search.status`, `-Truncated`,
+  `-None`, `-Invalid`) in a polite live region when the query is non-empty.
+- Capability boundary (NSH `TerminalRef`): `text()` returns a snapshot only — there is no in-grid highlight,
+  current-match outline, or scroll-to-match API. The overlay's line preview and the status-bar count
+  compensate; in-grid highlighting/scrolling awaits an upstream capability or the native escape hatch.
+- Deferred: mobile app-bar search trigger, live match refresh while output streams, in-grid highlights
+  and scroll-to-match, search across block metadata (`terminal/blocks.ts`) separately from the grid,
+  search-options persistence across opens, RTL-specific mirroring checks.
+
+## Command blocks drawer (M2 feature 13)
+
+- Capability boundary: NSH `Terminal` is a single grid with no cell-level access or replay API, so the
+  design spec §4 inline block stream cannot replace the grid yet. Feature 13 renders the captured OSC 133
+  blocks as a per-pane overlay drawer over the terminal; it is opened/closed by the toolbar `blocks`
+  `IconButton` (`blocks-toggle-<panel>`) or Esc and does not steal keyboard focus from the terminal
+  (typing continues behind the drawer). Opening search closes the drawer and vice versa; changing pane
+  focus / creating a tab / splitting closes another pane's drawer; each pane owns its own drawer.
+- Structure (`terminal/BlocksPanel.tsx`, `terminal/blockView.ts`): `absolute top-2 right-3 bottom-2`,
+  `left-3` when compact (`w-[380px]` otherwise), container `bg-elevated`, `sep-strong` border, `r-input`,
+  `p-2`. Header: `blocks.title` (`text-caption` 600 `ink-1`) + block count (`text-micro` `ink-3`
+  tabular) + close `IconButton sm`. Empty state: centered `blocks.empty` (`text-caption` `ink-3`).
+  List: `Scroll` (not virtualized; the panel requests the newest `RECENT_BLOCKS_LIMIT = 50` running/done
+  blocks and `Each` keeps rows by block id), 6pt gaps, follows the newest block on growth.
+- Block card (same `.block` / `.blk-*` anatomy and `--term-*` tokens as the prototype):
+  `rounded-(--r-block)`, `border-term-sep`, `bg-term-card`, `overflow-hidden`.
+  - Header (`bg-term-elev`, `border-b border-term-sep-row`, `px-2.5 py-1.5`, gap 8): 8px status dot
+    (`bg-success` ok / `bg-danger` err / `bg-warning` run / `bg-ink-3` idle), command short title
+    (first two words of the first non-empty command line, `font-mono` `text-caption` 600 `term-ink`,
+    truncated at 32 chars with `…`, fallback `blocks.untitled`), meta (`text-caption` mono `term-ink-2`:
+    `blocks.running` while running, else `blocks.exitCode` + duration ` · `).
+  - Command line: full command bounded to 4096 chars with `…` (`blockCommandDisplay`), `px-2.5 py-1.5`
+    `font-mono` `text-caption` `term-ink`.
+  - Output preview: first 2 lines, at most 240 chars total, `…` when clipped (TS-side bounded scan up to
+    64 KiB raw input; there is no `-webkit-line-clamp` in NSH), `text-caption` mono `term-ink-2`; hidden
+    when output has no visible preview.
+  - Action row (`gap 6` via `gap-1.5`, `px-2.5 pb-2`): Copy (`copy`, copies the sanitized command),
+    Copy output (when output non-empty, copies sanitized output), Rerun (`rerun`, disabled while the shell
+    is not running, the active block is still running, or the captured command is multi-line/contains
+    control, bidi or zero-width characters), and on failing blocks (`exitCode` non-null ≠ 0) Explain
+    failure (`sparkles`, `term-brand`). Until an AI model is configured (M3), Explain toggles an inline
+    guidance line `blocks.aiUnavailable` (`text-micro` `term-ink-2`).
+- Untrusted text (`terminal/safeText.ts`): card titles, command lines, output previews and the paste
+  overlay first line strip C0/C1 controls (except tab/LF in multi-line text), bidi overrides/isolates/line
+  separators, ALM (U+061C), zero-width marks, invisible operators/word joiners (U+2060–2064) and BOM
+  before rendering; tabs become spaces in one-line titles/labels.
+  The paste encoder also strips those invisible formatting marks (`stripInvisibleMarks`) so sent bytes
+  match the confirmation preview. Display clipping uses surrogate-safe `clipTextEnd`/`clipTextRange`.
+  The command shown in the rerun confirmation uses sanitized single-line text capped at 4096 chars with
+  `…` (the full pending command is still what gets sent).
+- Behavior: Rerun always asks for confirmation first (`confirmKind: "rerun"` in `PasteConfirm.tsx`),
+  showing the sanitized command preview (`blocks.rerunConfirmTitle`/`Hint`/`Command`, buttons Cancel / Run;
+  Enter confirms, Esc cancels, Terminal `readOnly`). Confirming sends the command as input (`encodePaste(trimmed, bracketed) + "\r"`) and
+  closes the drawer, returning focus to the terminal; text already typed at the prompt stays in front of
+  the command (documented residual). Copy writes via `Clipboard.writeText`. Blocks are untrusted
+  in-band text (see the adapter section): cards are display hints only; the UI never executes captured
+  metadata directly. `canRerun` is only an enable hint: OSC 133 cannot prove the shell's foreground
+  process is idle, so every rerun requires the confirmation above and rejects multi-line or
+  control/bidi/zero-width commands. Focus returns via `scheduleRefocus` on the next tick after the
+  overlay state flips (re-checking focus/overlay/panel), and `requestPaste` rejects opening while search
+  or another confirmation is open (checked before and after the async clipboard read); closing a
+  non-focused pane keeps focus on the focused pane.
+- Update throttling: `TerminalSession.blocksRevision` is bumped at most every 80ms while output streams;
+  the drawer materializes only the newest N blocks (`recentBlocks(limit)`), and unchanged slots keep a
+  stable cached `CommandBlock` identity so keyed cards do not recompute every tick; `activeState` avoids
+  materializing text for `canRerun`; card copy/rerun sanitize full fields only on press. The header
+  count uses `BlockStore.visibleCount` (running/done total) and shows `50+` beyond `RECENT_BLOCKS_LIMIT`.
+  Residual: while the drawer is open and a running block streams, materializing the newest running block
+  still joins its output (bounded by the 256 KiB field cap).
+
+## Paste protection (M2 feature 13, design spec §4)
+
+- Trigger: `Ctrl/Cmd+V` (`mod+v` keymap, `when:"always", overFocused`, installed only while no search
+  overlay is open so the search field keeps its own paste) and the terminal context menu
+  (`onContextMenu` → `workspace.requestPaste(panelId)`) both read the clipboard and pass it through
+  `needsPasteConfirmation(text)` — any `` or `
+` requires confirmation.
+- Single-line clipboard text goes straight to `session.pasteText` (same `encodePaste` bracketed tracking).
+- Multi-line: `terminal/PasteConfirm.tsx` overlay on the pane — `absolute inset-0` centered, scrim
+  `token("term")` at 0.45 opacity, card `w-[420px] max-w-full`, `bg-elevated`, `sep-strong` border,
+  `r-btn` (14px), `p-3`, gap 8, role `alertdialog` with localized label. Content: `paste.confirmTitle`
+  (`text-subhead` 600 `ink-1`), `paste.confirmLines` (`text-caption` `ink-2`, line count),
+  first-line preview box (`border-sep`, `bg-term`, `r-seg`, `px-2.5 py-2`: `paste.firstLine` label
+  `text-micro` `ink-3` + first line clipped to `MAX_PASTE_PREVIEW_CHARS = 120` in mono
+  `text-caption` `term-ink`, stripped of controls/bidi/zero-width/BOM via `safeText`), and
+  right-aligned Cancel (`secondary sm`) / Paste (`primary sm`) buttons. The same overlay serves block
+  rerun confirmation (`confirmKind: "rerun"`): title `blocks.rerunConfirmTitle`, hint
+  `blocks.rerunConfirmHint`, sanitized command preview (max 4096 chars + `…`) labeled
+  `blocks.rerunConfirmCommand`, Cancel / Run.
+- Keyboard: Enter confirms, Esc cancels (both `when:"always", overFocused`); the pane's `Terminal` is
+  `readOnly` while the dialog is open so stray keys do not reach the shell. Confirm sends the text via
+  `session.pasteText` (bracketed paste keeps it in the prompt until Enter) or runs the confirmed block
+  command; cancel/confirm schedules focus return for the next tick (`scheduleRefocus`) after re-checking
+  state. `pasteSummary` scans at most the first 1 MiB for the line count (a lower bound beyond that)
+  and sanitizes the visible first line; `requestPaste` does not overlap search or an existing confirmation.
+- Search: regex mode caps each line at 2 KiB and checks a 50ms wall-clock budget every 256 lines
+  (`truncated`); preview slices use surrogate-safe clipping and replace CR in place to keep offsets.
+- Capability boundary / residual: NSH `Terminal` has no `onPaste` hook, so paste events injected directly
+  by the platform (`app.paste()`, Edit → Paste, Shift+Insert, middle-click) bypass this confirmation;
+  only the app's `mod+v` and context-menu paths are guarded.
+
+## Motion inventory — M1 terminal shell + M2 tabs/panes + search
 
 | Change | Motion | Tokens / reduced motion |
 | --- | --- | --- |
 | Button / IconButton hover | Background transition for washes; opacity 90% for `primary`/`danger` fills | `transition-[background-color,border-color,opacity,transform]`, `duration-[120ms]`, NSH default `ease-between`; `motion-reduce:transition-none` |
+| Tab hover / selection | Background, text and border color crossfade on the tab chip | `transition-[background-color,color,border-color]`, `duration-[120ms]`, NSH default `ease-between`; `motion-reduce:transition-none` |
+| Split handle hover / drag | Handle thumb (`3×38`, `r-2px`, `chevron`) fades in on group hover/active; drag resizes panes live through `DockArea` | `transition-opacity`, `duration-[120ms]`; `motion-reduce:transition-none` |
+| Pane focus change | Focus border and unfocused cursor dim swap in place; no transition (matches the instant focus ring of controls) | instant; `If` binding + `opacity-35` class |
+| Tab / pane add, close, merge, split | Instant layout reflow through `DockArea` (controlled layout swap); sessions keep their state; compact switches the visible group on focus | no motion; reduced motion unaffected |
+| Pane menu open / close | `nsh/base` Menu popup transition, anchored to the toolbar trigger; `ui/Menu` adds opacity/transform fade-in | popup `transition-[opacity,transform] duration-[120ms]` with NSH default `ease-between`; `motion-reduce:transition-none` |
+| Search overlay open / close | Overlay appears/disappears in place at the pane's top-right; focus moves into the field on open and returns to the terminal on close | instant; no transition (`If` mount/unmount); reduced motion unaffected |
+| Search query edit | Count, preview row, invalid/no-match message and status segment swap in place; field text and caret are native Input | instant text bindings; no transition; 60ms refresh debounce is scheduling, not motion |
+| `Aa` / `.*` toggle | Button variant swaps `ghost` ↔ `primary` and `selected` state; same transitions as `Button` | `Button` transition list (`duration-[120ms]`, reduced-motion honored) |
+| Search prev / next | Match index, count, line preview and status segment swap in place; no transition | instant; `stepMatch` wraps |
 | Button / IconButton press | Scale to 0.95; `primary`/`danger` dim to 80%; `secondary` switches to `fill-search`; `outline`/`ghost` use hover wash | same narrow transition list + scale; `motion-reduce:transition-none motion-reduce:active:scale-100` |
 | Button / IconButton focus | 2px `primary` focus-visible ring with 2px `base` offset; appears at once because box-shadow is outside the transition list | instant; no transition |
 | Button / IconButton disabled | Opacity 40%, presses blocked (`disabled` set when `busy` too) | static state |
@@ -87,7 +259,13 @@ composed by the terminal screen because it has no styled wrapper needed yet.
 | Compact ↔ regular layout | Subtitle, PID and theme label appear/disappear with the resize; no transition (layout reflow only) | instant; `horizontalSizeClass` binding |
 | Language change (`setLocale`) | Status label, exit code, PID and accessible names swap in place; the live region re-announces the label | no motion; `t()` is reactive |
 | Long subtitle / error detail | Single-line ellipsis (`truncate`), width constrained by `flex: 1; minWidth: 0` | static |
-| Terminal cursor | Brand-colored block cursor (`cursorClass="bg-brand"`), native blink while focused | `cursorBlink`; Terminal disables blink under reduced motion |
+| Block drawer open / close | Drawer appears/disappears in place over the pane's right side (or full width when compact); focus stays on the terminal | instant; no transition (`If` mount/unmount); reduced motion unaffected |
+| Block card appear / update | New card appended at the list end (follow-scroll to end); meta/dot/action enabled state swap in place as blocks stream (80ms revision throttle) | instant bindings; no transition; `Each` keyed by block id |
+| Block card actions | `term-ghost` / `term-brand` buttons share `Button` hover/press/focus transitions | same `Button` transition list (`duration-[120ms]`, reduced-motion honored) |
+| Rerun confirmation open / close | Overlay appears/disappears in place over the pane (`If` mount/unmount); drawer stays behind until confirm; Terminal read-only while open | instant; no transition; reduced motion unaffected |
+| Paste confirmation open / close | Modal card over dimmed scrim appears/disappears in place; Terminal becomes read-only while open | instant; no transition (`If` mount/unmount); scrim `token("term")` at 0.45 |
+| Paste confirm buttons | Cancel (`secondary`) / Paste (`primary`) share `Button` hover/press/focus transitions | same `Button` transition list |
+| Terminal cursor | Theme-family `crtCursorSpec`: block cursor colored from the identity slot (phosphor `ansi-2`, amber `ansi-3`, ice `ansi-6` via `cursorClass`), native blink while focused; unfocused pane dims to 35% | `cursorBlink`; Terminal disables blink under reduced motion |
 | Terminal surface | `px-3 py-2` inset inside `bg-term`; fills remaining height | static layout |
 | CRT theme change (phosphor/amber/ice) | Whole-app palette swap (`setTheme` with full `theme.json` merge); status label updates in place | no motion; instant recolor |
 | Config reload (font/size/line-height/theme) | Terminal reflows and PTY resizes on the next layout; scrollback capacity stays until next mount | instant; no session restart |
@@ -96,24 +274,72 @@ composed by the terminal screen because it has no styled wrapper needed yet.
 | Title bar | Static; window dragging handled by the platform | — |
 
 Verification: inspect the running shell in light and dark (plus amber/ice screenshots), hover/press/focus
-controls, resize the window (regular and compact), switch locale (`zh-CN`), run a command, select and paste
-text, and exit the shell (`exit 3`) to see the status transition. Reduced-motion preference is reported by the
-Terminal cursor-blink behavior; verify via a `reducedMotion: true` test open when possible. Current
-screenshots live in `docs/screenshots/`.
+controls, resize the window (regular and compact), switch locale (`zh-CN`), open/close/switch tabs, split
+and mirror panes (focus ring, 4-pane cap, merge on close), open search with `Ctrl+F`, type a query, toggle
+`Aa`/`.*`, step matches with Enter/Shift+Enter and the buttons, close with Esc and confirm typing reaches
+the terminal again, open the command-block drawer from the toolbar, run commands (with bash integration
+present) to see ok/error/running cards, copy/rerun/explain, close with Esc and type again, paste a
+multi-line clipboard with `Ctrl/Cmd+V`/right-click to see the confirmation (Esc cancel, Enter/button
+paste), paste a single line directly, and exit the shell (`exit 3`) to see the status transition. Reduced-motion preference is reported by the Terminal cursor-blink behavior; verify via a
+`reducedMotion: true` test open when possible. Current screenshots live in `docs/screenshots/`.
 
 ## Finishing checklist
 
-- Radius: title-bar glyph `r-glyph` (5), status dots capsule, future controls use `r-btn`/`r-seg`.
-- Typography: caption-bar name 12/600 `ink-2`; temporary subtitle 12 `ink-2`; status text 12 `ink-2`;
-  terminal mono 13/18.
-- Spacing: caption bar 36 high with 12pt left + native inset, 4pt right + native inset; status bar 28 high
-  with 12pt padding; terminal surface 12pt x / 8pt y; gaps 8/12.
-- Alignment: caption bar row centered; status bar space-between; terminal fills the rest.
-- Color: `bg-base`, caption/status `bg-elevated` with `sep` borders; terminal `bg-term`; brand cursor and
-  brand title-bar tile with `on-success` glyph; no raw hex in TSX.
-- States: running/exited/failed states; hover/active/focus/disabled on controls; terminal focus ring
-  owned by `nsh/base` Terminal.
+- Radius: title-bar glyph `r-glyph` (5), status dots capsule, tab `r-seg`, mirror chip `r-chip`, split
+  handle thumb `2px`, search overlay `r-input`, search field `r-seg`, block drawer `r-input`, block card
+  `r-block` (12), block action buttons `r-seg`, paste confirm card `r-btn` (14), first-line preview box
+  `r-seg`.
+- Typography: caption-bar name 12/600 `ink-2`; subtitle 12 `ink-2`; status text 12 `ink-2`; tab label
+  `text-caption`, tab ordinal/mirror `text-micro`; search field `text-caption`, count `text-caption` 600
+  `ink-3` tabular, preview `text-micro` mono `ink-2`, line label `text-micro` `ink-3`, invalid
+  `text-micro` `danger-text`; block drawer title `text-caption` 600 `ink-1`, count `text-micro` `ink-3`,
+  empty state `text-caption` `ink-3`; block card title/meta/command/output/preview `text-caption` mono
+  (`term-ink` / `term-ink-2`, title 600); explain hint `text-micro` `term-ink-2`; paste confirm title
+  `text-subhead` 600 `ink-1`, lines `text-caption` `ink-2`, first-line label `text-micro` `ink-3`,
+  first-line preview `text-caption` mono `term-ink`; terminal mono 13/18.
+- Spacing: caption bar 36 high with 12pt left + native inset, 4pt right + native inset; tab strip 38 high
+  with 8pt horizontal padding and 4pt gaps; tab 27 high with 11pt horizontal padding; split handle 3×38
+  thumb; status bar 28 high with 12pt padding; search overlay `p-2` (8) with 8pt row gaps/6pt preview gap,
+  top/right 8/12pt, field 230pt wide at `control-sm` height; block drawer `top-2 right-3 bottom-2` (and
+  `left-3` when compact), `p-2`, 6pt list gaps, card header `px-2.5 py-1.5` gap 8, command `px-2.5 py-1.5`, action
+  row `gap-1.5 px-2.5 pb-2`; paste/rerun confirm overlay `p-3`, card `p-3` gap 8, preview box `px-2.5 py-2`;
+  terminal surface 12pt x / 8pt y; gaps 8/12.
+- Alignment: caption bar row centered; tab bar tabs + `+` + grow + blocks toggle + menu; status bar
+  space-between; search overlay right-anchored in the pane's top-right (compact spans `left-3`–`right-3`);
+  block drawer right-anchored over the pane (compact spans `left-3`–`right-3`), card header title grows
+  between dot and meta, actions left-aligned; paste confirm card centered with right-aligned buttons;
+  preview line under the field row; terminal fills the rest.
+- Color: `bg-base`, caption/status `bg-elevated` with `sep` borders, selected tab `card` + `sep` border,
+  focused pane 1.5px `brand` at 55%, mirror chip `brand-tint`/`brand`; search overlay `bg-elevated` +
+  `sep-strong` border, field `fill-input`, count/icon `ink-3`, selected `Aa`/`.*` `primary`,
+  `danger-text` invalid; block drawer `bg-elevated` + `sep-strong`, card `term-card` + `term-sep`, header
+  `term-elev` + `term-sep-row`, dot `success`/`danger`/`warning`/`ink-3`, actions `term-ink` on transparent
+  (`term-ghost`) and `brand` on `brand-tint` (`term-brand`); paste confirm scrim `term` at 0.45, card
+  `bg-elevated` + `sep-strong`, preview box `bg-term` + `sep`; terminal `bg-term`; theme-slot cursor
+  (`ansi-2`/`ansi-3`/`ansi-6`) and brand title-bar tile with `on-success` glyph; no raw hex in TSX
+  presentation code (`terminal/crt.ts` is a theme-data mirror of `tokens.json`, see Known follow-ups).
+- States: running/exited/failed states; hover/active/focus/disabled on controls and menu items; focused
+  vs unfocused pane; at-limit disabled split/mirror; selected/hover tab; search open/closed, selected
+  `Aa`/`.*`, prev/next disabled with no matches, invalid regex, no-match row, preview row; block drawer
+  open/closed, empty state, ok/err/running/idle dots, rerun disabled while busy or for unsafe/multi-line
+  commands, explain hint toggled, blocks toggle `selected` + label swap; paste confirm open/closed,
+  rerun confirm open/closed (sanitized command preview, max 4096 chars), single-line bypass, Terminal
+  read-only while open.
 - Motion: every line of the inventory above checked in the running app (see changelog for evidence).
+
+## Command blocks adapter (M2, data layer only)
+
+`terminal/blocks.ts` + `terminal/pump.ts` capture OSC 133 blocks from the same decoded PTY stream that
+feeds the Terminal. Feature 13 binds them to the per-pane command-block drawer (`BlocksPanel.tsx`,
+`blockView.ts`); the design authority's full inline block stream, command input, activity rail and block
+detail/history pages are still deferred (block stream replacement awaits NSH grid capabilities). OSC 133
+content is untrusted in-band text: `buildBlockContext` marks every entry `untrusted: true` and clips
+command/output; any future approval/audit feature must not rely on block content as trusted evidence.
+
+Known follow-ups before AI surfaces consume blocks: session-scoped unguessable marker/nonce (or similar
+anti-forgery signal), redaction/sensitivity policy for output sent to AI, zsh/PowerShell integration,
+and wiring the Explain-failure entry to a real AI backend (currently the guidance state). `Bash` integration writes its rc under `<dataDir>/shell-integration/bash.rc` via
+native `ShellIntegration` (no TSX `fs.write` capability).
 
 ## Known design-authority follow-ups (not changed in app; tokens/spec are upstream)
 
@@ -123,6 +349,58 @@ screenshots live in `docs/screenshots/`.
 - `on-accent` is `#FFFFFF`; white text on `primary`/`danger` is below 4.5:1 in light appearance. Fixing it
   requires a token/spec decision (e.g. a darker on-accent or darker light primary).
 - `dark.ink-3` is 3.09:1 on `elevated`; M1 secondary text uses `ink-2` instead of `ink-3`.
+- Search overlay anchor: the spec text (§4.1) says the overlay anchors to the stream area's top-right
+  (`流区右上`), while `terminal-search.html` CSS anchors it bottom-right (`bottom:40px; right:14px`).
+  The app follows the text authority (text > HTML prototype) with `top-2 right-3`.
+- Search overlay chrome: the prototype `.sbar` uses a `brand` 40% border and `0 12px 40px` shadow, and
+  `.sfield` uses an 8px radius / 12.5px text / 230px min-width; `tokens.json` has no 40% brand border,
+  shadow token, 8px radius or 12.5px text step. The app uses a `sep-strong` border (same elevation
+  language as `Menu`), no shadow, `r-seg` (10px) field radius, `text-caption` (12px) and `w-[230px]`.
+- Search highlighting: NSH `TerminalRef` only exposes `text()` (scrollback + screen snapshot), with no
+  in-grid highlight, current-match outline or scroll-to-match. The overlay shows the current match's line
+  preview and the status bar mirrors the count; a spec-complete highlight/scroll needs an upstream NSH
+  capability or the native escape hatch.
+- Block stream surface: design spec §4 (`design_spec.md` 终端视图 C 方案) puts a command-block card stream
+  in place of the terminal grid (`.termsurface`, `.block` cards); NSH `Terminal` is a single grid with no
+  cell-level access, so feature 13 renders an overlay drawer (380pt, right-anchored; compact full width)
+  using the prototype's `.block`/`.blk-*` anatomy and `--term-*` tokens instead. Block detail / history
+  pages and the Explain-failure AI answer await later features.
+- Block drawer chrome: no prototype token exists for a translucent drawer over the terminal or a scrim;
+  the drawer uses `bg-elevated` + `sep-strong` (same elevation language as `Menu`/search), and the paste
+  confirm scrim uses `token("term")` at 0.45 (the prototype's `.dim` is raw `#000` at 0.45) with no
+  shadow (no shadow token).
+- Output preview clamp: the prototype `.blk-out` uses CSS `-webkit-line-clamp: 2`; NSH has no equivalent,
+  so the preview is clamped in TS to 2 lines / 240 chars with `…`.
+- Paste protection boundary: the prototype shows a confirmation sheet for pastes; NSH `Terminal` has no
+  `onPaste`, so only the app's `mod+v` and context-menu paths are guarded. Platform paste events
+  (`app.paste()`, Edit → Paste, Shift+Insert, middle-click) still reach the terminal directly.
+- Rerun semantics: rerun sends the command as keyboard input, so any partial text already at the prompt
+  is kept before it; there is no "clear input then run" API in `TerminalRef`. It is also a confirmation
+  overlay (not a direct send) because OSC 133 is untrusted in-band text: `canRerun` only reflects shell
+  status plus the block state and cannot prove a foreground process is not waiting for stdin, so the user
+  approves the sanitized command preview and multi-line/control/bidi/zero-width commands are rejected.
+- Performance residuals: search regex mode caps lines at 2 KiB and checks a 50ms budget between
+  lines, but a single `exec` on a pathological backtracking pattern still cannot be interrupted
+  synchronously; while the block drawer is open a running block's full output is still materialized on
+  each 80ms revision (bounded by the 256 KiB field cap); `LatencyFixture` does not yet cover drawer-open +
+  streaming + 50 blocks, search snapshot scans, or large-paste encoding; `session.send` gives up
+  retrying a permanently stalled input queue after ~4s (and stops immediately once the session exits).
+- CRT palette source: `terminal/crt.ts` holds the Amber/Ice 16-color palettes and `term` background
+  matching `scanline-uiux/src/tokens.json` `$amber`/`$ice`. `app/theme.json` only carries light/dark
+  appearances, so these values are a theme-data layer manual mirror (like `theme.json` mirrors the
+  design tokens) rather than presentation code; they must stay in sync with `tokens.json` until a token
+  generator emits CRT palettes into the app theme data. `Crt.test.tsx` pins the key values and
+  `term === ansi-0`/unique-slot invariants.
+- CRT chrome remap: design spec §7.3 requires a CRT theme family to remap three layers — chrome
+  (`c-primary`/`c-brand`/scanline texture), `bg-term`, and ANSI 0–15. `tokens.json`/`tokens.css` v1.10
+  only define amber/ice values for `bg-term` and ANSI 0–15; chrome has `$value`/`$light` only, so remapping
+  chrome would require inventing colors (and light-theme contrast would need new values). The app keeps
+  chrome constant; remapping it awaits token/spec values. Scanline texture is feature 23.
+- CRT cursor shape / animation: NSH `Terminal` exposes one cursor appearance (a foreground block while
+  focused, an outline otherwise), `cursorClass`/`cursorStyle`, and `cursorBlink` (honoring reduced motion);
+  it has no cursor-shape API (bar/underline/block) and no custom keyframe animation hook. The theme family
+  currently supplies the identity-slot color plus native blink (`crtCursorSpec`); the settings behavior
+  page's cursor-style三段 and custom `Theme.cursor_anim` values are deferred until NSH exposes them.
 - Multi-language shell copy is `en` + `zh-CN` via `locales/app.yml`; adding a language adds its text there
   (`nsh check` verifies keys and `%{name}` placeholders). `nsh.json` does not list `locales` yet because
   `Intl` output only needs the translation languages and English.

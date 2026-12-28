@@ -1,0 +1,289 @@
+import {
+  computed,
+  effect,
+  horizontalSizeClass,
+  keymap,
+  Scroll,
+  signal,
+  Text,
+  View,
+  type Accessor,
+  type ScrollRef,
+} from "nsh";
+import { t } from "nsh/i18n";
+
+import { Button } from "../ui/Button";
+import { IconButton } from "../ui/IconButton";
+import type { CommandBlock } from "./blocks";
+import {
+  blockCommandDisplay,
+  blockDot,
+  blockDotClass,
+  blockDuration,
+  blockOutputPreview,
+  blockTitle,
+  isBlockFailure,
+} from "./blockView";
+import { RECENT_BLOCKS_LIMIT } from "./session";
+import { isRerunAllowed, sanitizeMultilineText } from "./safeText";
+import type { TerminalWorkspace } from "./workspace";
+
+export interface BlocksPanelProps {
+  panelId: string;
+  workspace: TerminalWorkspace;
+}
+
+/**
+ * Per-pane command-block drawer (M2 feature 13). NSH Terminal is a single
+ * grid and exposes no cell-level access, so the design spec §4 block stream
+ * cannot replace the grid yet; this drawer shows the session's captured
+ * OSC 133 blocks as cards (same `.block` / `.blk-*` anatomy and tokens)
+ * over the terminal, newest at the bottom.
+ */
+export function BlocksPanel(props: BlocksPanelProps) {
+  const workspace = props.workspace;
+  const session = workspace.sessionFor(props.panelId);
+  const compact = computed(() => horizontalSizeClass() === "compact");
+  let scroll: ScrollRef | null = null;
+  let lastVisible = -1;
+
+  const blocks = computed<CommandBlock[]>(() => {
+    // Reading the throttled revision re-runs the snapshot on captured changes.
+    session?.blocksRevision();
+    if (session === undefined) return [];
+    const visible = session
+      .recentBlocks(RECENT_BLOCKS_LIMIT + 2)
+      .filter((block) => block.state === "running" || block.state === "done");
+    return visible.length > RECENT_BLOCKS_LIMIT
+      ? visible.slice(visible.length - RECENT_BLOCKS_LIMIT)
+      : visible;
+  });
+  const totalVisible = computed(() => {
+    session?.blocksRevision();
+    return session?.visibleBlockCount() ?? 0;
+  });
+  const countLabel = computed(() => {
+    const total = totalVisible();
+    return total > RECENT_BLOCKS_LIMIT
+      ? `${RECENT_BLOCKS_LIMIT}+`
+      : String(total);
+  });
+  const canRerun = computed(() => {
+    session?.status();
+    session?.blocksRevision();
+    return session?.canRerun() ?? false;
+  });
+
+  // Follow the newest block while the list grows (the user can still scroll
+  // up by hand; only a new block pulls the view back to the end).
+  effect(() => {
+    const visible = blocks().length;
+    if (visible === lastVisible) return;
+    lastVisible = visible;
+    const timer = setTimeout(() => {
+      if (workspace.blocksPanel() !== props.panelId) return;
+      try {
+        scroll?.scrollToEnd({ animated: false });
+      } catch {
+        // A virtualized view without a laid-out frame ignores scroll calls.
+      }
+    }, 0);
+    return () => clearTimeout(timer);
+  });
+
+  keymap.bind("escape", () => workspace.closeBlocksPanel(), {
+    when: "always",
+    overFocused: true,
+  });
+
+  return (
+    <View
+      class={`absolute top-2 right-3 bottom-2 ${compact() ? "left-3" : "w-[380px]"}`}
+      testID={`blocks-panel-${props.panelId}`}
+    >
+      <View class="flex-1 flex-col min-h-0 rounded-(--r-input) border border-sep-strong bg-elevated p-2">
+        <View class="flex-row items-center gap-2 px-0.5 pb-1.5">
+          <Text
+            class="text-(length:--text-caption) font-semibold text-ink-1"
+            testID={`blocks-title-${props.panelId}`}
+          >
+            {t("blocks.title")}
+          </Text>
+          <If when={totalVisible() > 0}>
+            <Text
+              class="text-(length:--text-micro) text-ink-3 tabular-nums"
+              testID={`blocks-count-${props.panelId}`}
+            >
+              {countLabel()}
+            </Text>
+          </If>
+          <View class="flex-1" />
+          <IconButton
+            icon="close"
+            size="sm"
+            label={t("blocks.close")}
+            testID={`blocks-close-${props.panelId}`}
+            onPress={() => workspace.closeBlocksPanel()}
+          />
+        </View>
+        <If
+          when={blocks().length > 0}
+          else={
+            <View
+              class="flex-1 items-center justify-center px-4"
+              testID={`blocks-empty-${props.panelId}`}
+            >
+              <Text class="text-center text-(length:--text-caption) text-ink-3">
+                {t("blocks.empty")}
+              </Text>
+            </View>
+          }
+        >
+          <Scroll
+            class="flex-1 min-h-0"
+            contentClass="flex-col gap-1.5 p-0.5"
+            ref={(ref) => {
+              scroll = ref;
+            }}
+            testID={`blocks-list-${props.panelId}`}
+          >
+            <Each of={blocks()} key={(block) => block.id}>
+              {(block) => (
+                <BlockCard
+                  panelId={props.panelId}
+                  workspace={workspace}
+                  block={block}
+                  canRerun={canRerun}
+                />
+              )}
+            </Each>
+          </Scroll>
+        </If>
+      </View>
+    </View>
+  );
+}
+
+interface BlockCardProps {
+  panelId: string;
+  workspace: TerminalWorkspace;
+  block: Accessor<CommandBlock>;
+  canRerun: Accessor<boolean>;
+}
+
+/** One command block card: header dot/title/meta, command, output preview, actions. */
+function BlockCard(props: BlockCardProps) {
+  const showExplain = signal(false);
+  const block = props.block;
+  const id = computed(() => block().id);
+  const title = computed(() => blockTitle(block().command, t("blocks.untitled")));
+  const dotClass = computed(() => blockDotClass(blockDot(block())));
+  // Display uses bounded sanitized views; copy/rerun sanitize the raw field
+  // only on press so large running output is not sanitized every tick.
+  const command = computed(() => blockCommandDisplay(block().command));
+  const preview = computed(() => blockOutputPreview(block().output));
+  const hasOutput = computed(() => preview().length > 0);
+  const rerunnable = computed(
+    () => props.canRerun() && isRerunAllowed(block().command),
+  );
+  const meta = computed(() => {
+    const current = block();
+    if (current.state === "running") return t("blocks.running");
+    const parts: string[] = [];
+    if (current.exitCode !== null) {
+      parts.push(t("blocks.exitCode", { code: current.exitCode }));
+    }
+    const duration = blockDuration(current);
+    if (duration.length > 0) parts.push(duration);
+    return parts.join(" · ");
+  });
+  const failure = computed(() => isBlockFailure(block()));
+
+  return (
+    <View
+      class="flex-col overflow-hidden rounded-(--r-block) border border-term-sep bg-term-card"
+      testID={`block-card-${id()}`}
+    >
+      <View class="flex-row items-center gap-2 border-b border-term-sep-row bg-term-elev px-2.5 py-1.5">
+        <View
+          class={`size-2 shrink-0 rounded-full ${dotClass()}`}
+          testID={`block-dot-${id()}`}
+        />
+        <Text
+          class="min-w-0 flex-1 truncate font-mono text-(length:--text-caption) font-semibold text-term-ink"
+          testID={`block-title-${id()}`}
+        >
+          {title()}
+        </Text>
+        <Text
+          class="shrink-0 font-mono text-(length:--text-caption) text-term-ink-2"
+          testID={`block-meta-${id()}`}
+        >
+          {meta()}
+        </Text>
+      </View>
+      <Text
+        class="px-2.5 py-1.5 font-mono text-(length:--text-caption) text-term-ink"
+        testID={`block-cmd-${id()}`}
+      >
+        {command()}
+      </Text>
+      <If when={preview().length > 0}>
+        <Text
+          class="px-2.5 pt-0.5 pb-1.5 font-mono text-(length:--text-caption) text-term-ink-2"
+          testID={`block-out-${id()}`}
+        >
+          {preview()}
+        </Text>
+      </If>
+      <View class="flex-row items-center gap-1.5 px-2.5 pb-2">
+        <Button
+          label={t("blocks.copyCommand")}
+          icon="copy"
+          size="sm"
+          variant="term-ghost"
+          accessibilityLabel={t("blocks.copyCommand")}
+          testID={`block-copy-${id()}`}
+          onPress={() => props.workspace.copyText(sanitizeMultilineText(block().command))}
+        />
+        <If when={hasOutput()}>
+          <Button
+            label={t("blocks.copyOutput")}
+            icon="copy"
+            size="sm"
+            variant="term-ghost"
+            testID={`block-copy-out-${id()}`}
+            onPress={() => props.workspace.copyText(sanitizeMultilineText(block().output))}
+          />
+        </If>
+        <Button
+          label={t("blocks.rerun")}
+          icon="rerun"
+          size="sm"
+          variant="term-ghost"
+          disabled={!rerunnable()}
+          testID={`block-rerun-${id()}`}
+          onPress={() => props.workspace.rerunBlock(props.panelId, block().command)}
+        />
+        <If when={failure()}>
+          <Button
+            label={t("blocks.explainFailure")}
+            icon="sparkles"
+            size="sm"
+            variant="term-brand"
+            testID={`block-explain-${id()}`}
+            onPress={() => showExplain.update((open) => !open)}
+          />
+        </If>
+      </View>
+      <If when={showExplain()}>
+        <Text
+          class="px-2.5 pb-2 text-(length:--text-micro) text-term-ink-2"
+          testID={`block-explain-hint-${id()}`}
+        >
+          {t("blocks.aiUnavailable")}
+        </Text>
+      </If>
+    </View>
+  );
+}

@@ -3,15 +3,28 @@ import { setTheme, type Theme } from "nsh";
 import baseTheme from "../theme.json";
 import type { CrtTheme } from "../settings/config";
 
-interface CrtPalette {
+/** A CRT theme that overrides the default `theme.json` palette. */
+export type CrtColorTheme = Exclude<CrtTheme, "phosphor">;
+
+export interface CrtPalette {
   background: string;
   /** ANSI 0..15, verbatim from `scanline-uiux/src/tokens.json` ($amber/$ice). */
   ansi: string[];
 }
 
+export interface CrtCursorSpec {
+  /** ANSI palette slot of the cursor (themes-tryon: phosphor 2, amber 3, ice 6). */
+  slot: number;
+  /** Tailwind class that colors the cursor from that slot. */
+  className: string;
+  /** Blink the focused cursor (NSH disables blink under reduced motion). */
+  blink: boolean;
+}
+
 // CRT themes only remap the terminal surface and its 16 ANSI slots; chrome,
-// ink tokens and direct 256/24-bit colors are deliberately untouched.
-const CRT_PALETTES: Record<Exclude<CrtTheme, "phosphor">, CrtPalette> = {
+// ink tokens and direct 256/24-bit colors are deliberately untouched (the
+// design tokens carry no amber/ice chrome values yet).
+const CRT_PALETTES: Record<CrtColorTheme, CrtPalette> = {
   amber: {
     background: "#0F0D08",
     ansi: [
@@ -56,12 +69,39 @@ const CRT_PALETTES: Record<Exclude<CrtTheme, "phosphor">, CrtPalette> = {
   },
 };
 
-function buildTheme(palette: CrtPalette): Theme {
-  const base = baseTheme as Theme;
+// Cursor style follows the theme family (`Theme.cursor_anim` in the design
+// data model); NSH's cursor animates only as its native blink, so each theme
+// supplies the identity slot and the blink default here.
+const CRT_CURSOR_SLOTS: Record<CrtTheme, number> = {
+  phosphor: 2,
+  amber: 3,
+  ice: 6,
+};
+
+/**
+ * Theme token overrides for a CRT theme (`{}` for phosphor, which uses
+ * `theme.json` as-is): `term` plus the 16 ANSI palette slots, with `term`
+ * equal to `ansi-0` so program-drawn black stays seamless (§7.3).
+ */
+export function crtThemeOverrides(theme: CrtTheme): Record<string, string> {
+  if (theme === "phosphor") return {};
+  const palette = CRT_PALETTES[theme];
   const overrides: Record<string, string> = { term: palette.background };
   palette.ansi.forEach((color, index) => {
     overrides[`ansi-${index}`] = color;
   });
+  return overrides;
+}
+
+/** The theme family's default cursor: palette slot, class and blink. */
+export function crtCursorSpec(theme: CrtTheme): CrtCursorSpec {
+  const slot = CRT_CURSOR_SLOTS[theme];
+  return { slot, className: `bg-ansi-${slot}`, blink: true };
+}
+
+function buildTheme(theme: CrtColorTheme): Theme {
+  const base = baseTheme as Theme;
+  const overrides = crtThemeOverrides(theme);
   return {
     cssVars: {
       theme: { ...(base.cssVars.theme ?? {}) },
@@ -77,10 +117,10 @@ export function applyCrtTheme(theme: CrtTheme): void {
     setTheme(null);
     return;
   }
-  setTheme(buildTheme(CRT_PALETTES[theme]));
+  setTheme(buildTheme(theme));
 }
 
 /** For tests and screenshots: the exact token overrides of a CRT theme. */
-export function crtPalette(theme: Exclude<CrtTheme, "phosphor">): Readonly<CrtPalette> {
+export function crtPalette(theme: CrtColorTheme): Readonly<CrtPalette> {
   return CRT_PALETTES[theme];
 }

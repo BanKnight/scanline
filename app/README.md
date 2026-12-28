@@ -10,11 +10,11 @@ App.tsx                 入口（隐藏系统标题栏的 Window + TerminalScree
 theme.json              Scanline 语义 token（light/dark、ANSI 16 色、字号/圆角/动效）
 locales/app.yml         翻译（rust-i18n `_version: 2`，当前 en / zh-CN）
 DESIGN.md               应用侧设计标准、组件表、motion inventory 与收尾清单
-ui/                     ui 层：Icon / Button / IconButton / Surface / TitleBar / StatusBar
+ui/                     ui 层：Icon / Button / IconButton / Menu / TextField / Surface / TitleBar / StatusBar
 settings/               scanline.toml：解析校验（config.ts）、轮询热重载（watcher.ts）与运行时（runtime.ts）
-terminal/               TerminalScreen（真实 shell/PTY/粘贴与复制/CRT 主题）、paste.ts、crt.ts 与测试夹具
+terminal/               TerminalScreen（真实 shell/PTY/粘贴与复制/CRT 主题）、layout.ts（DockArea 纯函数布局）、session.ts（单 PTY 多视图会话）、workspace.ts（标签/分屏/焦点模型、搜索状态、块抽屉与粘贴/重跑确认状态）、search.ts（回滚搜索纯逻辑）、SearchOverlay.tsx（搜索浮层）、paste.ts、safeText.ts（不可信文本净化与重跑校验）、pump.ts、blocks.ts、blockView.ts（块卡纯函数）、BlocksPanel.tsx（命令块抽屉）、PasteConfirm.tsx（多行粘贴与重跑确认）、shell.ts、crt.ts（CRT 主题覆盖与光标规格）、Crt.test.tsx 与测试夹具
 assets/icons/           SVG 图标（经 ui/Icon 以语义 tone 着色）
-ext/scanline-native/    Rust nshm：Pty（spawn / nextOutput / waitExit / write / resize / close）与延迟基准
+ext/scanline-native/    Rust nshm：Pty（spawn / nextOutput / waitExit / write / resize / close）、ShellIntegration（安全写 bash rc）与延迟基准
 .visual/Capture.test.tsx  docs/screenshots/ 当前截图的采集脚本（隐藏目录，默认 nsh test 不发现）
 ```
 
@@ -30,7 +30,7 @@ ext/scanline-native/    Rust nshm：Pty（spawn / nextOutput / waitExit / write 
 . "$HOME/.cargo/env"
 nsh check                    # cargo check + TypeScript 类型检查（唯一类型门）
 nsh build                    # 打包 App.tsx；unknown class / 未文档化导出会告警
-nsh test                     # Rust 单测 + *.test.tsx（headless）；当前 45 项（44 通过 + 1 跳过基准）
+nsh test                     # Rust 单测 + *.test.tsx（headless）；当前 102 项（101 通过 + 1 跳过基准；12 Rust + 90 TS）
 xvfb-run -a nsh test --target linux --headless   # Linux 无头 GTK 截图/交互验证
 nsh run                      # 本机桌面后端；--target linux / macos / windows
 nsh package --target windows # 或 linux / macos（发布前按平台处理）
@@ -92,17 +92,90 @@ scrollback = 1000
 - 文件防护：只接受常规文件（拒绝符号链接、目录等），最大 64 KiB；解析限制 2000 行（不计末尾换行产生的空行）、单行 4096 字符、最多显示 50 条错误；错误消息中的不可信值（含未知转义）经统一清洗并截断到 64 字符，清理控制字符/bidi/零宽字符。字体家族拒绝 C0/C1 控制、bidi、零宽与行/段分隔符。
 - 字体/行高/滚动缓冲未配置（`null`）时回退到 `theme.json` 的 `term-font-size` / `term-line-height` / `scrollback-default`。
 
+## CRT 主题族与光标（M2 特性 19）
+
+- `terminal/crt.ts` 维护 phosphor（`theme.json` 原样）/ amber / ice 三套主题：`crtThemeOverrides(theme)`
+  （phosphor 为 `{}`，amber/ice 为 `term` + `ansi-0..15`，且 `term === ansi-0`，16 槽互不重复）供
+  `applyCrtTheme` 合并完整 `theme.json` 后 `setTheme`；`crtPalette(theme)` 为测试/截图数据源。
+- 光标随主题族：`crtCursorSpec(theme)` 返回身份槽位（phosphor `ansi-2` / amber `ansi-3` / ice `ansi-6`）、
+  对应 `bg-ansi-N` class 与 `blink: true`；`TerminalScreen` 将 class 绑定到 `Terminal.cursorClass`、将 blink
+  绑定到 `cursorBlink`（NSH 在 reduced motion 下自动关闭闪烁），非焦点窗格仍为 `opacity-35`。
+- 能力边界：设计规格 §7.3 要求主题族同时重映射 chrome（`c-primary`/`c-brand`/扫描线）、`bg-term` 与
+  ANSI 0–15；但 `tokens.json`/`tokens.css` 仅提供 amber/ice 的 `bg-term` 与 ANSI 值，chrome 与扫描线
+  （特性 23）暂无 amber/ice token，故应用保持 chrome 不变。NSH `Terminal` 无光标形状 API（仅聚焦块/非聚焦描边）
+  且唯一动画是原生 blink（无自定义 keyframe 钩子），因此光标形状三段与 `Theme.cursor_anim` 自定义动画推迟；
+  当前以原生 blink + reduced motion 覆盖光标动画。`Crt.test.tsx` 覆盖身份槽、覆盖表不变量与 `term === ansi-0`。
+
 ## 复制/粘贴与回滚缓冲
 
 - 选中即复制：终端外层 `selectable` 在拖选结束且选区非空时调用 `Clipboard.writeText`。
-- 粘贴：`Terminal` 自身处理键盘粘贴（含括号粘贴）；右键菜单由 `onContextMenu` 聚焦终端并读取剪贴板，经
-  `encodePaste(text, bracketed)` 写入 PTY。`PasteModeTracker` 遵循 NSH 内置 vte 解析器状态机跟踪程序输出中的
-  DECSET 2004（CSI 数值参数，支持前导零与多参数如 `ESC[?2004;1h`/`ESC[?1;2004l`；OSC/DCS/SOS/PM/APC 字符串由
-  ESC 或 CAN/SUB 结束；RIS `ESC c` 复位）并支持跨 chunk；开启括号粘贴时外层包裹 `ESC[200~` / `ESC[201~`，
-  剥离正文里伪造的标记；换行统一转为回车（`\r`），除 Tab/CR/LF 外的 C0/C1 控制字符（ESC、Ctrl-C、DEL 等）被丢弃，
-  避免未启用括号粘贴时注入隐藏按键。
+- 粘贴触发：`mod+v`（`keymap`，搜索浮层打开时不安装，避免抢搜索框粘贴）与右键菜单（`onContextMenu` → `workspace.requestPaste`）
+  都先读剪贴板并判定 `needsPasteConfirmation(text)`（含 `\r` 或 `\n` 即需确认）。单行内容直接经
+  `encodePaste(text, bracketed)` 写入 PTY；多行内容弹出 `terminal/PasteConfirm.tsx` 确认浮层（设计规格 §4 粘贴保护）：
+  显示行数（`pasteSummary` 扫描前 1 MiB，超出为下界）与首行预览（截断到 120 字符，并经 `safeText` 去除
+  控制/双向/零宽字符与 BOM，截断使用不切断代理对的 `clipTextEnd`）、半透明 `term` 遮罩 0.45、
+  `bg-elevated` 卡片（`sep-strong` 边框、`r-btn` 14px、`p-3`）、`role="alertdialog"` 本地化标签、取消（`secondary sm`）/
+  粘贴（`primary sm`）按钮；Enter 确认、Esc 取消（均 `when:"always", overFocused`），浮层打开时该窗格 `Terminal`
+  为 `readOnly`（防止误输入）；确认/取消后经 `scheduleRefocus` 在下一 tick 复查焦点/浮层状态后归还终端
+  （避免与 `readOnly` 翻转或新浮层竞态）。`requestPaste` 在读取剪贴板前后都拒绝搜索浮层或已有确认层打开的
+  状态，`rerunBlock` 在搜索打开时拒绝，确保浮层不重叠。确认后走 `session.pasteText`，括号粘贴模式下仍需 Enter
+  才执行。同一浮层也承载命令块重跑确认（`confirmKind: "rerun"`，见下节）。
+- 粘贴编码：`PasteModeTracker` 遵循 NSH 内置 vte 解析器状态机跟踪程序输出中的 DECSET 2004（CSI 数值参数，
+  支持前导零与多参数如 `ESC[?2004;1h`/`ESC[?1;2004l`；OSC/DCS/SOS/PM/APC 字符串由 ESC 或 CAN/SUB 结束；RIS
+  `ESC c` 复位）并支持跨 chunk；开启括号粘贴时外层包裹 `ESC[200~` / `ESC[201~`，剥离正文里伪造的标记；换行统一
+  转为回车（`\r`），除 Tab/CR/LF 外的 C0/C1 控制字符（ESC、Ctrl-C、DEL 等）被丢弃，避免未启用括号粘贴时注入隐藏按键；
+  bidi 覆盖/隔离/行分隔符、ALM（U+061C）、零宽字符、不可见运算符/word joiner（U+2060–2064）与 BOM 也经
+  `stripInvisibleMarks` 剥离，与确认预览显示一致。
+- 粘贴确认边界：输入经 `session.send` 按 16K 字符分块写入；Rust 输入队列短暂满时保留剩余尾部并每 4ms 重试（最多 1000 次），不再静默丢弃大粘贴尾部；`encodePaste` 在没有换行/`~`/控制字符时跳过对应整串扫描；`session.send` 在会话已退出/失败/停止时立即丢弃并清理重试定时器，不会在 shell 退出后继续重试。`session.pty` 仍为同 VM TSX 直接可用边界（安全授权见 PTY 边界）。NSH `Terminal` 没有 `onPaste` 钩子，平台直接注入的粘贴事件（测试 `app.paste()`、Edit → Paste、
+  Shift+Insert、中键粘贴）绕过本确认；仅应用自己的 `mod+v` 与右键菜单受保护。
 - 回滚缓冲：默认 1000 行（`scrollback-default`），配置可改容量（创建 emulator 时生效）。滚在底部时跟随新输出；
   向上滚动后停驻，不因后台输出跳回底部；滚回底部后显示期间到达的输出；输入命令时回到跟随状态。
+
+## 标签与分屏
+
+- 基于 `nsh/base` `DockArea`：受控布局由 `terminal/layout.ts`（纯函数）与 `terminal/workspace.ts`（会话/焦点
+  模型）维护；`terminal/session.ts` 让一个 `TerminalSession` 拥有一个 PTY 并可被多个窗格（镜像）共享，
+  切换标签或合并窗格不销毁会话；只有没有任何窗格引用时 `dispose()` 关闭 PTY，关闭最后一个面板会自动新建会话。
+- 标签条：每窗格 38px 标签条，含终端图标、标题（OSC 标题或回退 `Terminal`/`终端`）、序号 1..9、以及镜像时的
+  「Mirrored / 分屏」chip；标签条右侧为 `+`（新建标签）与分屏菜单（向右/向下分屏、向右/向下镜像、关闭窗格）；
+  最多 4 个窗格，达到上限时分屏/镜像项禁用且快捷键不再新增。
+- 快捷键（全部 `when: "always"` + `overFocused`，文本输入聚焦时也生效）：`mod+t` 新标签、`mod+\` 向右分屏、
+  `mod+shift+\` 向下分屏、`mod+w` 关闭焦点窗格（多窗格时其标签合并到相邻窗格；单窗格时关闭焦点标签）、
+  `ctrl+tab`/`ctrl+shift+tab` 切换标签、`alt+1..9` 选择焦点组内标签（仅多于 1 个标签时绑定）、
+  `alt+方向键` 在窗格间移动焦点（仅多于 1 个窗格时绑定，避免单窗格吞掉 Alt 键）。
+- 焦点窗格：1.5px 品牌色内描边（55% 不透明度），非焦点窗格光标降为 `opacity-35`；焦点视图尺寸驱动 PTY；
+  点击/输入、快捷键或菜单操作都会更新焦点。
+- 镜像限制：镜像窗格共享同一会话（输入到任一视图都会进入同一 PTY），新建镜像视图只同步挂载后的实时输出，
+  不回放此前历史（NSH `Terminal` 无回放 API）。
+- 响应式：窗口 < 600pt 时 `DockArea` 一次只显示一个窗格组（焦点所在组），焦点切换时切换显示；拉宽后恢复完整分屏。
+- 推迟项（未实现，勿误用）：窗格交换/移入标签/最佳适配/调整模式、拖拽标签与窗格、`Ctrl+A` 前缀序列、
+  类型菜单、agent 分屏入口、`Ctrl+K` chip、输入区/块流、粘贴确认、异步进度。
+
+## 回滚搜索（`Ctrl+F`）
+
+- 触发：`Ctrl+F`（`mod+f`，`when:"always", overFocused`）在焦点窗格右上打开搜索浮层（compact 时铺满
+  `left-3`–`right-3`）；浮层再次 `Ctrl+F` 会重新聚焦输入框并选中当前查询、刷新命中。浮层打开时焦点归输入框，
+  终端输出继续在下方渲染（设计规格铁律 8）；`onLayout` 在该窗格搜索打开时不再抢焦点。
+- 结构（`terminal/SearchOverlay.tsx` + `ui/TextField.tsx`）：输入框（前置 `search` 图标、`w-[230px]`）+
+  实时计数 `n/N`（截断时带 `+`）+ `Aa`（区分大小写）+ `.*`（正则）+ `↑`/`↓` 上一处/下一处 + `✕` 关闭；
+  查询非空时第二行显示当前命中的 1-based 行号与窗口化行预览（`matchPreview`），正则无效显示
+  「正则表达式无效」，无命中显示「无匹配」。`StatusBar` 同步显示 `Search n/N · Enter next`（截断 `+`、
+  无匹配、正则无效各有文案，polite live region），查询为空时不显示。
+- 纯逻辑（`terminal/search.ts`）：普通查询转义正则元字符、`.*` 按正则执行；默认不区分大小写、`Aa` 区分；
+  跳过零宽匹配；上限：查询 128 字符、1000 个命中（超限标 `truncated`）、普通模式单行 16 Ki 字符、正则模式
+  单行 2 KiB、扫描文本 2 MiB（超限标 `truncated`）；正则扫描每 256 行检查 50ms 墙钟预算并提前截断。单次
+  `exec` 本身仍不可中断（灾难性回溯为已知残余）。预览裁切使用代理对安全的 `clipTextRange`，`\r` 原地替换为
+  空格以保持偏移。
+- 交互：Enter 下一处、Shift+Enter 上一处（按钮同样环绕）；Esc 或 `✕` 关闭并把焦点归还该窗格终端。
+  搜索按窗格隔离；切换焦点窗格、新建标签、分屏、关闭面板都会关闭并重置搜索（每次打开为全新查询/档位）。
+  查询/档位变化后经 60ms 防抖在 `TerminalRef.text()` 快照（回滚 + 屏幕）上重算命中，`searchSeq` 丢弃过期
+  异步结果；不随流式输出自动刷新。`findMatches` 直接以 `indexOf("\n")` 逐行扫描并在总字符/单行上限处截断，
+  不预先拆分整份快照；每次刷新只把可检索窗口拆成 `searchLines` 供当前命中预览复用，切命中不再重拆全文。
+- 能力边界：NSH `TerminalRef` 仅提供 `text()` 文本快照，无终端网格内高亮、当前命中描边或滚动定位 API，
+  因此以浮层预览行 + 状态条计数补偿；网格内高亮与滚动定位待 NSH 上游能力或原生逃生舱。定位按设计规格
+  文字「流区右上」实现（HTML 原型 `terminal-search.html` 为底部右，已记入 `DESIGN.md` 偏差）。
+- 推迟项：移动端 app-bar 搜索入口、流式输出期间实时刷新命中、网格内高亮与滚动定位、按块元数据检索、
+  跨打开保持搜索选项、RTL 镜像专项检查。
 
 ## 输入延迟基准
 
@@ -111,9 +184,10 @@ scrollback = 1000
   输出 `keystroke_echo` 与 `shell_builtin_roundtrip` 的 min/p50/p95/p99/max/mean（每项 200 样本；各等待带超时，
   Windows 上跳过该 POSIX shell 基准）。Linux 开发宿主基线（2026-12-28）：`keystroke_echo` p50 ≈ 0.043ms、
   p99 ≈ 0.072ms；`shell_builtin_roundtrip` p50 ≈ 0.064ms、p99 ≈ 0.110ms。
-- TSX 管线（QuickJS + `Pty` + 流式 `TextDecoder` + `Terminal.write`，headless debug）：`nsh test terminal/Latency.test.tsx`
-  打印 `echo=…ms command=…ms` 平均值，并设宽松回归门禁（echo < 5ms、command < 10ms，可捕获旧的 5ms 轮询回归）；
-  基线约 echo 0.3–0.9ms、command 0.65–1.9ms。
+- TSX 管线（QuickJS + `Pty` + `OutputPipeline` + `Terminal.write`，headless debug）：`nsh test terminal/Latency.test.tsx`
+  打印 `echo_p50/p99`、`command_p50/p99`、`chunk_p50/p99`（4 KiB 纯文本 chunk，1000/200/40 样本含 warmup），
+  门禁 echo p50 < 3ms / p99 < 15ms、command p50 < 6ms / p99 < 25ms、chunk p50 < 6ms / p99 < 25ms；
+  最近一次约 echo_p50 0.26ms / p99 1.09ms、command_p50 0.62ms / p99 1.08ms、chunk64_p50 3.73ms / p99 3.85ms（单次运行，均低于门禁）。
 - 未测量：显示帧绘制（按 60Hz 一帧 ≈ 16.7ms 计，实际取决于平台合成/刷新）、Windows DirectWrite/ConPTY 真机数据
   （发布前实测）。headless 测试框架的 `keyboard.press` 自带约 100ms 调度开销，不能用于端到端延迟数字。
 
@@ -134,8 +208,8 @@ scrollback = 1000
   启动，pid 即进程组 id），避免孙进程成为孤儿；spawn 后置失败走非阻塞 `abort_spawn` 清理。Windows 目前仍只
   终止直接子进程，Job Object 留待发布前真机/Windows 阶段处理。
 - TSX 端：`TextDecoder("utf-8", { ignoreBOM: true })` 保留 BOM，流式解码跨 chunk UTF-8；OSC 标题剥离 C0/C1
-  控制、bidi 与零宽字符并按码点截断到 256 字符；默认 shell 按平台固定（Windows `powershell.exe -NoLogo`，macOS `/bin/zsh -l`，Linux
-  `/bin/bash -l`），不从宿主 env 猜 shell；Terminal 在首次 `onLayout` 后取得焦点。
+  控制、bidi 与零宽字符并按码点截断到 256 字符（最多扫描 1024 码点，相同标题不重复写 signal）；默认 shell 按平台固定（Windows `powershell.exe -NoLogo`，macOS `/bin/zsh -l`，Linux
+  `/bin/bash` + rc 或 `-l`），不从宿主 env 猜 shell；Terminal 在首次 `onLayout` 后取得焦点。
 - 已知缺口：`nsh/base` 的 `TerminalRef.write(string)` 只接受字符串。查证结果：NSH 官方
   `TerminalApi::write_bytes(&[u8])` 是 Rust-only API（`nsh.dev/elements/terminal` 标注 *(Rust)*；
   longbridge/nsh issue #3140 明确不在 JS/TS `TerminalRef` 暴露）。当前 TSX 以流式 `TextDecoder`
@@ -143,3 +217,64 @@ scrollback = 1000
   侧接线或上游提供 raw bytes API。
 - 原生 `Pty` 类目前对同一 VM 的 TSX 直接可用；在第三方/agent 插件接入前仍需宿主授权与审计边界
   （security-reviewer M1）。
+
+## 命令块适配层（OSC 133）与 bash 集成
+
+- `terminal/pump.ts` `OutputPipeline` 是终端与延迟基准共用的唯一输出管线：流式 `TextDecoder`（保留 BOM）
+  → `PasteModeTracker` → `BlockStore` → `Terminal.write`。
+- `terminal/blocks.ts`：`Osc133Parser` 流式解析 A/B/C/D（BEL/ST 终止、跨 chunk、未知/超长 OSC 丢弃），
+  `BlockStore` 维护会话命令块（默认最多 1000 块、单字段 256 KiB、会话总计 4 MiB，超预算淘汰最旧块）；
+  退出码仅接受 0–255。**OSC 133 是带内不可信协议**：块只是显示提示，不得作为审批/审计/执行证据；
+  `buildBlockContext` 输出显式带 `untrusted: true` 且裁剪 command/output。
+- `terminal/shell.ts`：`BASH_INTEGRATION_RC`（加载用户 `.bashrc`、保存标量或数组形式的 `PROMPT_COMMAND`、
+  安装 OSC 133 标记；`__scanline_precmd` 先发 `D;<ec>`，再用 `(exit "$ec")` 恢复 `$?` 运行用户钩子，最后发
+  `A` 与 prompt 的 `B` 标记，使用户钩子输出不进入命令块/提示符；赋值 wrapper 前先 `unset PROMPT_COMMAND`，
+  避免数组类型残留导致用户条目在 precmd 后再次覆盖 PS1）；
+  `createBashRcLoader` 缓存 rc 路径，写入失败（含同步异常）后重置缓存以便下一会话重试，成功 `null` 也缓存；
+  `prepareShell()` 在数据目录可用时以 `/bin/bash --rcfile <rc> -i` 启动，否则 `/bin/bash -l`；zsh/PowerShell
+  暂未集成。rc 由 Rust `ShellIntegration.writeBashRc` 写到 `<dataDir>/shell-integration/bash.rc`
+  （目录 0700（已有目录权限非 0700 时收紧）、文件 0600、`O_EXCL` 临时文件 + `fsync` + 原子 rename、拒 symlink/非本用户；已存在的文件经 fd
+  `set_permissions` 收紧且按原始字节比较，非 UTF-8 文件视为不匹配并原子重写），TSX 不需要 `fs.write` capability。
+  headless 测试引擎无数据目录，`BlocksFixture` 自行以私有 0700 随机 HOME 启动 bash，并写入数组形式
+  `PROMPT_COMMAND` 验证输出隔离。
+
+## 命令块抽屉与操作（M2 特性 13）
+
+- 能力边界：NSH `Terminal` 是单一网格，无逐 cell 访问/回放 API，设计规格 §4 的网格内块流尚不能替代终端；特性 13
+  将 `terminal/blocks.ts` 捕获的 OSC 133 块以每窗格可开关的**覆盖式抽屉**呈现（`terminal/BlocksPanel.tsx`）：
+  工具栏 `blocks` 图标按钮（`blocks-toggle-<panel>`）开关、Esc 或关闭按钮关闭；抽屉不抢终端键盘焦点（打开时仍可
+  在终端输入）。搜索打开时关闭抽屉、打开抽屉时关闭搜索；切换焦点/新建标签/分屏会关闭异面板抽屉；各窗格独立。
+- 结构：`absolute top-2 right-3 bottom-2`（compact `left-3` 铺满宽，regular `w-[380px]`），`bg-elevated` +
+  `sep-strong` + `r-input` + `p-2`；头部标题 `blocks.title` + 计数 + 关闭 `IconButton sm`；空态 `blocks.empty`；
+  列表 `Scroll`（非虚拟化；请求最近 `RECENT_BLOCKS_LIMIT = 50` 个 running/done 块，`Each` 按 block id 保留行），
+  块增加时滚到末尾；计数显示 `BlockStore.visibleCount` 的可见块总数，超过 50 显示 `50+`。
+- 块卡（沿用原型 `.block` / `.blk-*` 结构与 `--term-*` token，纯函数在 `terminal/blockView.ts`）：
+  `r-block`（12）、`border-term-sep`、`bg-term-card`；头部 `bg-term-elev` + `border-term-sep-row` + `px-2.5 py-1.5`
+  gap 8：8px 状态点（ok `bg-success` / err `bg-danger` / run `bg-warning` / idle `bg-ink-3`）、命令短标题（首行前
+  两个空白分隔 token，超 32 字符截断 `…`，空命令回退 `blocks.untitled`，mono `text-caption` 600 `term-ink`）、meta
+  （运行中 `blocks.running`；否则 `blocks.exitCode` + 耗时 ` · `，mono `text-caption` `term-ink-2`）；命令行完整命令
+  （`px-2.5 py-1.5`，展示前经 `blockCommandDisplay` 有界清洗并最多 4096 字符，超出以 `…` 截断）；输出预览前 2 行 / 最多 240 字符（`blockOutputPreview` 单遍有界扫描、最多 64 KiB 原始输入，TS 截断加 `…`，无 `-webkit-line-clamp`）；动作行
+  （`gap-1.5 px-2.5 pb-2`）：复制命令（`copy`）、复制输出（输出非空时）、重跑（`rerun`，shell 非 running、当前块
+  仍在 running，或捕获命令为多行/含控制、bidi、零宽字符时禁用）、失败块（非 0 退出码）显示「解释此失败」
+  （`sparkles`，`term-brand`；M3 前切换内联引导 `blocks.aiUnavailable`）。
+- 不可信文本与重跑（`safeText.ts`）：块标题、命令、输出预览、粘贴首行预览与复制文本在显示/复制前去除
+  C0/C1（多行保留 Tab/LF）、bidi 覆盖/隔离/行分隔符、ALM（U+061C）、零宽字符、不可见运算符/word joiner
+  （U+2060–2064）与 BOM；单行标题/标签把 Tab 转为空格。
+  展示截断统一走 `clipTextEnd`/`clipTextRange`，不会切断 UTF-16 代理对；`encodePaste` 用
+  `stripInvisibleMarks` 同步移除不可见格式标记。
+  **重跑必须确认**：点击 Rerun 打开 `PasteConfirm` 重跑态（`blocks.rerunConfirmTitle`/`Hint`/`Command`，
+  Cancel/Run，Enter 确认、Esc 取消，期间 Terminal `readOnly`），展示净化后的命令预览（最多 4096 字符，
+  超出以 `…` 截断；完整命令保留在 pending 中确认后发送）；确认后发送
+  `encodePaste(trimmed, bracketed) + "\r"`，关闭抽屉并归还终端焦点；多行或含控制/bidi/零宽字符的命令
+  （`isRerunAllowed=false`）不可重跑。`canRerun` 只是 shell 状态 + 块状态的启用提示，OSC 133 无法证明前台
+  进程不在等待 stdin，因此以确认作为授权门槛。`BlockStore` 为未变化的块缓存 `CommandBlock` 对象，
+  80ms revision tick 只重算真正变化的运行中块；块卡标题/预览/命令显示均有界（标题扫描前 4 KiB、预览前
+  64 KiB 原始输入），复制/重跑在点击时才净化完整字段。复制经 `Clipboard.writeText`（复制净化后的文本）。
+  OSC 133 为带内不可信文本：卡片仅显示提示，UI 不直接执行捕获的元数据。
+- 性能：`TerminalSession.blocksRevision` 在输出流中以 80ms 节流递增；抽屉只物化最近 N 块（`recentBlocks(limit)`）；
+  `activeState` 免物化全文用于 `canRerun`。残余：抽屉打开且运行中块持续输出时，`recentBlocks` 仍会为最新
+  运行块合并完整 output（受单块 256 KiB 上限约束）。
+- 窗格与焦点边界（`workspace.ts`）：关闭非焦点窗格时保留当前焦点窗格，并将其设为合并组的 active tab；
+  `newTab` 分屏失败时回滚新会话；确认/取消/重跑结束后由 `scheduleRefocus` 延后归还终端焦点。
+- 推迟项：设计规格 §4 的网格内块流、输入区、活动栏、块历史/块详情页（「查看详情」）、AI 解释真实回答（待 M3
+  提供方）、块搜索、重跑前清空当前输入。

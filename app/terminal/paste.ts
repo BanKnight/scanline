@@ -1,3 +1,9 @@
+import {
+  clipTextEnd,
+  sanitizeInlineText,
+  stripInvisibleMarks,
+} from "./safeText";
+
 const PASTE_START = "\x1b[200~";
 const PASTE_END = "\x1b[201~";
 // Past CSI parameter strings longer than this are ignored rather than
@@ -9,6 +15,15 @@ const MAX_CSI_INTERMEDIATES = 2;
 
 type TrackerState = "ground" | "escape" | "csi" | "osc" | "string";
 type CsiPhase = "entry" | "param" | "intermediate" | "ignore";
+
+// Bytes that matter in the ground/string states. Plain output is skipped in
+// one native regex pass instead of running the state machine per code unit.
+const GROUND_SPECIAL = /[\x18\x1a\x1b]/g;
+const OSC_SPECIAL = /[\x07\x18\x1a\x1b]/g;
+const STRING_SPECIAL = /[\x18\x1a\x1b]/g;
+// C0/C1 controls other than tab, LF and CR: dropped from pasted text.
+const DROPPED_CONTROLS = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g;
+const HAS_DROPPED_CONTROLS = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/;
 
 /**
  * Whether the program turned on bracketed paste (DECSET 2004). Follows the
@@ -32,25 +47,34 @@ export class PasteModeTracker {
 
   /** Watches program output for bracketed paste mode changes. */
   feed(chunk: string): void {
-    for (let i = 0; i < chunk.length; i += 1) {
-      const ch = chunk[i];
+    let i = 0;
+    const length = chunk.length;
+    while (i < length) {
       const code = chunk.charCodeAt(i);
       if (code === 0x18 || code === 0x1a) {
         // CAN/SUB abort any escape sequence or string from anywhere.
         this.state = "ground";
         this.resetCsi();
+        i += 1;
         continue;
       }
       if (code === 0x1b) {
         // ESC also ends OSC/DCS strings and starts a new escape sequence.
         this.resetCsi();
         this.state = "escape";
+        i += 1;
         continue;
       }
       switch (this.state) {
-        case "ground":
+        case "ground": {
+          // Plain output cannot change modes: jump to the next byte that can.
+          GROUND_SPECIAL.lastIndex = i + 1;
+          const next = GROUND_SPECIAL.exec(chunk);
+          i = next === null ? length : next.index;
           break;
-        case "escape":
+        }
+        case "escape": {
+          const ch = chunk[i];
           if (ch === "c") {
             // RIS resets terminal modes, including bracketed paste.
             this.bracketed = false;
@@ -65,16 +89,37 @@ export class PasteModeTracker {
           } else {
             this.state = "ground";
           }
+          i += 1;
           break;
+        }
         case "csi":
-          this.feedCsi(ch, code);
+          this.feedCsi(chunk[i], code);
+          i += 1;
           break;
-        case "osc":
-          if (code === 0x07) this.state = "ground";
+        case "osc": {
+          OSC_SPECIAL.lastIndex = i;
+          const next = OSC_SPECIAL.exec(chunk);
+          if (next === null) {
+            i = length;
+            break;
+          }
+          const index = next.index;
+          if (chunk.charCodeAt(index) === 0x07) {
+            this.state = "ground";
+            i = index + 1;
+          } else {
+            // ESC/CAN/SUB: let the loop head handle the state change.
+            i = index;
+          }
           break;
-        case "string":
+        }
+        case "string": {
           // DCS/SOS/PM/APC payloads are consumed until ESC/CAN/SUB.
+          STRING_SPECIAL.lastIndex = i;
+          const next = STRING_SPECIAL.exec(chunk);
+          i = next === null ? length : next.index;
           break;
+        }
       }
     }
   }
@@ -191,52 +236,135 @@ export class PasteModeTracker {
   }
 }
 
-/** C0/C1 controls other than tab, LF and CR: dropped from pasted text. */
-// eslint-disable-next-line no-control-regex
-const PASTE_CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/;
+/**
+ * Removes bracketed-paste markers with the same completion-order semantics
+ * as appending one code unit at a time: a marker is dropped whenever it
+ * completes (including one formed after an earlier marker was dropped). The
+ * input is already newline-normalized; only `~` can complete a marker, so
+ * long runs between tildes are sliced in one operation instead of scanned
+ * per code unit.
+ */
+function stripPasteMarkers(body: string): string {
+  if (!body.includes("~")) return body;
+  const chunks: string[] = [];
+  let pending = "";
+  let position = 0;
+  while (true) {
+    const tilde = body.indexOf("~", position);
+    const end = tilde === -1 ? body.length : tilde + 1;
+    const segment = body.slice(position, end);
+    if (segment.length > 0) {
+      if (pending.length > 0 && segment.length >= 6) {
+        // The last 6 chars all lie inside this segment, so pending cannot
+        // take part in a marker spanning the boundary.
+        chunks.push(pending);
+        pending = "";
+      }
+      let combined = pending.length === 0 ? segment : pending + segment;
+      if (combined.endsWith(PASTE_START) || combined.endsWith(PASTE_END)) {
+        combined = combined.slice(0, -6);
+      }
+      if (combined.length > 5) {
+        chunks.push(combined.slice(0, combined.length - 5));
+        pending = combined.slice(combined.length - 5);
+      } else {
+        pending = combined;
+      }
+    }
+    if (tilde === -1) break;
+    position = end;
+  }
+  if (pending.length > 0) chunks.push(pending);
+  return chunks.join("");
+}
 
 /**
  * Encodes clipboard text as program input, matching NSH Terminal's own
  * paste path: line breaks become Enter (`\r`), pasted bracketed-paste
  * markers are dropped so clipboard content cannot end the paste early,
- * and stray control characters (ESC, Ctrl-C, DEL, C1) are dropped too so
- * an unbracketed paste cannot execute hidden keys.
+ * stray control characters (ESC, Ctrl-C, DEL, C1) are dropped so an
+ * unbracketed paste cannot execute hidden keys, and invisible bidi/zero-width
+ * marks are dropped so the sent bytes match the sanitized confirmation
+ * preview.
  */
 export function encodePaste(text: string, bracketed: boolean): string {
-  // Strip pasted markers as each one completes, so one that dropping
-  // another joins up (`ESC[20` + marker + `0~`) goes too.
-  let body = "";
-  const chars = Array.from(text);
-  for (let i = 0; i < chars.length; i += 1) {
-    const ch = chars[i];
-    if (ch === "\r") {
-      if (chars[i + 1] === "\n") i += 1;
-      body += "\r";
-    } else if (ch === "\n") {
-      body += "\r";
-    } else {
-      body += ch;
-    }
-    if (
-      body.length >= PASTE_END.length &&
-      (body.endsWith(PASTE_START) || body.endsWith(PASTE_END))
-    ) {
-      body = body.slice(0, -PASTE_END.length);
-    }
-  }
+  // Match the original sequential behavior: line breaks are normalized
+  // before markers are stripped, then dropped controls and invisible marks
+  // are filtered out. Each step is skipped when its trigger character is
+  // absent so a typical printable paste only pays for the checks it needs.
+  const normalized =
+    text.includes("\r") || text.includes("\n")
+      ? text.replace(/\r\n|\n/g, "\r")
+      : text;
+  const body = normalized.includes("~")
+    ? stripPasteMarkers(normalized)
+    : normalized;
+  const filtered = HAS_DROPPED_CONTROLS.test(body)
+    ? body.replace(DROPPED_CONTROLS, "")
+    : body;
+  const clean = stripInvisibleMarks(filtered);
+  return bracketed ? PASTE_START + clean + PASTE_END : clean;
+}
 
-  let out = bracketed ? PASTE_START : "";
-  const sanitized = Array.from(body);
-  for (let i = 0; i < sanitized.length; i += 1) {
-    const ch = sanitized[i];
-    if (ch === "\r") {
-      if (sanitized[i + 1] === "\n") i += 1;
-      out += "\r";
-    } else if (ch === "\n") {
-      out += "\r";
-    } else if (ch === "\t" || !PASTE_CONTROL.test(ch)) {
-      out += ch;
+const LINE_BREAK = /[\r\n]/;
+/** Longest first-line preview shown in the paste confirmation overlay. */
+export const MAX_PASTE_PREVIEW_CHARS = 120;
+/** Line counting stops after this many input code units (huge pastes). */
+const MAX_PASTE_SCAN_CHARS = 1024 * 1024;
+
+export interface PasteSummary {
+  /** Number of lines (a trailing line break counts as an empty last line). */
+  lines: number;
+  /** First line, clipped to `MAX_PASTE_PREVIEW_CHARS`. */
+  firstLine: string;
+}
+
+/**
+ * Design spec §4 paste protection: any line break in pasted content asks
+ * for confirmation, so a multi-line paste cannot run or bury the prompt
+ * without the user seeing what it holds.
+ */
+export function needsPasteConfirmation(text: string): boolean {
+  return LINE_BREAK.test(text);
+}
+
+/**
+ * Line count and first-line preview for the paste confirmation overlay.
+ * Scans at most the first MiB so a huge clipboard cannot stall the UI;
+ * `lines` is a lower bound for text past the scan window.
+ */
+export function pasteSummary(text: string): PasteSummary {
+  if (text.length === 0) return { lines: 0, firstLine: "" };
+  const breakIndex = text.search(LINE_BREAK);
+  const rawFirst = breakIndex === -1 ? text : text.slice(0, breakIndex);
+  // Bound the sanitizer work on a huge first line, then strip controls/bidi/
+  // zero-width marks so the preview matches what paste will actually run.
+  const scanLength = MAX_PASTE_PREVIEW_CHARS * 8;
+  const scan = clipTextEnd(rawFirst, scanLength);
+  const cleanFirst = sanitizeInlineText(scan);
+  const clippedFirst = clipTextEnd(cleanFirst, MAX_PASTE_PREVIEW_CHARS);
+  const firstLine =
+    cleanFirst.length > clippedFirst.length
+      ? `${clippedFirst}…`
+      : cleanFirst.length > 0 && rawFirst.length > scan.length
+        ? `${cleanFirst}…`
+        : cleanFirst;
+  const limit = Math.min(text.length, MAX_PASTE_SCAN_CHARS);
+  const lineScan = text.length > limit ? text.slice(0, limit) : text;
+  let lines = 1;
+  let i = 0;
+  while (i < lineScan.length) {
+    const cr = lineScan.indexOf("\r", i);
+    const nl = lineScan.indexOf("\n", i);
+    if (cr === -1 && nl === -1) break;
+    if (cr !== -1 && (nl === -1 || cr < nl)) {
+      lines += 1;
+      i = cr + 1;
+      if (i < lineScan.length && lineScan.charCodeAt(i) === 0x0a) i += 1;
+    } else {
+      lines += 1;
+      i = nl + 1;
     }
   }
-  return bracketed ? out + PASTE_END : out;
+  return { lines, firstLine };
 }
