@@ -2,7 +2,7 @@
 
 本目录始终保存最新版本的真实渲染截图。UI 改动后必须刷新、查看并随改动同步（约定见 `AGENTS.md`「关键约定」）。
 
-> 采集环境：Linux 无头 GTK 开发宿主（`xvfb-run` + `nsh test --target linux --headless`），最后刷新 2026-12-30（共 18 张）。
+> 采集环境：Linux 无头 GTK 开发宿主（`xvfb-run` + `nsh test --target linux --headless`），最后刷新 2026-12-30（共 18 张；终端面默认带 CRT 扫描线叠层 `scanlines`，特性 23）。
 > 截图只证明 Linux GTK 开发宿主的渲染，不能替代 Windows 真机验收（见 `docs/gtd/waiting.md`）。
 > 采集脚本会先在终端执行清洁命令（`PS1='scanline$ '`、清空 `PROMPT_COMMAND`、OSC 标题设为 `Scanline`、`clear`），
 > 因此仓库里的截图不含构建机的用户名/主机名提示符或窗口标题。

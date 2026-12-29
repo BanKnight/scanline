@@ -1,7 +1,13 @@
 import { expect, test } from "nsh/test";
 
+import baseTheme from "../theme.json";
 import { CRT_THEMES, type CrtTheme } from "../settings/config";
-import { crtCursorSpec, crtPalette, crtThemeOverrides } from "./crt";
+import {
+  crtCursorSpec,
+  crtPalette,
+  crtThemeOverrides,
+  scanlineOverlayGradient,
+} from "./crt";
 
 test("each CRT theme supplies its identity-slot cursor and native blink", () => {
   const expected: Record<CrtTheme, number> = {
@@ -38,4 +44,13 @@ test("CRT palette remaps term and ANSI 0-15 with term equal to ansi-0", () => {
   expect(crtPalette("ice").background).toBe("#080D11");
   expect(crtPalette("ice").ansi[6]).toBe("#6FE3F5");
   expect(crtThemeOverrides("phosphor")).toEqual({});
+});
+
+test("scanline overlay matches the prototype gradient using the shadow token", () => {
+  const theme = (baseTheme as { cssVars: { theme: Record<string, string> } })
+    .cssVars.theme["shadow-color"];
+  expect(theme).toBe("#000000");
+  expect(scanlineOverlayGradient(theme)).toBe(
+    "repeating-linear-gradient(0deg, transparent 0 2px, color-mix(in srgb, #000000 16%, transparent) 2px 3px)",
+  );
 });

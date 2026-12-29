@@ -7,7 +7,17 @@ Every value in `app/theme.json` maps to those tokens; presentation code uses sem
 ## Targets
 
 - Desktop primary (Windows delivery target; Linux headless dev verification), compact pointer density.
-- Terminal surface is always dark (`bg-term`), in both appearances. The default Phosphor CRT palette comes from
+- Terminal surface is always dark (`bg-term`), in both appearances. The CRT scanline overlay (feature 23) is
+  on by default (`scanline.toml` `scanlines = true`, flat or `[appearance]`): `TerminalPane` renders an
+  `absolute inset-0`, `pointerEvents: "none"` `View` (`scanlines-<panel>`) above the terminal surface and
+  below the focus ring/ghost/search/drawer surfaces, using the prototype `themes-tryon.html` `.scan` gradient
+  `repeating-linear-gradient(0deg, transparent 0 2px, color-mix(in srgb, <shadow-color> 16%, transparent) 2px 3px)`
+  via NSH `backgroundImage` (`scanlineOverlayGradient` in `terminal/crt.ts`). `shadow-color` (`#000000`) is
+  mirrored from `tokens.json`'s constant semantic token; no raw color literal is used. Turning `scanlines`
+  off removes the layer for pure rendering; live config reload toggles it without remounting the session.
+  Roadmap deviation: feature 23 anticipated a desktop custom-renderer escape hatch, but NSH's native
+  `backgroundImage` supports the repeating gradient and `color-mix()` directly, so no native renderer was
+  added; amber/ice chrome (including scanline tint remap) still lacks tokens. The default Phosphor CRT palette comes from
   `theme.json`; Amber CRT and Ice CRT are selectable (`scanline.toml` `theme`, tests/previews) and remap only
   the terminal surface (`term`) and ANSI 0–15 exactly as `scanline-uiux/src/tokens.json` `$amber`/`$ice`
   specify (`crtThemeOverrides` in `terminal/crt.ts`, with `term === ansi-0`). Chrome tokens and direct
@@ -26,11 +36,11 @@ Every value in `app/theme.json` maps to those tokens; presentation code uses sem
 - Language: every user-visible string comes from `locales/app.yml` through `nsh/i18n` `t()`; currently
   `en` and `zh-CN`, following the user's preferred languages (`setLocale` overrides). Brand names
   (`Scanline`, `Phosphor CRT` / `Amber CRT` / `Ice CRT`) and OS/PTY error text stay as returned.
-- Configuration file: `<dataDir>/scanline.toml` (optional; polling reload) sets theme, font family/size,
-  line height and scrollback. Unknown keys/tables are ignored; invalid edits keep the last valid config.
-  Theme/font/size/line-height apply live to the current session; NSH `Terminal` reads its `scrollback`
-  capacity once when creating the emulator, so a scrollback edit applies on the next mount without
-  disturbing the session.
+- Configuration file: `<dataDir>/scanline.toml` (optional; polling reload) sets theme, scanlines, font
+  family/size, line height and scrollback. Unknown keys/tables are ignored; invalid edits keep the last
+  valid config. Theme/scanlines/font/size/line-height apply live to the current session; NSH `Terminal`
+  reads its `scrollback` capacity once when creating the emulator, so a scrollback edit applies on the
+  next mount without disturbing the session.
 
 ## Theme tokens (`app/theme.json`)
 
@@ -43,6 +53,8 @@ Every value in `app/theme.json` maps to those tokens; presentation code uses sem
   always-dark terminal surface stay ≥ 6:1 in both appearances (light `brand #17A24A` on `term-elev` is
   only ~4.7:1 and drops below 4.5:1 over `brand-tint`). `on-success` is the closest deep-green token the design source has to
   an on-brand ink; it is used for the glyph on the `brand` title-bar tile (tokens have no `c-on-brand`).
+  `shadow-color` (`#000000`) is mirrored from `tokens.json` semantic (constant) for the scanline overlay
+  and prototype shadows.
 - Radii: `r-card`, `r-btn`, `r-input`, `r-block`, `r-seg`, `r-chip`, `r-pill`, `r-capsule`, `r-glyph`.
   `r-glyph` (5px) comes from the caption bar glyph in `components.css`; `r-card` (16px) from `tokens.json`.
 - Components: `captionbar-h` 36, `tabstrip-h` 38, `statusbar-h` 28, `rail-w` 48, `sidebar-w` 220,
@@ -498,6 +510,7 @@ request still passes the feature-20 trust gate. The surfaces follow the design a
 | Paste confirm buttons | Cancel (`secondary`) / Paste (`primary`) share `Button` hover/press/focus transitions | same `Button` transition list |
 | Terminal cursor | Theme-family `crtCursorSpec`: block cursor colored from the identity slot (phosphor `ansi-2`, amber `ansi-3`, ice `ansi-6` via `cursorClass`), native blink while focused; unfocused pane dims to 35% | `cursorBlink`; Terminal disables blink under reduced motion |
 | Terminal surface | `px-3 py-2` inset inside `bg-term`; fills remaining height | static layout |
+| CRT scanline overlay | `scanlines` on renders the static 1px/3px repeating gradient over the terminal surface; live config toggle mounts/unmounts the layer in place | static; no animation (`If` mount/unmount); `pointerEvents: none`; reduced motion unaffected |
 | CRT theme change (phosphor/amber/ice) | Whole-app palette swap (`setTheme` with full `theme.json` merge); status label updates in place | no motion; instant recolor |
 | Config reload (font/size/line-height/theme) | Terminal reflows and PTY resizes on the next layout; scrollback capacity stays until next mount | instant; no session restart |
 | Selection copy / context-menu paste | Clipboard write on release; bracketed paste text enters at the cursor | no motion; terminal owns selection and cursor |
@@ -531,7 +544,7 @@ request still passes the feature-20 trust gate. The surfaces follow the design a
 | Block drawer status filter | Filter menu opens from the header; selecting a state filters cards and swaps the empty state/label in place | `Menu` popup transition; instant list binding |
 | Agent pane compact back | `‹ Close` or Esc returns to the terminal in one step; header and cover unmount | instant (`If`); `min-h-[44px]` compact target |
 
-Verification: inspect the running shell in light and dark (plus amber/ice screenshots), hover/press/focus
+Verification: inspect the running shell in light and dark (plus amber/ice screenshots) with scanlines on and off, hover/press/focus
 controls, resize the window (regular and compact), switch locale (`zh-CN`), open/close/switch tabs, split
 and mirror panes (focus ring, 4-pane cap, merge on close), open search with `Ctrl+F`, type a query, toggle
 `Aa`/`.*`, step matches with Enter/Shift+Enter and the buttons, close with Esc and confirm typing reaches

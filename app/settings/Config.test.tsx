@@ -36,6 +36,24 @@ theme = "ice"
   });
 });
 
+test("parses scanlines in flat or appearance form and defaults to on", () => {
+  expect(DEFAULT_CONFIG.scanlines).toBe(true);
+  const grouped = parseConfigToml(`[appearance]
+scanlines = false
+`);
+  expect(grouped.errors).toEqual([]);
+  expect(grouped.overrides).toEqual({ scanlines: false });
+  const flat = parseConfigToml(`scanlines = true\n`);
+  expect(flat.errors).toEqual([]);
+  expect(flat.overrides).toEqual({ scanlines: true });
+  const invalid = parseConfigToml(`[appearance]\nscanlines = "yes"\n`);
+  expect(invalid.errors.length).toBe(1);
+  expect(invalid.errors[0].key).toBe("appearance.scanlines");
+  expect(invalid.errors[0].message).toContain("expected true or false");
+  expect(mergeConfig(DEFAULT_CONFIG, { scanlines: false }).scanlines).toBe(false);
+  expect(mergeConfig(DEFAULT_CONFIG, {}).scanlines).toBe(true);
+});
+
 test("ignores unknown keys and tables for forward compatibility", () => {
   const parsed = parseConfigToml(`
 theme = "phosphor"

@@ -27,6 +27,7 @@ let appliedTheme: AppConfig["theme"] | null = null;
 function sameConfig(a: AppConfig, b: AppConfig): boolean {
   return (
     a.theme === b.theme &&
+    a.scanlines === b.scanlines &&
     a.fontFamily === b.fontFamily &&
     a.fontSize === b.fontSize &&
     a.lineHeight === b.lineHeight &&

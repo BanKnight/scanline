@@ -45,6 +45,17 @@ function SettingsFixture() {
             onPress={() => selectTheme("phosphor")}
           />
           <Button
+            label="scanlines-toggle"
+            testID="scanlines-toggle"
+            size="sm"
+            onPress={() =>
+              config.update((current) => ({
+                ...current,
+                scanlines: !current.scanlines,
+              }))
+            }
+          />
+          <Button
             label="font-large"
             testID="font-large"
             size="sm"

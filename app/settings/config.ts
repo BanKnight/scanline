@@ -102,6 +102,8 @@ export const DEFAULT_AI_CONFIG: Readonly<AiConfig> = {
 /** The terminal preferences read from `scanline.toml`. `null` means unused. */
 export interface AppConfig {
   theme: CrtTheme;
+  /** CRT scanline overlay on terminal surfaces (default on per prototype). */
+  scanlines: boolean;
   fontFamily: string | null;
   fontSize: number | null;
   lineHeight: number | null;
@@ -112,6 +114,7 @@ export interface AppConfig {
 
 export const DEFAULT_CONFIG: Readonly<AppConfig> = {
   theme: "phosphor",
+  scanlines: true,
   fontFamily: null,
   fontSize: null,
   lineHeight: null,
@@ -122,6 +125,7 @@ export const DEFAULT_CONFIG: Readonly<AppConfig> = {
 
 export interface ConfigOverrides {
   theme?: CrtTheme;
+  scanlines?: boolean;
   fontFamily?: string | null;
   fontSize?: number | null;
   lineHeight?: number | null;
@@ -180,6 +184,7 @@ const UNSAFE_TEXT =
 
 const FLAT_KEYS: Record<string, ConfigKey> = {
   theme: "theme",
+  scanlines: "scanlines",
   font_family: "fontFamily",
   font_size: "fontSize",
   line_height: "lineHeight",
@@ -198,12 +203,16 @@ const AI_SECTION_KEYS: Record<string, keyof AiConfig> = {
 
 type ConfigKey = keyof Pick<
   AppConfig,
-  "theme" | "fontFamily" | "fontSize" | "lineHeight" | "scrollback"
+  "theme" | "scanlines" | "fontFamily" | "fontSize" | "lineHeight" | "scrollback"
 >;
 
 function keyFor(section: string, key: string): ConfigKey | null {
   if (section === "") return FLAT_KEYS[key] ?? null;
-  if (section === "appearance") return key === "theme" ? "theme" : null;
+  if (section === "appearance") {
+    if (key === "theme") return "theme";
+    if (key === "scanlines") return "scanlines";
+    return null;
+  }
   if (section === "terminal") {
     if (key === "font_family") return "fontFamily";
     if (key === "font_size") return "fontSize";
@@ -854,6 +863,15 @@ export function parseConfigToml(text: string): ConfigParseResult {
       return;
     }
 
+    if (canonical === "scanlines") {
+      if (value.kind !== "bool") {
+        pushError({ line: lineNo, key: qualified, message: "expected true or false" });
+        return;
+      }
+      overrides.scanlines = value.value;
+      return;
+    }
+
     if (canonical === "fontFamily") {
       if (value.kind !== "string") {
         pushError({ line: lineNo, key: qualified, message: "expected a font family string" });
@@ -1002,6 +1020,8 @@ export function mergeConfig(
 ): AppConfig {
   return {
     theme: overrides.theme ?? base.theme,
+    scanlines:
+      overrides.scanlines !== undefined ? overrides.scanlines : base.scanlines,
     fontFamily: overrides.fontFamily !== undefined ? overrides.fontFamily : base.fontFamily,
     fontSize: overrides.fontSize !== undefined ? overrides.fontSize : base.fontSize,
     lineHeight: overrides.lineHeight !== undefined ? overrides.lineHeight : base.lineHeight,

@@ -42,7 +42,11 @@ import type { PaneDirection } from "./layout";
 import { ApprovalOverlay } from "./ApprovalOverlay";
 import { BlockDetail } from "./BlockDetail";
 import { BlocksPanel } from "./BlocksPanel";
-import { crtCursorSpec, type CrtCursorSpec } from "./crt";
+import {
+  crtCursorSpec,
+  scanlineOverlayGradient,
+  type CrtCursorSpec,
+} from "./crt";
 import { Palette } from "./Palette";
 import { PasteConfirm } from "./PasteConfirm";
 import { SearchOverlay } from "./SearchOverlay";
@@ -440,6 +444,10 @@ function TerminalPane(props: TerminalPaneProps) {
   const cursorClass = computed(
     () => `${props.cursorSpec().className} ${focused() ? "" : "opacity-35"}`,
   );
+  const scanlines = computed(() => props.config().scanlines);
+  const scanlineImage = computed(() =>
+    scanlineOverlayGradient(token("shadow-color")),
+  );
   const ghostVisible = computed(
     () =>
       focused() &&
@@ -558,6 +566,16 @@ function TerminalPane(props: TerminalPaneProps) {
           />
         </View>
       </Surface>
+      <If when={scanlines()}>
+        <View
+          class="absolute inset-0"
+          style={{
+            pointerEvents: "none",
+            backgroundImage: scanlineImage(),
+          }}
+          testID={`scanlines-${props.panelId}`}
+        />
+      </If>
       <If when={focused()}>
         <View
           class="absolute inset-0"

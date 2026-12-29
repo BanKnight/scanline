@@ -35,13 +35,14 @@ test("applies scanline.toml edits live and keeps the last valid config", async (
     expect(appConfigErrors()).toEqual([]);
     expect(poll).not.toBe(null);
 
-    text = `theme = "amber"${NL}font_size = 18${NL}scrollback = 500${NL}`;
+    text = `theme = "amber"${NL}font_size = 18${NL}scrollback = 500${NL}[appearance]${NL}scanlines = false${NL}`;
     const trigger = poll!;
     trigger();
     await flush();
     expect(appConfig()).toEqual({
       ...DEFAULT_CONFIG,
       theme: "amber",
+      scanlines: false,
       fontSize: 18,
       scrollback: 500,
     });
@@ -51,6 +52,7 @@ test("applies scanline.toml edits live and keeps the last valid config", async (
     trigger();
     await flush();
     expect(appConfig().theme).toBe("amber");
+    expect(appConfig().scanlines).toBe(false);
     expect(appConfig().fontSize).toBe(18);
     expect(appConfigErrors().length).toBe(1);
     expect(appConfigErrors()[0].line).toBe(2);

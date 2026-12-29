@@ -34,6 +34,7 @@
       "term-font-size": "13px",
       "term-line-height": "18px",
       "scrollback-default": "1000",
+      "shadow-color": "#000000",
       "text-large-title": "30px",
       "text-large-title--line-height": "42px",
       "text-title": "17px",

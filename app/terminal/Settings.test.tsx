@@ -22,6 +22,16 @@ test("switches CRT themes and applies terminal font settings live", async () => 
   });
   await app.waitUntil(() => app.texts().includes("Running"), { timeout: 10000 });
   expect(app.texts()).toContain("Phosphor CRT");
+  // Scanlines are on by default and toggle live without remounting the session.
+  expect(app.shows("id:scanlines-terminal")).toBe(true);
+  await app.press("id:scanlines-toggle");
+  await app.waitUntil(() => !app.shows("id:scanlines-terminal"), {
+    timeout: 5000,
+  });
+  await app.press("id:scanlines-toggle");
+  await app.waitUntil(() => app.shows("id:scanlines-terminal"), {
+    timeout: 5000,
+  });
 
   // Print ANSI red/green segments; the format splits the words so only the
   // terminal output (not the echoed command) contains REDTEST/GREENTEST.

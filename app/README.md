@@ -69,6 +69,7 @@ TSX 改动热更新；Rust 改动会重新编译 crate 并重启应用。Rust �
 ```toml
 # 扁平写法
 theme = "phosphor"        # phosphor | amber | ice
+scanlines = true          # CRT 扫描线叠层（默认 true；false = 纯净渲染）
 font_family = "JetBrains Mono"
 font_size = 13            # 6..72
 line_height = 18          # 8..96；小于字号时运行时取字号
@@ -79,6 +80,7 @@ scrollback = 1000         # 0..100000，0 表示不留回滚
 # 等价分组写法
 [appearance]
 theme = "amber"
+scanlines = false
 
 [terminal]
 font_family = "JetBrains Mono"
@@ -111,8 +113,9 @@ command = "ls -la"
 name = "alice"
 ```
 
-- 轮询周期 1000ms；保存后自动生效，不重启会话：字体/字号/行高与 CRT 主题即时应用到当前终端，滚动缓冲容量
-  由 NSH `Terminal` 在创建 emulator 时读取一次，因此 `scrollback` 变更在下一次终端挂载生效（当前会话不被中断）。
+- 轮询周期 1000ms；保存后自动生效，不重启会话：字体/字号/行高、CRT 主题与 `scanlines` 即时应用到当前终端，
+  滚动缓冲容量由 NSH `Terminal` 在创建 emulator 时读取一次，因此 `scrollback` 变更在下一次终端挂载生效
+  （当前会话不被中断）。`scanlines` 为布尔值（扁平 key 或 `[appearance]` 下均可），非 true/false 报错并保留上一份有效配置。
 - 解析/校验错误不会应用：保留上一份有效配置，错误经 `console.warn` 输出并在 `appConfigErrors` 暴露；修好后自动恢复；读取错误恢复后即使文件内容未变也会重新解析并清除旧错误。
 - 文件防护：只接受常规文件（拒绝符号链接、目录等），最大 64 KiB；解析限制 2000 行（不计末尾换行产生的空行）、单行 4096 字符、最多显示 50 条错误；错误消息中的不可信值（含未知转义）经统一清洗并截断到 64 字符，清理控制字符/bidi/零宽字符。字体家族拒绝 C0/C1 控制、bidi、零宽与行/段分隔符。
 - 字体/行高/滚动缓冲未配置（`null`）时回退到 `theme.json` 的 `term-font-size` / `term-line-height` / `scrollback-default`。
@@ -120,6 +123,17 @@ name = "alice"
 - 片段：`[snippets.<id>]` 最多 50 个，`id` 1..64 标识符字符且拒绝保留原型名（`__proto__` / `prototype` / `constructor`），`name` 1..128，`command` 1..512 单行可打印字符（可含 `{{param}}`，最多 20 个参数、参数名 ≤32 且拒绝保留原型名、默认值 ≤200；默认值只读 own 属性，不继承原型）。同一 section 内的其他标识符 key 是该参数的默认值；`name`/`command` 作为模板参数时，在 `[snippets.<id>.defaults]` 子表里写默认值（该表只含参数默认值，不允许 `name`/`command` 元数据覆盖）。未知字段忽略，非法模板/参数在解析期报错，不应用到运行配置。`TerminalScreen` 的默认 `snippets` 为空，测试夹具与 `M3App` 注入示例片段。
 
 ## CRT 主题族与光标（M2 特性 19）
+
+- **扫描线滤镜（M4 特性 23）**：`terminal/crt.ts` 的 `scanlineOverlayGradient(shadowColor)` 生成原型
+  `themes-tryon.html` `.scan` 同款 CSS：`repeating-linear-gradient(0deg, transparent 0 2px,
+  color-mix(in srgb, <shadow-color> 16%, transparent) 2px 3px)`；`app/theme.json` 从 `tokens.json`
+  语义项补入恒定 `shadow-color: #000000`（表现层无 raw 色值，叠层经 token 注入）。`TerminalPane` 在终端表面之上渲染
+  `absolute inset-0`、`pointerEvents: "none"` 的叠层（`testID="scanlines-<panel>"`），受 `scanlines`
+  配置控制（默认 `true`，`false` 为纯净渲染；热重载即时显示/隐藏，不重挂会话）。叠层位于焦点描边、
+  ghost、搜索、抽屉与审批等浮层之下，不拦截点击/选择/输入。实现直接使用 NSH View 的
+  `backgroundImage` 渐变（原生支持 `repeating-linear-gradient` 与 `color-mix()`），因此未走路线图原定的
+  「桌面自定义渲染器组件原生逃生舱」——已记入 `app/DESIGN.md` 偏差；三套主题共用恒定 `shadow-color`
+  （与原型一致，amber/ice chrome 重映射仍待 token）。`Crt.test.tsx` 覆盖渐变字符串。
 
 - `terminal/crt.ts` 维护 phosphor（`theme.json` 原样）/ amber / ice 三套主题：`crtThemeOverrides(theme)`
   （phosphor 为 `{}`，amber/ice 为 `term` + `ansi-0..15`，且 `term === ansi-0`，16 槽互不重复）供

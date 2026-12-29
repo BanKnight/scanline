@@ -120,6 +120,16 @@ export function applyCrtTheme(theme: CrtTheme): void {
   setTheme(buildTheme(theme));
 }
 
+/**
+ * The scanline overlay from `themes-tryon.html` `.scan`: 1px dark line every
+ * 3px (`repeating-linear-gradient(0deg, transparent 0 2px, color-mix(...) 2px 3px)`).
+ * The shadow color comes from the theme's `shadow-color` token, never a raw
+ * literal.
+ */
+export function scanlineOverlayGradient(shadowColor: string): string {
+  return `repeating-linear-gradient(0deg, transparent 0 2px, color-mix(in srgb, ${shadowColor} 16%, transparent) 2px 3px)`;
+}
+
 /** For tests and screenshots: the exact token overrides of a CRT theme. */
 export function crtPalette(theme: CrtColorTheme): Readonly<CrtPalette> {
   return CRT_PALETTES[theme];

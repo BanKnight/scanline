@@ -3,6 +3,18 @@
 > 项目变更 / 交付 / 规则进化的**唯一流水账**（倒序追加）。
 > 当前状态快照见 [STATUS.md](STATUS.md)；待办见 [gtd/next-actions.md](gtd/next-actions.md)；会话交接见 [handoff/current.md](handoff/current.md)。
 
+## 2026-12-30 — 📺 M4 Beta 特性 23「CRT 扫描线滤镜」：扫描线叠层与 `scanlines` 配置
+
+- **范围**：M4 Beta 第一步收尾特性 23——CRT 扫描线滤镜；按用户「不间断开发、每里程碑推送」在 `main` 连续实现并直接提交推送。设计依据 `design_spec §3.2`（质感/扫描线 switch）、`themes-tryon.html` `.scan` 与 `settings-appearance.html`（扫描线开关落 `scanline.toml`，原型默认开启）。
+- **Token 与渐变（`app/theme.json`、`app/terminal/crt.ts`）**：`theme.json` 从 `tokens.json` 语义项补入恒定 `shadow-color: #000000`（presentation 无 raw 色值）；`scanlineOverlayGradient(shadowColor)` 生成原型 `.scan` 同款 `repeating-linear-gradient(0deg, transparent 0 2px, color-mix(in srgb, <shadow-color> 16%, transparent) 2px 3px)`。
+- **终端叠层（`app/terminal/TerminalScreen.tsx`）**：`TerminalPane` 在终端表面之上渲染 `absolute inset-0`、`pointerEvents: "none"` 的 `View`（`testID="scanlines-<panel>"`），位于焦点描边、ghost、搜索、块抽屉、审批等浮层之下；`backgroundImage` 由 `token("shadow-color")` 注入，不拦截点击/文本选择/输入；每个分屏窗格各自覆盖自身终端面（regular 分屏与 compact 单窗格均正确）。
+- **配置（`app/settings/config.ts`、`runtime.ts`）**：`AppConfig.scanlines: boolean`（默认 `true`），支持扁平 `scanlines` 与 `[appearance] scanlines`；非布尔报错 `expected true or false` 并保留上一份有效配置；`mergeConfig` 与 `sameConfig` 同步，热重载即时显示/隐藏叠层且不重挂会话。
+- **路线图偏差**：路线图特性 23 原定「Web 端 CSS 叠层先行；桌面走自定义渲染器组件（原生组件逃生舱）」；实际 NSH `View.backgroundImage` 原生支持 CSS 重复渐变与 `color-mix()`（GTK 截图与像素校验确认 1px/3px 周期），故无需新增原生自定义渲染器——偏差记入 `app/DESIGN.md`。三套 CRT 主题共用恒定 `shadow-color`（与原型一致），amber/ice chrome 与扫描线色温重映射仍待 token。
+- **测试与门禁**：`Config.test.tsx` 新增扫描线解析/默认/合并/非法类型断言；`Crt.test.tsx` 新增 `theme.json` `shadow-color` token 与渐变字符串断言；`Settings.test.tsx` 断言默认显示 `scanlines-terminal` 并可实时关闭/重开；`Runtime.test.tsx` 覆盖 `[appearance] scanlines = false` 热重载。全量 `nsh check` 通过、`nsh build` 无 warning（476.2 KB js / 1.3 MB bytecode / 23 assets）、`nsh test` **183 项（182 通过 + 1 跳过 release 延迟基准）**；`.visual/Capture.test.tsx` 13 项通过，18 张 GTK 截图刷新并查看（终端面含默认扫描线）。
+- **文档同步**：`app/README.md`（配置 + 特性 23 小节）、`app/DESIGN.md`（Targets、Theme tokens、Motion inventory、Verification 与偏差）、`docs/STATUS.md`、`docs/gtd/next-actions.md`、`docs/screenshots/README.md`、`docs/handoff/current.md`。
+- **Reviewer 结论**：code-reviewer 无阻塞缺陷（低优先级测试缺口：分屏/compact 双 pane 与 TOML 端到端热重载未单测，已记）；补 `Crt.test.tsx` 对 `theme.json` `shadow-color` token 的断言。design-reviewer 无阻塞问题（amber/ice 扫描线质感重映射属 `tokens.json` 设计源缺口，已记 README/DESIGN/STATUS/GTD；README 措辞 nit 已修）。
+- **未改动**：`.zcode/workflows/uiux-regression-qa.dwf.ts`、`scanline-uiux/`、官方 `.claude/skills/nsh/`。
+
 ## 2026-12-30 — 🤖 M4 Beta 特性 21「Agent 分屏（仅承载第三方 agent）」：五态协议、inline/global 审批分级、Agent 活动板与双锚点进度
 
 - **范围**：M4 Beta 第二步特性 21——Agent 分屏只承载第三方 CLI（Claude Code / Codex CLI），不做自家 agent；所有 agent 请求仍经特性 20 信任闸。按用户「开发加速、测试集中到里程碑收尾」指示先一次性完成实现，再统一跑全量 `nsh check` / `nsh build` / `nsh test` 与截图。
