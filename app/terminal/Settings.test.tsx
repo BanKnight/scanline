@@ -22,16 +22,9 @@ test("switches CRT themes and applies terminal font settings live", async () => 
   });
   await app.waitUntil(() => app.texts().includes("Running"), { timeout: 10000 });
   expect(app.texts()).toContain("Phosphor CRT");
-  // Scanlines are on by default and toggle live without remounting the session.
+  // The overlay reads the theme's runtime shadow token (with alpha).
+  expect(app.texts("id:shadow-token").join("")).toBe("shadow:#000000ff");
   expect(app.shows("id:scanlines-terminal")).toBe(true);
-  await app.press("id:scanlines-toggle");
-  await app.waitUntil(() => !app.shows("id:scanlines-terminal"), {
-    timeout: 5000,
-  });
-  await app.press("id:scanlines-toggle");
-  await app.waitUntil(() => app.shows("id:scanlines-terminal"), {
-    timeout: 5000,
-  });
 
   // Print ANSI red/green segments; the format splits the words so only the
   // terminal output (not the echoed command) contains REDTEST/GREENTEST.
@@ -47,6 +40,22 @@ test("switches CRT themes and applies terminal font settings live", async () => 
       app.texts().some((text) => text.includes("GREENTEST")),
     { timeout: 5000 },
   );
+
+  // Toggling scanlines live keeps the session and its output intact.
+  await app.press("id:scanlines-toggle");
+  await app.waitUntil(() => !app.shows("id:scanlines-terminal"), {
+    timeout: 5000,
+  });
+  expect(app.texts().some((text) => text.includes("REDTEST"))).toBe(true);
+  await app.type("label:Terminal", `printf 'ALIVE%s' 'LINE'${NL}`);
+  await app.waitUntil(
+    () => app.texts().some((text) => text.includes("ALIVELINE")),
+    { timeout: 5000 },
+  );
+  await app.press("id:scanlines-toggle");
+  await app.waitUntil(() => app.shows("id:scanlines-terminal"), {
+    timeout: 5000,
+  });
 
   const expectPalette = async (
     background: string,

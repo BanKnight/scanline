@@ -1,4 +1,4 @@
-import { mount, signal, View } from "nsh";
+import { mount, signal, Text, token, View } from "nsh";
 import { Window } from "nsh/desktop";
 
 import { DEFAULT_CONFIG, type AppConfig, type CrtTheme } from "../settings/config";
@@ -25,7 +25,8 @@ function SettingsFixture() {
     >
       <View class="flex-1">
         <TerminalScreen config={config} />
-        <View class="absolute right-2 top-2 flex-row gap-1">
+        <View class="absolute right-2 top-2 flex-row items-center gap-1">
+          <Text testID="shadow-token">{`shadow:${token("shadow-color")}`}</Text>
           <Button
             label="theme-amber"
             testID="theme-amber"
