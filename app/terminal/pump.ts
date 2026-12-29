@@ -1,3 +1,4 @@
+import type { ProtocolEvent } from "./agent";
 import { BlockStore } from "./blocks";
 import { PasteModeTracker } from "./paste";
 
@@ -13,7 +14,10 @@ export class OutputPipeline {
   readonly pasteMode = new PasteModeTracker();
   readonly blocks: BlockStore;
 
-  constructor(blocks: BlockStore = new BlockStore()) {
+  constructor(
+    blocks: BlockStore = new BlockStore(),
+    private readonly onProtocol?: (event: ProtocolEvent) => void,
+  ) {
     this.blocks = blocks;
   }
 
@@ -34,6 +38,18 @@ export class OutputPipeline {
   private process(text: string): void {
     if (text.length === 0) return;
     this.pasteMode.feed(text);
-    this.blocks.feed(text);
+    const items = this.blocks.feed(text);
+    const onProtocol = this.onProtocol;
+    if (onProtocol === undefined) return;
+    for (const item of items) {
+      if (item.type === "protocol") {
+        const event = item.event;
+        // Parsed OSC is untrusted terminal output; host-hook `reportProtocol`
+        // calls never carry this flag.
+        onProtocol(
+          event.kind === "agent-ask" ? { ...event, inBand: true } : event,
+        );
+      }
+    }
   }
 }

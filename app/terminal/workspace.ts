@@ -24,6 +24,15 @@ import {
   type PaneDirection,
   type SplitDirection,
 } from "./layout";
+import {
+  agentLabel,
+  effectiveAgentStatus,
+  hasAgentActivity,
+  localDayKey,
+  MAX_AGENT_TOKENS,
+  type AgentId,
+  type ProgramStatus,
+} from "./agent";
 import type { BlockAiExplain, BlockApproval } from "./blocks";
 import { historyCompletion, type InputUpdate } from "./inputLine";
 import { needsPasteConfirmation, pasteSummary } from "./paste";
@@ -87,6 +96,8 @@ const TRUST_PERSIST_DEBOUNCE_MS = 300;
 
 let workspaceSeq = 0;
 
+export type ApprovalSurface = "global" | "inline";
+
 export interface ApprovalRequest {
   panelId: string;
   /** Prompt block waiting for input when the request opened; null if none. */
@@ -100,6 +111,12 @@ export interface ApprovalRequest {
   facts: ImpactFact[];
   irreversible: boolean;
   requestedAt: number;
+  /** Where the decision UI renders: global overlay or the agent pane card. */
+  surface: ApprovalSurface;
+  /** Session whose agent asked for this command (protocol ask/instruction). */
+  agentSessionId: string | null;
+  /** Untrusted in-band OSC protocol request (never auto-runs allowlisted). */
+  channel?: "in-band";
 }
 
 export interface ApprovalRequestInput {
@@ -108,6 +125,28 @@ export interface ApprovalRequestInput {
   actor?: string;
   task?: string;
   origin?: BlockOrigin;
+  /** Show an inline card in the agent pane when the impact is safe. */
+  inline?: boolean;
+  /** Session whose agent requested the command (links the inline card). */
+  agentSessionId?: string;
+  /** Untrusted in-band OSC protocol request (never auto-runs allowlisted). */
+  channel?: "in-band";
+}
+
+/** One row of the cross-session Agent activity radar. */
+export interface AgentSummary {
+  sessionId: string;
+  panelId: string;
+  agentId: AgentId;
+  agentName: string;
+  /** Session title; empty falls back to the terminal label in the UI. */
+  sessionLabel: string;
+  status: ProgramStatus;
+  /** Latest action or the command waiting for approval. */
+  action: string;
+  awaitingCommand: string;
+  waiting: boolean;
+  agentPaneOpen: boolean;
 }
 
 export type ApprovalOutcome = "pending" | "allowed" | "refused";
@@ -204,6 +243,10 @@ export class TerminalWorkspace {
   readonly blockDetail = signal<BlockDetailTarget | null>(null);
   /** Trust toast shown after allowlist/export/restore. */
   readonly trustToast = signal<TrustToast | null>(null);
+  /** Whether the cross-session Agent activity radar overlay is open. */
+  readonly agentRadarOpen = signal(false);
+  /** Today's reported agent token usage (resets on the local calendar day). */
+  readonly tokensToday = signal(0);
 
   /** Pane showing the ghost completion strip; "" when none. */
   readonly ghostPanel = signal("");
@@ -224,6 +267,7 @@ export class TerminalWorkspace {
   private trustPersistTimer: ReturnType<typeof setTimeout> | null = null;
   private rulesDirty = false;
   private auditDirty = false;
+  private tokensDay = localDayKey(Date.now());
 
   private readonly sessions = new Map<string, TerminalSession>();
   private readonly panelSessions = new Map<string, string>();
@@ -300,7 +344,7 @@ export class TerminalWorkspace {
 
   /** Opens a new terminal session as a tab in `anchorPanel`'s group. */
   newTab(anchorPanel?: string) {
-    if (this.disposed || this.approvalRequest() !== null) return;
+    if (this.disposed || this.hasGlobalApproval()) return;
     const layout = this.layout();
     if (layout === null) return;
     const focused = this.focusedPanel();
@@ -346,7 +390,7 @@ export class TerminalWorkspace {
     direction: SplitDirection,
     mirror: boolean,
   ) {
-    if (this.disposed || this.approvalRequest() !== null) return;
+    if (this.disposed || this.hasGlobalApproval()) return;
     const layout = this.layout();
     if (layout === null) return;
     const anchor =
@@ -391,7 +435,7 @@ export class TerminalWorkspace {
 
   /** Closes one tab; the last panel spawns a fresh session so the app stays usable. */
   closePanel(panelId: string) {
-    if (this.disposed || this.approvalRequest() !== null) return;
+    if (this.disposed || this.hasGlobalApproval()) return;
     const layout = this.layout();
     if (layout === null) return;
     if (this.panelSessions.get(panelId) === undefined) return;
@@ -446,7 +490,7 @@ export class TerminalWorkspace {
    * into the neighbor (sessions survive); with one pane it closes that tab.
    */
   closePane(panelId: string) {
-    if (this.disposed || this.approvalRequest() !== null) return;
+    if (this.disposed || this.hasGlobalApproval()) return;
     const layout = this.layout();
     if (layout === null) return;
     const closingGroup = findGroup(layout.center, panelId);
@@ -477,7 +521,7 @@ export class TerminalWorkspace {
 
   /** Makes `panelId` its group's active tab and the focused pane. */
   selectPanel(panelId: string) {
-    if (this.disposed || this.approvalRequest() !== null) return;
+    if (this.disposed || this.hasGlobalApproval()) return;
     const layout = this.layout();
     if (layout === null || findGroup(layout.center, panelId) === null) return;
     const next = selectPanelInLayout(layout, panelId);
@@ -487,7 +531,7 @@ export class TerminalWorkspace {
 
   /** Alt+1..9: switches to 0-based tab `index` in the focused pane. */
   selectTabIndex(index: number) {
-    if (this.disposed || this.approvalRequest() !== null) return;
+    if (this.disposed || this.hasGlobalApproval()) return;
     const layout = this.layout();
     if (layout === null) return;
     const group = findGroup(layout.center, this.focusedPanel());
@@ -499,7 +543,7 @@ export class TerminalWorkspace {
 
   /** Ctrl+Tab: cycles the focused pane's tabs. */
   cycleTab(delta: 1 | -1) {
-    if (this.disposed || this.approvalRequest() !== null) return;
+    if (this.disposed || this.hasGlobalApproval()) return;
     const layout = this.layout();
     if (layout === null) return;
     const group = findGroup(layout.center, this.focusedPanel());
@@ -515,7 +559,7 @@ export class TerminalWorkspace {
 
   /** Alt+arrows: moves focus to the active panel of the pane in `direction`. */
   focusPane(direction: PaneDirection) {
-    if (this.disposed || this.approvalRequest() !== null) return;
+    if (this.disposed || this.hasGlobalApproval()) return;
     const layout = this.layout();
     if (layout === null || groupCount(layout) <= 1) return;
     const target = focusDirection(layout, this.focusedPanel(), direction);
@@ -525,7 +569,7 @@ export class TerminalWorkspace {
 
   /** Focuses a pane's active panel without changing the tab layout. */
   focusPanel(panelId: string) {
-    if (this.disposed || this.approvalRequest() !== null) return;
+    if (this.disposed || this.hasGlobalApproval()) return;
     if (!this.panelSessions.has(panelId)) return;
     if (this.searchPanel() !== "" && this.searchPanel() !== panelId) {
       this.closeSearch(false);
@@ -551,7 +595,7 @@ export class TerminalWorkspace {
   /** Ctrl+F: opens scrollback search on the focused pane. */
   openSearch() {
     if (this.disposed) return;
-    if (this.approvalRequest() !== null) return;
+    if (this.hasGlobalApproval()) return;
     const panel = this.focusedPanel();
     if (!this.panelSessions.has(panel)) return;
     if (this.searchPanel() === panel) {
@@ -563,6 +607,7 @@ export class TerminalWorkspace {
     if (this.pasteConfirmPanel() !== "") this.cancelPaste(false);
     if (this.paletteOpen()) this.closePalette(false);
     this.closePushViews();
+    if (this.agentRadarOpen()) this.agentRadarOpen.set(false);
     this.resetGhost();
     this.searchPanel.set(panel);
     this.searchQuery.set("");
@@ -575,7 +620,7 @@ export class TerminalWorkspace {
   /** Toggles the command-block drawer on `panelId` (default: focused pane). */
   toggleBlocksPanel(panelId?: string) {
     if (this.disposed) return;
-    if (this.approvalRequest() !== null) return;
+    if (this.hasGlobalApproval()) return;
     const panel = panelId ?? this.focusedPanel();
     if (!this.panelSessions.has(panel)) return;
     if (this.blocksPanel() === panel) {
@@ -587,6 +632,7 @@ export class TerminalWorkspace {
     if (this.pasteConfirmPanel() !== "") this.cancelPaste(false);
     if (this.paletteOpen()) this.closePalette(false);
     this.closePushViews();
+    if (this.agentRadarOpen()) this.agentRadarOpen.set(false);
     this.resetGhost();
     this.blocksPanel.set(panel);
   }
@@ -610,6 +656,327 @@ export class TerminalWorkspace {
   copyText(text: string) {
     if (text.length === 0) return;
     void Clipboard.writeText(text).catch(() => {});
+  }
+
+  // ---- Agent pane and activity radar (M4 feature 21) ----
+
+  sessionById(sessionId: string): TerminalSession | undefined {
+    return this.sessions.get(sessionId);
+  }
+
+  /**
+   * Whether a global approval overlay is pending. It blocks workspace
+   * navigation and terminal input; an inline agent-pane approval does not
+   * (the pane card is local and non-modal).
+   */
+  hasGlobalApproval(): boolean {
+    const request = this.approvalRequest();
+    return request !== null && request.surface === "global";
+  }
+
+  /** Pending approval tied to `sessionId`'s agent, if any. */
+  agentPendingFor(sessionId: string): ApprovalRequest | null {
+    const request = this.approvalRequest();
+    return request !== null && request.agentSessionId === sessionId
+      ? request
+      : null;
+  }
+
+  private panelForSession(sessionId: string): string | null {
+    const focused = this.focusedPanel();
+    if (this.panelSessions.get(focused) === sessionId) return focused;
+    const layout = this.layout();
+    if (layout !== null) {
+      for (const panel of allPanels(layout)) {
+        if (this.panelSessions.get(panel) === sessionId) return panel;
+      }
+    }
+    for (const [panel, sid] of this.panelSessions) {
+      if (sid === sessionId) return panel;
+    }
+    return null;
+  }
+
+  /** Opens the agent pane for `panelId` (default: focused pane). */
+  openAgentPane(panelId?: string): boolean {
+    if (this.disposed || this.hasGlobalApproval()) return false;
+    if (
+      this.pasteConfirmPanel() !== "" ||
+      this.trustRulesOpen() ||
+      this.blockDetail() !== null
+    ) {
+      return false;
+    }
+    const panel = panelId ?? this.focusedPanel();
+    const session = this.sessionFor(panel);
+    if (session === undefined) return false;
+    if (this.paletteOpen()) this.closePalette(false);
+    if (this.searchPanel() !== "") this.closeSearch(false);
+    if (this.blocksPanel() !== "") this.closeBlocksPanel(false);
+    if (this.agentRadarOpen()) this.agentRadarOpen.set(false);
+    this.resetGhost();
+    if (!session.agentPaneOpen()) session.agentPaneOpen.set(true);
+    return true;
+  }
+
+  /** Closes an agent pane; a pending inline approval escalates to the overlay. */
+  closeAgentPane(sessionId?: string) {
+    if (
+      this.disposed ||
+      this.hasGlobalApproval() ||
+      this.pasteConfirmPanel() !== "" ||
+      this.trustRulesOpen() ||
+      this.blockDetail() !== null
+    ) {
+      return;
+    }
+    const session =
+      sessionId !== undefined
+        ? this.sessions.get(sessionId)
+        : (this.activeSession() ?? undefined);
+    if (session === undefined) return;
+    this.escalateInlineApproval(session.id);
+    if (session.agentPaneOpen()) session.agentPaneOpen.set(false);
+    this.scheduleRefocus(this.focusedPanel());
+  }
+
+  /** Ctrl+Shift+A: toggles an agent pane (default: the focused pane). */
+  toggleAgentPane(panelId?: string) {
+    const panel = panelId ?? this.focusedPanel();
+    const session = this.sessionFor(panel);
+    if (session === undefined) return;
+    if (session.agentPaneOpen()) this.closeAgentPane(session.id);
+    else this.openAgentPane(panel);
+  }
+
+  private escalateInlineApproval(sessionId: string) {
+    const request = this.approvalRequest();
+    if (
+      request === null ||
+      request.surface !== "inline" ||
+      request.agentSessionId !== sessionId
+    ) {
+      return;
+    }
+    this.approvalRequest.set({ ...request, surface: "global" });
+  }
+
+  /** Switches the pane's hosted CLI preset; refused while an approval is pending. */
+  switchAgent(sessionId: string, agentId: AgentId): boolean {
+    if (this.disposed) return false;
+    const session = this.sessions.get(sessionId);
+    if (session === undefined) return false;
+    if (this.agentPendingFor(sessionId) !== null) return false;
+    session.switchAgent(agentId);
+    return true;
+  }
+
+  /** Opens the cross-session Agent activity radar (non-modal overlay). */
+  openAgentRadar(): boolean {
+    if (this.disposed) return false;
+    if (
+      this.hasGlobalApproval() ||
+      this.pasteConfirmPanel() !== "" ||
+      this.trustRulesOpen() ||
+      this.blockDetail() !== null
+    ) {
+      return false;
+    }
+    if (this.agentRadarOpen()) return true;
+    if (this.paletteOpen()) this.closePalette(false);
+    if (this.searchPanel() !== "") this.closeSearch(false);
+    if (this.blocksPanel() !== "") this.closeBlocksPanel(false);
+    this.resetGhost();
+    this.agentRadarOpen.set(true);
+    return true;
+  }
+
+  closeAgentRadar(returnFocus = true) {
+    if (!this.agentRadarOpen()) return;
+    this.agentRadarOpen.set(false);
+    if (returnFocus && !this.disposed) {
+      this.scheduleRefocus(this.focusedPanel());
+    }
+  }
+
+  toggleAgentRadar() {
+    if (this.agentRadarOpen()) this.closeAgentRadar();
+    else this.openAgentRadar();
+  }
+
+  /** Cross-session agent rows for the activity radar, waiting first. */
+  agentSummaries(): AgentSummary[] {
+    const request = this.approvalRequest();
+    // Read layout/focus so added or removed sessions re-evaluate the list.
+    this.layout();
+    this.focusedPanel();
+    const rows: AgentSummary[] = [];
+    for (const session of this.sessions.values()) {
+      const agent = session.agent();
+      const pending =
+        request !== null && request.agentSessionId === session.id
+          ? request
+          : null;
+      const open = session.agentPaneOpen();
+      if (!hasAgentActivity(agent) && pending === null && !open) continue;
+      const panelId = this.panelForSession(session.id);
+      if (panelId === null) continue;
+      const status: ProgramStatus =
+        pending !== null || agent.awaiting.length > 0
+          ? "waiting-on-user"
+          : effectiveAgentStatus(agent);
+      const awaitingCommand = pending !== null ? pending.command : agent.awaiting;
+      rows.push({
+        sessionId: session.id,
+        panelId,
+        agentId: agent.agentId,
+        agentName: agentLabel(agent.agentId),
+        sessionLabel: session.title().trim(),
+        status,
+        action: awaitingCommand.length > 0 ? awaitingCommand : agent.action,
+        awaitingCommand,
+        waiting: status === "waiting-on-user",
+        agentPaneOpen: open,
+      });
+    }
+    const order: Record<ProgramStatus, number> = {
+      "waiting-on-user": 0,
+      working: 1,
+      failed: 2,
+      finished: 3,
+      idle: 4,
+    };
+    rows.sort((a, b) => order[a.status] - order[b.status]);
+    return rows;
+  }
+
+  /** Cheap status-bar counts without building or sorting radar rows. */
+  agentStatusCounts(): { total: number; waiting: number } {
+    const request = this.approvalRequest();
+    this.layout();
+    this.focusedPanel();
+    let total = 0;
+    let waiting = 0;
+    for (const session of this.sessions.values()) {
+      const agent = session.agent();
+      const pending =
+        request !== null && request.agentSessionId === session.id
+          ? request
+          : null;
+      const open = session.agentPaneOpen();
+      if (!hasAgentActivity(agent) && pending === null && !open) continue;
+      if (this.panelForSession(session.id) === null) continue;
+      total += 1;
+      if (pending !== null || agent.awaiting.length > 0) waiting += 1;
+      else if (effectiveAgentStatus(agent) === "waiting-on-user") waiting += 1;
+    }
+    return { total, waiting };
+  }
+
+  agentWaitingCount(): number {
+    return this.agentStatusCounts().waiting;
+  }
+
+  /** Radar row press: jump to the session and show its agent pane/approval. */
+  jumpToAgent(sessionId: string): boolean {
+    if (this.disposed) return false;
+    const session = this.sessions.get(sessionId);
+    const panelId = this.panelForSession(sessionId);
+    if (session === undefined || panelId === null) return false;
+    if (this.agentRadarOpen()) this.agentRadarOpen.set(false);
+    if (this.hasGlobalApproval() || this.pasteConfirmPanel() !== "") return true;
+    session.agentPaneOpen.set(true);
+    if (this.paletteOpen()) this.closePalette(false);
+    if (this.searchPanel() !== "") this.closeSearch(false);
+    if (this.blocksPanel() !== "") this.closeBlocksPanel(false);
+    this.closePushViews();
+    this.selectPanel(panelId);
+    return true;
+  }
+
+  /**
+   * Agent pane input: an instruction to the hosted agent goes through the
+   * same trust gate as an agent request. Light instructions show an inline
+   * card in the pane; dangerous ones open the global approval overlay.
+   */
+  requestAgentInstruction(sessionId: string, text: string): ApprovalOutcome {
+    if (this.disposed || this.approvalRequest() !== null) return "refused";
+    const session = this.sessions.get(sessionId);
+    if (session === undefined) return "refused";
+    const panelId = this.panelForSession(sessionId);
+    if (panelId === null) return "refused";
+    const trimmed = text.trim();
+    if (trimmed.length === 0 || trimmed.length > MAX_RERUN_CONFIRM_CHARS) {
+      return "refused";
+    }
+    const outcome = this.requestApproval(panelId, {
+      command: trimmed,
+      source: "agent",
+      actor: agentLabel(session.agent().agentId),
+      origin: "agent",
+      task: "",
+      inline: true,
+      agentSessionId: sessionId,
+    });
+    if (outcome === "allowed") {
+      session.settleAgentAsk("allowed", trimmed);
+    }
+    return outcome;
+  }
+
+  /** Protocol `ask` handler: the agent's command still goes through the gate. */
+  private handleAgentAsk(sessionId: string, command: string, inBand: boolean) {
+    if (this.disposed) return;
+    const session = this.sessions.get(sessionId);
+    if (session === undefined) return;
+    const panelId = this.panelForSession(sessionId);
+    if (panelId === null) {
+      session.settleAgentAsk("refused", command);
+      return;
+    }
+    const outcome = this.requestApproval(panelId, {
+      command,
+      source: "agent",
+      actor: agentLabel(session.agent().agentId),
+      origin: "agent",
+      task: "",
+      inline: true,
+      agentSessionId: sessionId,
+      ...(inBand ? { channel: "in-band" as const } : {}),
+    });
+    if (outcome === "allowed") {
+      session.settleAgentAsk("allowed", command.trim());
+    } else if (outcome === "refused") {
+      if (inBand) {
+        // Keep a trace of refused untrusted in-band asks for audit replay.
+        this.recordAudit({
+          kind: "deny",
+          blockId: session.activePromptBlockId(),
+          command: command.trim(),
+          decision: "deny",
+          source: "agent",
+          actor: agentLabel(session.agent().agentId),
+          detail: session.title().trim() || "terminal",
+          channel: "in-band",
+          at: Date.now(),
+        });
+      }
+      session.settleAgentAsk("refused", command);
+    }
+  }
+
+  private addAgentTokens(count: number) {
+    if (this.disposed || !Number.isFinite(count) || count <= 0) return;
+    const day = localDayKey(Date.now());
+    if (day !== this.tokensDay) {
+      this.tokensDay = day;
+      this.tokensToday.set(0);
+    }
+    // Both in-band OSC and host hooks feed this counter; cap the daily total
+    // so untrusted output cannot inflate it without bound.
+    this.tokensToday.update((total) =>
+      Math.min(MAX_AGENT_TOKENS, total + Math.trunc(count)),
+    );
   }
 
   // ---- Trust infrastructure (M4 feature 20) ----
@@ -904,7 +1271,12 @@ export class TerminalWorkspace {
     const origin: BlockOrigin = input.origin ?? "agent";
     const task = (input.task ?? "").trim();
     const sessionLabel = session.title().trim() || "terminal";
-    const matched = matchTrustRule(trimmed, this.trustRules(), this.workspaceId);
+    const inBand = input.channel === "in-band";
+    // In-band OSC is untrusted terminal output: it never auto-runs an
+    // allowlisted command; the user must approve the request.
+    const matched = inBand
+      ? null
+      : matchTrustRule(trimmed, this.trustRules(), this.workspaceId);
     if (matched !== null) {
       const promptBlockId = session.activePromptBlockId();
       const now = Date.now();
@@ -942,6 +1314,18 @@ export class TerminalWorkspace {
       return "allowed";
     }
     const facts = analyzeCommand(trimmed);
+    const irreversible = isIrreversibleImpact(facts);
+    const agentSessionId = input.agentSessionId ?? null;
+    const inlineRequest =
+      input.inline === true &&
+      !irreversible &&
+      agentSessionId !== null &&
+      this.sessions.get(agentSessionId)?.agentPaneOpen() === true &&
+      this.panelForSession(agentSessionId) === panelId;
+    const surface: ApprovalSurface = inlineRequest ? "inline" : "global";
+    if (surface === "global" && this.agentRadarOpen()) {
+      this.agentRadarOpen.set(false);
+    }
     this.resetGhost();
     this.approvalRequest.set({
       panelId,
@@ -953,8 +1337,11 @@ export class TerminalWorkspace {
       task,
       origin,
       facts,
-      irreversible: isIrreversibleImpact(facts),
+      irreversible,
       requestedAt: Date.now(),
+      surface,
+      agentSessionId,
+      ...(inBand ? { channel: "in-band" as const } : {}),
     });
     return "pending";
   }
@@ -965,10 +1352,20 @@ export class TerminalWorkspace {
     if (request === null) return false;
     this.approvalRequest.set(null);
     if (this.disposed) return false;
-    const { panelId, command, actor, source, origin, session: sessionLabel } =
-      request;
+    const {
+      panelId,
+      command,
+      actor,
+      source,
+      origin,
+      session: sessionLabel,
+      agentSessionId,
+      channel,
+    } = request;
     const session = this.sessionFor(panelId);
     if (session === undefined) return false;
+    const agentSession =
+      agentSessionId === null ? undefined : this.sessions.get(agentSessionId);
     const now = Date.now();
     let blockId = request.blockId;
     if (decision === "deny") {
@@ -980,8 +1377,10 @@ export class TerminalWorkspace {
         source,
         actor,
         detail: sessionLabel,
+        ...(channel === "in-band" ? { channel } : {}),
         at: now,
       });
+      agentSession?.settleAgentAsk("denied", command);
       this.scheduleRefocus(panelId);
       return true;
     }
@@ -1009,11 +1408,13 @@ export class TerminalWorkspace {
         ruleId: rule?.id,
         rulePattern: rule?.pattern,
         detail: sessionLabel,
+        ...(channel === "in-band" ? { channel } : {}),
         at: now,
       });
       if (sent && rule !== null) {
         this.showTrustToast({ kind: "allowlist", ruleId: rule.id });
       }
+      agentSession?.settleAgentAsk(sent ? "allowed" : "refused", command);
       return sent;
     }
     const sent = this.sendApproved(
@@ -1034,8 +1435,10 @@ export class TerminalWorkspace {
       source,
       actor,
       detail: sessionLabel,
+      ...(channel === "in-band" ? { channel } : {}),
       at: now,
     });
+    agentSession?.settleAgentAsk(sent ? "allowed" : "refused", command);
     return sent;
   }
 
@@ -1103,7 +1506,7 @@ export class TerminalWorkspace {
   /** Opens the trust rules push view (closes other overlays). */
   openTrustRules() {
     if (this.disposed) return;
-    if (this.approvalRequest() !== null || this.pasteConfirmPanel() !== "") {
+    if (this.hasGlobalApproval() || this.pasteConfirmPanel() !== "") {
       return;
     }
     if (this.trustRulesOpen()) return;
@@ -1111,6 +1514,7 @@ export class TerminalWorkspace {
     if (this.searchPanel() !== "") this.closeSearch(false);
     if (this.blocksPanel() !== "") this.closeBlocksPanel(false);
     this.blockDetail.set(null);
+    if (this.agentRadarOpen()) this.agentRadarOpen.set(false);
     this.resetGhost();
     this.trustRulesOpen.set(true);
   }
@@ -1127,7 +1531,7 @@ export class TerminalWorkspace {
   openBlockDetail(panelId: string, blockId: number): boolean {
     if (this.disposed) return false;
     if (
-      this.approvalRequest() !== null ||
+      this.hasGlobalApproval() ||
       this.pasteConfirmPanel() !== "" ||
       this.trustRulesOpen()
     ) {
@@ -1139,6 +1543,7 @@ export class TerminalWorkspace {
     }
     if (this.paletteOpen()) this.closePalette(false);
     if (this.searchPanel() !== "") this.closeSearch(false);
+    if (this.agentRadarOpen()) this.agentRadarOpen.set(false);
     this.resetGhost();
     this.blockDetail.set({ panelId, blockId });
     return true;
@@ -1198,7 +1603,14 @@ export class TerminalWorkspace {
   }
 
   private clearApproval() {
-    if (this.approvalRequest() !== null) this.approvalRequest.set(null);
+    const request = this.approvalRequest();
+    if (request === null) return;
+    this.approvalRequest.set(null);
+    if (request.agentSessionId !== null) {
+      this.sessions
+        .get(request.agentSessionId)
+        ?.settleAgentAsk("refused", request.command);
+    }
   }
 
   private closePushViews() {
@@ -1231,7 +1643,7 @@ export class TerminalWorkspace {
   rerunBlock(panelId: string, command: string): boolean {
     if (
       this.disposed ||
-      this.approvalRequest() !== null ||
+      this.hasGlobalApproval() ||
       this.pasteConfirmPanel() !== "" ||
       this.searchPanel() !== "" ||
       this.trustRulesOpen() ||
@@ -1270,7 +1682,7 @@ export class TerminalWorkspace {
     if (this.searchPanel() !== "") return;
     if (this.pasteConfirmPanel() !== "") return;
     if (this.paletteOpen()) return;
-    if (this.approvalRequest() !== null) return;
+    if (this.hasGlobalApproval()) return;
     if (this.trustRulesOpen() || this.blockDetail() !== null) return;
     let text = "";
     try {
@@ -1286,7 +1698,7 @@ export class TerminalWorkspace {
     if (this.searchPanel() !== "") return;
     if (this.pasteConfirmPanel() !== "") return;
     if (this.paletteOpen()) return;
-    if (this.approvalRequest() !== null) return;
+    if (this.hasGlobalApproval()) return;
     if (this.trustRulesOpen() || this.blockDetail() !== null) return;
     if (this.focusedPanel() !== panel) return;
     if (!this.panelSessions.has(panel)) return;
@@ -1353,7 +1765,7 @@ export class TerminalWorkspace {
   openPalette() {
     if (this.disposed) return;
     if (this.pasteConfirmPanel() !== "") return;
-    if (this.approvalRequest() !== null) return;
+    if (this.hasGlobalApproval()) return;
     if (this.paletteOpen()) {
       this.paletteFocusTick.update((tick) => tick + 1);
       return;
@@ -1361,6 +1773,7 @@ export class TerminalWorkspace {
     if (this.searchPanel() !== "") this.closeSearch(false);
     if (this.blocksPanel() !== "") this.closeBlocksPanel(false);
     this.closePushViews();
+    if (this.agentRadarOpen()) this.agentRadarOpen.set(false);
     this.resetGhost();
     this.paletteOpen.set(true);
     this.paletteFocusTick.update((tick) => tick + 1);
@@ -1437,7 +1850,7 @@ export class TerminalWorkspace {
   injectCommand(panelId: string, command: string): boolean {
     if (
       this.disposed ||
-      this.approvalRequest() !== null ||
+      this.hasGlobalApproval() ||
       this.pasteConfirmPanel() !== "" ||
       this.searchPanel() !== ""
     ) {
@@ -1583,7 +1996,7 @@ export class TerminalWorkspace {
       if (this.pasteConfirmPanel() !== "") return;
       if (this.searchPanel() === panel) return;
       if (this.paletteOpen()) return;
-      if (this.approvalRequest() !== null) return;
+      if (this.hasGlobalApproval()) return;
       if (this.trustRulesOpen()) return;
       if (this.blockDetail() !== null) return;
       this.sessionFor(panel)?.focus(panel);
@@ -1732,6 +2145,7 @@ export class TerminalWorkspace {
     this.clearApproval();
     this.trustRulesOpen.set(false);
     this.blockDetail.set(null);
+    this.agentRadarOpen.set(false);
     this.clearTrustToast();
     this.resetGhost();
     this.clearPasteConfirm();
@@ -1747,7 +2161,8 @@ export class TerminalWorkspace {
       this.searchPanel() === "" &&
       this.pasteConfirmPanel() === "" &&
       this.blocksPanel() === "" &&
-      this.approvalRequest() === null &&
+      !this.hasGlobalApproval() &&
+      !this.agentRadarOpen() &&
       !this.trustRulesOpen() &&
       this.blockDetail() === null
     );
@@ -1868,7 +2283,14 @@ export class TerminalWorkspace {
   private createSession(): string {
     this.sessionSeq += 1;
     const id = `s${this.sessionSeq}`;
-    this.sessions.set(id, new TerminalSession(id));
+    this.sessions.set(
+      id,
+      new TerminalSession(id, {
+        onAgentAsk: (sessionId, command, inBand) =>
+          this.handleAgentAsk(sessionId, command, inBand),
+        onTokens: (count) => this.addAgentTokens(count),
+      }),
+    );
     return id;
   }
 

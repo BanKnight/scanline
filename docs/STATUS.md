@@ -8,25 +8,28 @@
 - **设计阶段基本完成**：`scanline-uiux/src/` 已到设计规格 v1.10（54 个 HTML 轨页面原型 + `index.html` 图集 + `design_spec.md` + `tokens.json` + 组件层）；文档调研与路线图已就位。
 - **架构方向已定案**：NSH 官方能力优先（内置 `Terminal` 模拟器、`nsh/base` / `nsh/desktop`）+ 全插件化（[ADR 0001](decisions/0001-plugin-architecture.md)）。
 - **开发环境**：当前开发机为 Linux 无头环境；日常以 headless / GTK Xvfb / web 快反馈；Windows 真机实测（ConPTY、DirectWrite、性能、目标宿主行为）延后到发布前再议（2026-12-27 用户裁决，见 [gtd/waiting.md](gtd/waiting.md)），不阻塞当前开发（见 [dev-loop skill](../.claude/skills/dev-loop/SKILL.md)）。
-- **实现进度**：M1 终端壳层第一片、M2 Alpha B 与 M3 Alpha C「AI surfaces」（特性 13–17）均已合入 `main`；当前 M4 Beta 特性 20「信任基础设施」已完成实现、perf-reviewer 修复、全量门禁与 3 张新截图（待其余 reviewer 修复与提交）：
+- **实现进度**：M1 终端壳层第一片、M2 Alpha B、M3 Alpha C「AI surfaces」（特性 13–17）与 M4 Beta 特性 20「信任基础设施」已合入 `main`（`35135e5`）；M4 Beta 特性 21「Agent 分屏（仅承载第三方 agent）」已完成实现、code/security/design/perf reviewer 修复与全量门禁（提交推送 `main`）：
   - **信任规则与影响分析**（`terminal/trust.ts`）：规则校验（空/超长 200/不可见字符/非法正则/嵌套量词或重叠量化交替 ReDoS 结构）、正则 LRU 缓存（容量 ≥ `MAX_RULES`）、`matchTrustRule`（global + 当前 workspace 的 terminal 规则，按列表顺序；命令匹配上限 1024 字符）、`allowlistPatternForCommand`（锚定转义精确匹配）、`isWideMatchPattern` 宽匹配警示、`analyzeCommand` 11 类影响（force-push/recursive-delete/reset-hard/privilege/chmod-recursive/raw-disk/format/overwrite-file/pipe-shell/force-kill/generic）与不可逆判定、`parseRules/serializeRules`（只持久化 global）、`parseAudit/serializeAudit`/`boundAuditEvent`（审计字段按 512/160 字符截断，200 条最长事件 < 512 KiB）。
   - **审批门控与白名单**（`workspace.ts`）：`requestApproval` 命中白名单即执行并记 `rule-hit`，否则打开审批浮层阻塞执行（终端输出仍可见）；`resolveApproval` 三选（allow / allowlist / deny，Esc 记为 deny）均落审计；白名单可新增/编辑/删除/恢复默认/导出（仅全局规则），allowlist toast 可跳转规则视图；规则与审计经 `TrustPersistence` debounce 300ms 写入并在 `dispose` flush。
   - **原生持久化**（`ext/scanline-native/src/trust.rs`、`fs_private.rs`）：`TrustStore.read/write` 存 `<dataDir>/trust/<name>.json`；`write` 为 `async fn` + `blocking` 移出引擎线程；名称白名单、512 KiB 上限、0700/0600、`O_EXCL` 临时文件 + fsync + 原子 rename、拒绝符号链接/异主/非普通文件；读取错误回退默认，下次写入原子替换。
   - **信任 UI**（`ApprovalOverlay.tsx` / `TrustRules.tsx` / `BlockDetail.tsx` / `TrustToast.tsx`）：审批浮层（`w-[560px]`/compact 全宽、红头 danger 12%、来源/命令/影响预览、三选按钮、note、`role="alertdialog"`）；规则 push 视图（44px 头 + Back/标题/⋯、引导条、规则行 pattern/meta/命中 chip/宽匹配警示、新增/编辑实时校验、命中记录展开、导出/恢复默认）；块详情 push 视图（元数据 chips、命令、输出全文、块级 AI 解释、审计时间线、对象菜单 star/copy/export/delete）；toast（allowlist/export/restore，带 Manage rules）；状态条显示审批中与视图标题。
   - **块模型**（`blocks.ts` / `session.ts`）：`CommandBlock` 增加 `executedAt/origin/approval/aiExplain/starred`；`aiExplain.text` 裁剪至 6000 字符并计入块字符预算；`updateBlock`/`removeBlock`/`blockById`；`session.rerun` 携带 origin/approval；OSC 133 仍只作不可信显示提示，不作审批/执行权威。
-  - **门禁**：`nsh check` 通过、`nsh build` 无 warning（416.7 KB js / 1.1 MB bytecode / 21 assets）、`nsh test` **170 项（169 通过 + 1 跳过 release 延迟基准）**；`.visual/Capture.test.tsx` 11 项通过，`docs/screenshots/` 已刷新 16 张 GTK 截图（新增 `trust-approval` / `trust-rules` / `block-detail`）。
-- **里程碑基线**：M3 出口标准（纯本地模型路径零云依赖可用）已达成；当前进入 M4 Beta「Differentiated」第一步——特性 20 信任基础设施（命令/影响预览 → 本地审批 → 可撤销白名单 → 执行回放审计）。Windows 真机验收仍延后到发布前。当前里程碑范围见 [feature-roadmap.md](feature-roadmap.md)；具体动作见 GTD；app id 仍为占位 `com.example.scanline`。
+  - **Agent 协议与状态（特性 21）**：`terminal/agent.ts`（五态 `idle/working/waiting-on-user/finished/failed`、OSC `9;4` 进度、OSC `1337;Scanline` `status/agent/step/ask/tokens` 解析与净化截断、tokens 按本机日累计且日上限 1e9）；块元数据 `progress`/`programStatus`；`session.reportProtocol` 主机 hook 通道（默认同步活跃块元数据；`ask` 仍过信任闸）；`Agent` 窗格（compact Esc 关闭、in-band 自报警示）/状态栏 Agent 段/Agent 活动板（去重 agents 计数）/标签五态角标与下缘进度条（`working` 无 9;4 回落 indeterminate，`reduceMotion()` 关脉冲）/块抽屉进度条与五态筛选；带内 `status/agent/step/tokens` 为不可信显示提示（可能与 host 状态混淆，ask 不依赖）。
+  - **Agent 信任门控（特性 21）**：`ApprovalRequest.surface: "global" | "inline"` + `agentSessionId`；inline 仅限非不可逆且该会话窗格在打开的面板，危险命令或窗格关闭/切换升级 global；allow/allowlist/deny 结算 `settleAgentAsk` 并写审计；`requestAgentInstruction` 与协议 `ask` 均走 `requestApproval`；带内协议 `ask` 标记 `channel: "in-band"`，永不自动命中白名单（必须审批）、inline/global UI 显示「终端输出自报（不可信）」警示且审计记录渠道（含 refused deny），host hook 通道仍可按白名单放行；`hasGlobalApproval` 门控终端输入/导航/浮层，`closeAgentPane` 在 global 审批/粘贴确认/信任规则/块详情打开时拒绝关闭。
+  - **门禁**：`nsh check` 通过、`nsh build` 无 warning（474.8 KB js / 1.3 MB bytecode / 23 assets）、`nsh test` **181 项（180 通过 + 1 跳过 release 延迟基准）**；`.visual/Capture.test.tsx` 13 项通过，`docs/screenshots/` 已刷新 18 张 GTK 截图（新增 `agent-pane` / `agent-radar`，reviewer 修复后重拍这两张）。
+- **里程碑基线**：M3 出口标准（纯本地模型路径零云依赖可用）已达成；M4 Beta「Differentiated」特性 20 信任基础设施已落地 `main`，特性 21 agent 分屏（仅承载第三方 agent）实现与门禁完成；下一步特性 23 CRT 扫描线滤镜。Windows 真机验收仍延后到发布前。当前里程碑范围见 [feature-roadmap.md](feature-roadmap.md)；具体动作见 GTD；app id 仍为占位 `com.example.scanline`。
 
 ## 里程碑基线
 
-- **当前目标**：M4 Beta / MVP——特性 20 信任基础设施（差异/影响预览、本地审批、可撤销白名单、审计回放）已落地；后续特性 21 agent 分屏（仅承载第三方 agent）、22 CRT 扫描线滤镜、29 微内核插件化与平台铺开（macOS/Linux → Web → Android）。Linux 无头路径日常验证，Windows 真机与打包验收延后发布前。
-- **后续路径**：M4 Beta 特性 21–22 → 平台铺开（macOS + Linux → Web → Android）→ MVP 公开发布 → v1.0 强制清单。
+- **当前目标**：M4 Beta / MVP——特性 20 信任基础设施与特性 21 agent 分屏（仅承载第三方 agent）已实现；后续特性 23 CRT 扫描线滤镜、29 微内核插件化与平台铺开（macOS/Linux → Web → Android）。Linux 无头路径日常验证，Windows 真机与打包验收延后发布前。
+- **后续路径**：M4 Beta 特性 23 → 平台铺开（macOS + Linux → Web → Android）→ MVP 公开发布 → v1.0 强制清单。
 
 ## 健康度 / 阻塞风险
 
 - **[风险] Windows 真机未验证**：本机无 Windows target；ConPTY、DirectWrite/连字、Win32 交互、Windows 前台检测与性能延后到发布前（见 [gtd/waiting.md](gtd/waiting.md)）。Windows 前台检测用 Toolhelp32 枚举 shell 直接子进程，后台任务会保守禁用 ghost/注入/重跑；同进程隐藏提示符（如 PowerShell `Read-Host -AsSecureString`）无法检测。
 - **[风险] OSC 133 为带内不可信内容**：任何程序输出都可伪造 A/B/C/D 标记与退出码；块内容仅作为 `untrusted: true` 数据交给模型，不作为审批/执行权威。无会话 nonce、块输出未脱敏（AI 上下文已按 `buildBlockContext` 裁剪，但脱敏策略仍是后续项）；zsh/PowerShell 集成未做。
 - **[风险] 信任基础设施边界**：白名单规则为用户自定义正则，匹配无回溯时间上限（规则 ≤200 字符、命令匹配上限 1024 字符；已拒绝嵌套量词/量化交替等经典 ReDoS 结构（`(ls|pwd)+`、`(a{x})+` 等安全形态仍允许），其余回溯形态仍可能卡住单次匹配）；审计轨迹按块 id 关联，块被删除/淘汰后对应审计事件仍在但详情视图不再可达；块内容仍不可信，审计只记录命令文本与审批决策，不证明命令实际执行效果；特性 20 的「差异预览」以命令文本 + 本地影响分析呈现（不解析分支/提交数等远程状态），未做文件内容级 diff。
+- **[风险] Agent 分屏信任与能力边界**：第三方 agent 直接占用前台 PTY 时，协议 `ask`/窗格输入经 `requestApproval` 会因 `commandGate(panelId) !== "ok"`（shell 非前台/提示符非空/运行中块）被拒绝并回退 idle，需后续 agent-session 宿主集成或 hook 模式；带内 `1337;Scanline` 与 OSC 9;4 仍只是不可信显示提示（展示前净化、不直接执行，`ask` 必经审批且带内 ask 永不自动放行白名单）；agent 状态与今日 tokens 仅存内存（不持久化），radar 范围为当前 workspace 会话；compact cover 覆盖 DockArea 标签条（无移动端底部 Tab Bar 映射），移动端 OS 通知后续。
 - **[风险] 设计权威偏差（待产品/设计裁决）**：`light.term` 与 `light.ansi-0` 不一致；`on-accent` 浅色对比度偏低；line-height token 未消费；搜索浮层文字锚定右上（原型底部右）、边框/阴影/圆角无 token 映射；命令块抽屉替代规格 §4 网格内块流（NSH `Terminal` 单一网格）；ghost 位于底部 `terminal-surface` 条而非原型输入区内联灰字（TSX 无网格定位）；AI 解释在块卡内展开而非独立 popover；CRT chrome 无 amber/ice token；NSH 无光标形状/自定义动画 API。记录见 `app/DESIGN.md`。
 - **[风险] 平台能力边界**：NSH `Terminal` 无逐 cell 访问/网格内高亮/滚动定位、`write_bytes` 为 Rust-only、`onPaste` 缺失（平台直接粘贴绕过多行确认）、`scrollback` 仅挂载时读取；web/TUI 不支持原生 PTY crate；浏览器/移动端目标未开始。
 - **[风险] Linux 无头开发机磁盘**：根分区余量有限（共享 Rust 构建缓存占主要空间），编译前需检查并按需清理；不得修改共享 cgroup 限制。
@@ -35,7 +38,7 @@
 
 ## 当前 UI 截图
 
-最新版本（2026-12-29，Linux GTK 开发宿主；清洁 prompt `scanline$` 与标题 `Scanline`；共 16 张，说明与刷新方式见 [screenshots/README.md](screenshots/README.md)）：
+最新版本（2026-12-30，Linux GTK 开发宿主；清洁 prompt `scanline$` 与标题 `Scanline`；共 18 张，说明与刷新方式见 [screenshots/README.md](screenshots/README.md)）：
 
 ![Light](screenshots/current-light.png)
 
@@ -69,9 +72,13 @@
 
 ![Block detail](screenshots/current-block-detail.png)
 
+![Agent pane](screenshots/current-agent-pane.png)
+
+![Agent activity radar](screenshots/current-agent-radar.png)
+
 ## 当前焦点
 
-- M4 Beta 特性 20「信任基础设施」Linux 无头实现、perf-reviewer 修复、全量门禁与 3 张新截图已完成；其余 reviewer 修复、文档同步与提交 `main` 进行中；随后按路线图进入特性 21 agent 分屏（仅承载第三方 agent）与特性 22 CRT 扫描线滤镜。
+- M4 Beta 特性 21「Agent 分屏（仅承载第三方 agent）」实现、reviewer 修复与提交完成（agent 窗格 `Ctrl+Shift+A`/右 split/compact cover、五态协议与 OSC 9;4、inline/global 审批分级与 in-band 自报警示、状态栏 Agent 段、Agent 活动板、标签角标与双锚点进度、块抽屉进度与筛选）；随后特性 23 CRT 扫描线滤镜。
 - 优先级：保持「纯本地模型路径零云依赖」可用与信任链路（审批 → 白名单 → 审计）完整；Windows 真机与打包项发布前再议；远程桌面（IronRDP）排期待定，不列入 v1.0 强制清单。
 
 ## 指引

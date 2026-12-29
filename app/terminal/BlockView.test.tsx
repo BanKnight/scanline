@@ -39,6 +39,8 @@ function block(overrides: Partial<CommandBlock> = {}): CommandBlock {
     approval: null,
     aiExplain: null,
     starred: false,
+    progress: null,
+    programStatus: null,
     ...overrides,
   };
 }

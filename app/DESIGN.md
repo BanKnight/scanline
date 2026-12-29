@@ -67,20 +67,22 @@ Every value in `app/theme.json` maps to those tokens; presentation code uses sem
   `plus` (new tab), `split` (pane menu) and `close` (close pane); feature 11 adds `search` (search field),
   `chevron-up` and `chevron-down` (previous/next match); feature 13 adds `blocks` (block drawer toggle),
   `copy` (copy command/output), `rerun` (rerun block) and `sparkles` (explain failure), all drawn in the
-  same 24-unit grid and stroke family. No text glyphs or emoji as icons.
+  same 24-unit grid and stroke family. Feature 21 adds `play` (done agent step) and `clock` (waiting/note
+  agent step); `Icon` gains the `success-text` tone (`token("success-text")`) for done step glyphs. No text
+  glyphs or emoji as icons.
 
 ## Component layer (`app/ui`)
 
 | Component | Purpose | Variants / sizes |
 | --- | --- | --- |
-| `Icon` | SVG icon tinted by semantic tone | tones `brand`, `on-accent`, `on-success`, `ink-1..3`, `term-ink`, `term-ink-2`, `term-brand`, `term-danger` |
+| `Icon` | SVG icon tinted by semantic tone | tones `brand`, `on-accent`, `on-success`, `success-text`, `ink-1..3`, `term-ink`, `term-ink-2`, `term-brand`, `term-danger` |
 | `Button` | Action control on `nsh/base` Button | `primary`, `secondary`, `ghost`, `outline`, `danger`, `term-ghost` (`term-ink` label on transparent, hover `term-elev`, for block cards on the constant terminal surface), `term-brand` (`term-brand` label on `term-brand-tint`, for the explain-failure/AI actions on the constant terminal surface); `sm`, `md`; `primary`/`danger` labels use `on-accent`; `busy` also blocks presses via `disabled` |
 | `IconButton` | Icon-only action on `nsh/base` Button | `ghost`, `secondary`, `term-ghost` (`term-ink-2` on transparent, hover `term-elev`, for controls on the terminal surface); `sm`, `md`, `lg`; `selected` exposes toggle state to assistive tech |
 | `Menu` | Menu wrapper on `nsh/base` Menu / MenuItem / MenuSeparator | `MenuIconTrigger` (`sm`/`md`, default `md`); items support icon, shortcut label and disabled |
 | `TextField` | Single-line styled input on `nsh/base` Input | `value`, placeholder, accessible label, leading icon, `autoFocus`, `maxLength`, `inputRef`, `onChange`/`onSubmit`; `control-sm` height, `r-seg`, `fill-input` |
 | `Surface` | Themed background surface | `base`, `chrome`, `terminal`, `card` |
 | `TitleBar` | Self-drawn caption bar for a hidden system title bar; `role="group"` with localized accessible name | title, subtitle (`ink-2`, focused session's OSC title; hidden in compact, truncated in regular); reserves `titleBar().left/right` |
-| `StatusBar` | Session status strip | localized `starting`, `running`, `exited`, `failed`; exit code / error detail, pid, cols/rows, theme label; optional live search segment (`n/N · Enter next`, no-match, invalid regex, truncated `+`); compact hides pid and theme label; `status` live regions cover dot + label + detail and the search segment |
+| `StatusBar` | Session status strip | localized `starting`, `running`, `exited`, `failed`; exit code / error detail, pid, cols/rows, theme label; optional live search segment (`n/N · Enter next`, no-match, invalid regex, truncated `+`); optional Agent segment (`status-agent`: waiting count in `warning-text`, active `agent:<CLI>` or agent count; opens the Agent activity radar); compact hides pid and theme label; `status` live regions cover dot + label + detail and the search segment |
 
 Rules: components take variants, sizes, states, slots and events — never colors or radii. Controls wrap
 their `nsh/base` counterpart. Features compose `ui` components and never import `nsh/base` controls or raw
@@ -383,7 +385,90 @@ M4 trust views follow the existing design system and the HTML prototypes (`trust
   approval 20 / toast 30) since the design system has no z-layer tokens; desktop touch targets are
   prototype-sized (36px buttons), while compact windows raise them to ≥44pt.
 
-## Motion inventory — M1 terminal shell + M2 tabs/panes/search/blocks + M3 AI surfaces + M4 trust surfaces
+## Agent surfaces (M4 feature 21)
+
+Agent split view carries third-party CLIs only (Claude Code / Codex CLI), no built-in agent; every agent
+request still passes the feature-20 trust gate. The surfaces follow the design authority
+`design_spec §4 / §4.4 / §6 / §6.1` and the HTML prototypes `agent-pane.html`, `agent-radar.html`,
+`agent-pane-mobile.html`; every element reuses the existing `ui` layer, icons and tokens.
+
+- **Program status protocol (`terminal/agent.ts`)**: five states `idle` / `working` / `waiting-on-user` /
+  `finished` / `failed`; OSC `9;4` progress (`0` clear, `1` normal, `2` error, `3` indeterminate, `4` warning;
+  percent absent/malformed → `null`, clamped 0..100); OSC `1337;Scanline;<verb>` (`status`, `agent`, `step`,
+  `ask`, `tokens`) parsed defensively, steps sanitized and capped (200 chars × 50), tokens 1..1e9 with a
+  local-day counter. `blocks.ts` records `progress` and `programStatus` on the active block; `session.ts`
+  exposes `reportProtocol` as a trusted host-hook channel that feeds the same display state and counters
+  (`ask` still goes through `workspace.requestApproval`).
+- **Agent pane (`terminal/AgentPane.tsx`)**: opened by `Ctrl+Shift+A` (`mod+shift+a`), the toolbar `sparkles`
+  toggle, or the command palette (`palette.cmd.agentPane`). Regular: a right split pane `w-[380px]`
+  (`border-l border-sep bg-card`) inside the terminal view, re-splittable as a special pane; compact:
+  full-cover `absolute inset-0` (`zIndex 10`) over `DockArea` with a 56px header and a `‹ Close` back
+  button (`agent-back`, `min-h-[44px]`) that returns to the terminal in one step; Esc also closes the cover
+  when no global approval is pending; switching tabs keeps the
+  pane state because `agentPaneOpen` lives on the session. Header: `sparkles` brand 14 + `agent · <CLI>`
+  (`text-caption` 600 `ink-1`) + grow + `⋯` menu (`agent-menu`: switch Claude Code / Codex CLI with check
+  on the active preset, disabled while an approval is pending; close pane) + close `IconButton`
+  (`agent-close`). Step stream `Scroll` (`agent-steps`): empty state `agent.empty` (`ink-3`); `done` rows
+  use `play` + `success-text`; `note` rows use `clock` + `warning`; pending row `clock warning` +
+  `Request to run:` + mono 600 command (`agent-pending-command`) + `— waiting for approval`; inline approval
+  card (`agent-approval-card`): `term-card` + `term-sep`, warning dot + `Approval request`, sanitized
+  command in mono (`agent-approval-command`), and for in-band requests a warning row (`warning` 14 +
+  `approval.selfReported`, `agent-approval-self-reported`), `Allow` (`bg-success/15 text-success-text`, 14% chip,
+  `agent-allow`) and `Deny` (`border-term-sep`, `agent-deny`) chip buttons (`min-h-[44px]` compact, 28px
+  regular). Bottom input: `TextField size="md"` (38px, `r-input` 9px, `p-2.5` footer) with placeholder
+  `Tell the agent…`; submit goes through `workspace.requestAgentInstruction` (trust gate), draft clears on
+  success and on session change, steps follow the scroll end on growth.
+- **Status bar Agent segment (`ui/StatusBar.tsx`)**: rendered only with agent activity; `role="button"`
+  `status-agent`; waiting → warning dot + `Agent N waiting for approval` (`text-warning-text`), active pane
+  → `agent:<CLI>`, else `Agent N`; hover `bg-tint`, active `bg-fill-search`; opens/closes the radar.
+- **Agent activity radar (`terminal/AgentRadar.tsx`)**: anchored `absolute right-3.5 bottom-10 w-[340px]`
+  (`left-3 right-3` compact), `zIndex 18`, `bg-elevated`, `border border-brand/40`, `rounded-(--r-input)`,
+  `px-3.5 py-2.5`, `boxShadow 0 12px 40px rgba(0,0,0,0.45)` (prototype shadow — DESIGN deviation). Header:
+  `sparkles` brand + `Agent activity` + grow + `N sessions · N agents` (`text-micro ink-3`, agents counted
+  as distinct `agentId`s). Rows
+  (`role="button"`, `agent-radar-row-<sid>`, `py-[7px] border-b border-sep-row hover:bg-tint
+  active:bg-fill-search`): 8px dot (`working` primary / `waiting-on-user` warning / `finished` success /
+  `failed` danger / `idle` ink-3), name semibold + ` · <session>` (`text-micro ink-3`), latest action
+  `text-micro ink-3` (waiting with a command shows `Waiting for approval: <cmd>`), and a five-state chip
+  (`bg-primary/15 text-primary`, `bg-warning/15 text-warning-text`, `bg-success/15 text-success-text`,
+  `bg-danger/15 text-danger-text`, idle `bg-fill-search text-ink-2`). Empty state `agent.radarEmpty`.
+  Footer: `Today <tokens> tokens` + grow + `Manage rules ›` (compact `min-h-[44px]`; closes radar, opens
+  `TrustRules`). Esc closes
+  unless a global approval is pending; selecting a row jumps to the session/pane (`jumpToAgent`).
+- **Tab badge and progress dual anchor (`TerminalScreen.tsx`)**: `SessionTab` root is `relative
+  self-stretch`; a 2px `Progress` (`tab-progress-<panel>`) is anchored to the bottom edge (`absolute
+  bottom-0 left-1 right-1`) and mirrors the latest running block's OSC `9;4` progress on the same-session
+  tab (determinate width; indeterminate `w-1/2` + `pulse`, including a running block with
+  `programStatus === "working"` and no OSC 9;4). The pane toolbar toggle uses `agent.menuClose` when open
+  and `palette.cmd.agentPane` when closed. Tab badge (`tab-badge-<panel>`): pending
+  approval or `agent.awaiting` → `waiting-on-user` brand dot with `pulse` 1.4s; otherwise `failed` →
+  `danger` dot. The pane toolbar adds the `sparkles` agent toggle (`agent-toggle-<panel>`, label
+  `palette.cmd.agentPane`, `selected` reflects the pane state).
+- **Block drawer extensions (`BlocksPanel.tsx`)**: running block cards render a `Progress`
+  (`block-progress-<id>`) under the header (determinate/indeterminate with the same `working` fallback,
+  `term-sep` track; pulse disabled by `reduceMotion()`); the header has a
+  five-state filter menu (`blocks-filter-<panel>`, All + five states with check on the selected item,
+  `blocks-filter-label-<panel>`), and an empty filtered state (`blocks.emptyFilter`).
+- **Trust gate integration**: `ApprovalRequest` carries `surface: "global" | "inline"` and
+  `agentSessionId`; inline only when `inline && !irreversible && pane open on that agent session's panel`.
+  Dangerous commands or a closed/switched pane escalate to the global overlay (`escalateInlineApproval`);
+  `hasGlobalApproval()` gates terminal input, navigation and overlays. Inline cards do not block the
+  terminal. Allow / allowlist / deny all settle the agent ask and record audit events. In-band OSC
+  `agent-ask` carries `channel: "in-band"` and never auto-runs an allowlist rule—it always opens an
+  approval—and its audit events keep `channel` (the block-detail timeline adds a localized "Untrusted
+  in-band terminal request" line); host-hook asks keep the allowlist shortcut. Pane input and protocol
+  `ask` go through `requestApproval` (documented limitation: requires `commandGate === "ok"`, so a
+  third-party CLI holding the foreground PTY cannot inject asks until the shell prompt is idle; see
+  README/GTD).
+- **Deviations / mapping (documented)**: compact cover overlays the whole `DockArea` including the tab strip
+  (the app has no mobile bottom Tab Bar; "Tab Bar stays" maps to preserving session/pane state + one-step
+  back); radar and inline card shadow values come from the prototype rgba (no shadow token); agent state
+  and today's token counter are in-memory per workspace (not persisted), and radar scope is current
+  workspace sessions; the design's mobile OS notification is deferred; in-band `status`/`agent`/`step`/`tokens`
+  share display state with the trusted host hook, so terminal output can spoof those hints (asks still
+  require approval; the daily token total is capped at 1e9) and is never trusted for execution.
+
+## Motion inventory — M1 terminal shell + M2 tabs/panes/search/blocks + M3 AI surfaces + M4 trust + agent surfaces
 
 | Change | Motion | Tokens / reduced motion |
 | --- | --- | --- |
@@ -434,6 +519,17 @@ M4 trust views follow the existing design system and the HTML prototypes (`trust
 | Block detail push view open / close | Push view covers the content area in place; status bar swaps to `Block details` | instant (`If` mount/unmount); Back/row hover washes `duration-[120ms]` |
 | Block detail AI explanation generate | Hint/loading/error/body swap in place; Regenerate shares `Button` transitions | instant bindings; no transition |
 | Trust toast show / dismiss | Bottom-right toast appears/disappears in place; allowlist toast carries Manage rules | instant (`If`); 6s timer; buttons share `Button` transitions |
+| Agent pane open / close | Regular: right 380px split pane mounts/unmounts beside the terminal (terminal reflows); compact: full-cover layer mounts/unmounts over the terminal | instant (`If`); compact cover `zIndex 10`; buttons share `Button` transitions; reduced motion unaffected |
+| Agent CLI preset switch | Title, step stream (cleared) and pending state swap in place; menu closes | instant bindings; menu popup transition as `Menu` |
+| Agent step stream growth | New step rows append and the list scrolls to the end; pending row and inline card mount/unmount in place | instant (`Each` keyed by step id); reduced motion unaffected |
+| Agent inline approval card | Card mounts/unmounts inside the pane; Allow/Deny chips share `Button`-like hover/active transitions; allow/deny closes the card and updates the step stream | instant (`If`); `transition-colors duration-[120ms]`; `motion-reduce:transition-none` |
+| Agent radar open / close | Floating panel appears/disappears in place above the status bar; Esc closes unless a global approval is pending | instant (`If`); no transition; reduced motion unaffected |
+| Agent radar row hover / press | Row background wash on hover and press | `transition-colors duration-[120ms]`; `motion-reduce:transition-none` |
+| Status bar Agent segment | Label (`Agent N waiting`, `agent:<CLI>`, `Agent N`) and dot color swap in place outside the live region | instant binding; hover/active wash `duration-[120ms]` |
+| Tab five-state badge | `waiting-on-user` brand dot pulses while waiting (approval or agent ask); `failed` shows a static danger dot | `animationName: "pulse"` 1.4s infinite, set to `"none"` when `reduceMotion()` is true |
+| Tab / block progress bar | OSC `9;4` progress on the running block and its session tab: determinate width updates in place; indeterminate half-width bar pulses | determinate binding; indeterminate `w-1/2` + `animationName: "pulse"` (`"none"` under `reduceMotion()`) |
+| Block drawer status filter | Filter menu opens from the header; selecting a state filters cards and swaps the empty state/label in place | `Menu` popup transition; instant list binding |
+| Agent pane compact back | `‹ Close` or Esc returns to the terminal in one step; header and cover unmount | instant (`If`); `min-h-[44px]` compact target |
 
 Verification: inspect the running shell in light and dark (plus amber/ice screenshots), hover/press/focus
 controls, resize the window (regular and compact), switch locale (`zh-CN`), open/close/switch tabs, split
@@ -470,7 +566,10 @@ paste), paste a single line directly, and exit the shell (`exit 3`) to see the s
 - Spacing: caption bar 36 high with 12pt left + native inset, 4pt right + native inset; tab strip 38 high
   with 8pt horizontal padding and 4pt gaps; tab 27 high with 11pt horizontal padding; split handle 3×38
   thumb; status bar 28 high with 12pt padding; search overlay `p-2` (8) with 8pt row gaps/6pt preview gap,
-  top/right 8/12pt, field 230pt wide at `control-sm` height; block drawer `top-2 right-3 bottom-2` (and
+  top/right 8/12pt, field 230pt wide at `control-sm` height; agent pane regular 380pt right split,
+  compact 56px header, footer `p-2.5`, step rows `px-3 py-1.5`, inline card `p-2.5` with chip `min-h-28`
+  (44 compact), radar `right-3.5 bottom-10 w-[340px]` (`left-3 right-3` compact) `px-3.5 py-2.5`, rows
+  `py-[7px]`; block drawer `top-2 right-3 bottom-2` (and
   `left-3` when compact), `p-2`, 6pt list gaps, card header `px-2.5 py-1.5` gap 8, command `px-2.5 py-1.5`, action
   row `gap-1.5 px-2.5 pb-2`; paste/rerun confirm overlay `p-3`, card `p-3` gap 8, preview box `px-2.5 py-2`;
   approval overlay `pt-[110px] px-3`, card header `px-4 py-3`, body `px-4 pt-2.5`, command box `mx-4 my-2
@@ -482,7 +581,10 @@ paste), paste a single line directly, and exit the shell (`exit 3`) to see the s
   space-between; search overlay right-anchored in the pane's top-right (compact spans `left-3`–`right-3`);
   block drawer right-anchored over the pane (compact spans `left-3`–`right-3`), card header title grows
   between dot and meta, actions left-aligned; paste confirm card centered with right-aligned buttons;
-  preview line under the field row; approval card centered horizontally with header title growing beside
+  preview line under the field row; agent pane header title grows between icon and menu/close, steps
+  left-aligned, inline card action chips left-aligned, footer input full width; radar header title grows
+  between icon and meta, row name grows before status chip, tokens footer grows before Manage rules;
+  approval card centered horizontally with header title growing beside
   the warning icon and three equal action columns; trust push header Back + title + spacer + menu, body
   left-aligned, rule rows title grows between pattern and hit chip; block detail header Back + title +
   menu, body left-aligned; terminal fills the rest.
@@ -500,9 +602,15 @@ paste), paste a single line directly, and exit the shell (`exit 3`) to see the s
   guide `border-brand/35 bg-brand-tint`, rule row `bg-card border-sep`, wide-match warning `warning-text`,
   errors `danger-text`; block detail boxes `bg-term` + `sep`, failure last output line `term-danger`, AI
   header `term-brand-tint` + `term-brand`, timeline dot `ink-3`; toast `bg-elevated` + `sep-strong`;
-  terminal `bg-term`; theme-slot cursor (`ansi-2`/`ansi-3`/`ansi-6`) and brand title-bar tile with
+  terminal `bg-term`; agent pane `bg-card` + `border-sep` (regular) / `bg-base` cover (compact), steps
+  `success-text`/`warning`, pending row `warning`, inline card `term-card` + `term-sep` + warning dot,
+  Allow `bg-success/15 text-success-text`, Deny `border-term-sep`; status Agent waiting `warning-text`;
+  radar `bg-elevated` + `border-brand/40`, dots/chips `primary`/`warning`/`success`/`danger`/`ink-3` and
+  15% fills, tokens/manage rows `ink-3`/`ink-2`; tab badge `brand` (waiting) / `danger` (failed),
+  progress bar `primary` (or `warning`/`danger`/`success` by OSC 9;4 state) on `sep` track; block
+  progress on `term-sep`; theme-slot cursor (`ansi-2`/`ansi-3`/`ansi-6`) and brand title-bar tile with
   `on-success` glyph; no raw hex in TSX presentation code (`terminal/crt.ts` is a theme-data mirror of
-  `tokens.json`, see Known follow-ups; approval/toast box shadows use the prototype's rgba shadow values).
+  `tokens.json`, see Known follow-ups; approval/toast/radar/inline card box shadows use prototype rgba).
 - States: running/exited/failed states; hover/active/focus/disabled on controls and menu items; focused
   vs unfocused pane; at-limit disabled split/mirror; selected/hover tab; search open/closed, selected
   `Aa`/`.*`, prev/next disabled with no matches, invalid regex, no-match row, preview row; block drawer

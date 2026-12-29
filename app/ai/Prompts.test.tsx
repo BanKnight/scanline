@@ -26,6 +26,8 @@ function block(): CommandBlock {
     startedAt: 1000,
     endedAt: 1200,
     exitCode: 2,
+    progress: null,
+    programStatus: null,
   };
 }
 

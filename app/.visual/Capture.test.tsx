@@ -492,3 +492,45 @@ test(
   },
   180_000,
 );
+
+test(
+  "refreshes docs/screenshots/current-agent-pane.png",
+  async () => {
+    const app = await open("./AgentPaneApp.tsx", {
+      width: 1240,
+      height: 710,
+      colorScheme: "light",
+      locale: "en-US",
+      localeSettings: { languages: ["en-US"] },
+    });
+    await app.waitUntil(() => app.texts().includes("Running"), { timeout: 15000 });
+    await cleanPrompt(app, true);
+    await app.waitUntil(() => app.shows("id:agent-approval-card"), {
+      timeout: 10000,
+    });
+    await app.wait(250);
+    await app.screenshot("../docs/screenshots/current-agent-pane.png");
+  },
+  120_000,
+);
+
+test(
+  "refreshes docs/screenshots/current-agent-radar.png",
+  async () => {
+    const app = await open("./AgentRadarApp.tsx", {
+      width: 1240,
+      height: 710,
+      colorScheme: "light",
+      locale: "en-US",
+      localeSettings: { languages: ["en-US"] },
+    });
+    await app.waitUntil(() => app.texts().includes("Running"), { timeout: 15000 });
+    await cleanPrompt(app, true);
+    await app.waitUntil(() => app.shows("id:agent-radar"), {
+      timeout: 10000,
+    });
+    await app.wait(250);
+    await app.screenshot("../docs/screenshots/current-agent-radar.png");
+  },
+  120_000,
+);

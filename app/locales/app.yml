@@ -480,6 +480,10 @@ palette.cmd.trustRules:
   en: Trust rules
   zh-CN: 信任规则
 
+palette.cmd.agentPane:
+  en: Open agent pane
+  zh-CN: 打开 agent 窗格
+
 approval.title:
   en: Execution approval · agent plugin requests to run a command
   zh-CN: 执行审批 · agent 插件请求执行命令
@@ -912,6 +916,10 @@ blockDetail.auditRuleHit:
   en: "Allowlist hit · %{pattern}"
   zh-CN: "白名单命中 · %{pattern}"
 
+blockDetail.auditInBand:
+  en: Untrusted in-band terminal request
+  zh-CN: 不可信带内终端请求
+
 blockDetail.auditExit:
   en: "Exit code %{code} · duration %{duration}"
   zh-CN: "退出码 %{code} · 耗时 %{duration}"
@@ -927,3 +935,127 @@ blockDetail.auditAi:
 blockDetail.aiGenerate:
   en: Generate explanation
   zh-CN: 生成解释
+
+status.agentWaiting:
+  en: Agent %{count} waiting for approval
+  zh-CN: Agent %{count} 等待审批
+
+status.agentActive:
+  en: "agent:%{agent}"
+  zh-CN: "agent:%{agent}"
+
+status.agentCount:
+  en: Agent %{count}
+  zh-CN: Agent %{count}
+
+agent.title:
+  en: "agent · %{agent}"
+  zh-CN: "agent · %{agent}"
+
+agent.close:
+  en: Close
+  zh-CN: 关闭
+
+agent.menu:
+  en: Agent actions
+  zh-CN: agent 操作
+
+agent.menuClose:
+  en: Close agent pane
+  zh-CN: 关闭 agent 窗格
+
+agent.inputPlaceholder:
+  en: Tell the agent…
+  zh-CN: 对 agent 说…
+
+agent.inputLabel:
+  en: Message agent
+  zh-CN: 向 agent 发送指令
+
+agent.requestRun:
+  en: "Request to run:"
+  zh-CN: "请求执行:"
+
+agent.pending:
+  en: — waiting for approval
+  zh-CN: —— 待审批
+
+agent.approvalTitle:
+  en: Approval request
+  zh-CN: 审批请求
+
+agent.allow:
+  en: Allow
+  zh-CN: 允许
+
+agent.deny:
+  en: Deny
+  zh-CN: 拒绝
+
+approval.selfReported:
+  en: "Self-reported by terminal output (untrusted)"
+  zh-CN: "终端输出自报（不可信）"
+
+agent.empty:
+  en: Agent steps will appear here as the CLI reports them.
+  zh-CN: agent 报告的步骤会显示在这里。
+
+agent.status.idle:
+  en: Idle
+  zh-CN: 空闲
+
+agent.status.working:
+  en: Working
+  zh-CN: 工作中
+
+agent.status.waiting:
+  en: Waiting on you
+  zh-CN: 等待你
+
+agent.status.finished:
+  en: Finished
+  zh-CN: 已完成
+
+agent.status.failed:
+  en: Failed
+  zh-CN: 失败
+
+agent.radarTitle:
+  en: Agent activity
+  zh-CN: Agent 活动
+
+agent.radarMeta:
+  en: "%{sessions} sessions · %{agents} agents"
+  zh-CN: "%{sessions} 个会话 · %{agents} 个 agent"
+
+agent.radarEmpty:
+  en: No agent activity yet
+  zh-CN: 暂无 agent 活动
+
+agent.waitingCommand:
+  en: "Waiting for approval: %{command}"
+  zh-CN: "等待审批：%{command}"
+
+agent.tokensToday:
+  en: "Today %{tokens} tokens"
+  zh-CN: "今日 tokens %{tokens}"
+
+agent.manageRules:
+  en: Manage rules
+  zh-CN: 管理规则
+
+blocks.progress:
+  en: Progress
+  zh-CN: 进度
+
+blocks.filterStatus:
+  en: Filter by status
+  zh-CN: 按状态筛选
+
+blocks.filterAll:
+  en: All
+  zh-CN: 全部
+
+blocks.emptyFilter:
+  en: No blocks with this status
+  zh-CN: 没有该状态的命令块

@@ -3,6 +3,7 @@ import {
   effect,
   horizontalSizeClass,
   keymap,
+  reduceMotion,
   Scroll,
   signal,
   Text,
@@ -10,11 +11,19 @@ import {
   type Accessor,
   type ScrollRef,
 } from "nsh";
+import { Progress } from "nsh/base";
 import { t } from "nsh/i18n";
 
 import type { AppConfig } from "../settings/config";
 import { Button } from "../ui/Button";
+import { Icon } from "../ui/Icon";
 import { IconButton } from "../ui/IconButton";
+import { Menu, MenuIconTrigger, MenuItem } from "../ui/Menu";
+import {
+  agentStatusKey,
+  PROGRAM_STATUSES,
+  type ProgramStatus,
+} from "./agent";
 import { BlockAiExplain } from "./BlockAiExplain";
 import type { CommandBlock } from "./blocks";
 import {
@@ -49,14 +58,24 @@ export function BlocksPanel(props: BlocksPanelProps) {
   const compact = computed(() => horizontalSizeClass() === "compact");
   let scroll: ScrollRef | null = null;
   let lastVisible = -1;
+  const statusFilter = signal<ProgramStatus | "all">("all");
+  const filterLabel = computed(() => {
+    const filter = statusFilter();
+    return filter === "all" ? t("blocks.filterAll") : t(agentStatusKey(filter));
+  });
 
   const blocks = computed<CommandBlock[]>(() => {
     // Reading the throttled revision re-runs the snapshot on captured changes.
     session?.blocksRevision();
     if (session === undefined) return [];
+    const filter = statusFilter();
     const visible = session
       .recentBlocks(RECENT_BLOCKS_LIMIT + 2)
-      .filter((block) => block.state === "running" || block.state === "done");
+      .filter(
+        (block) =>
+          (block.state === "running" || block.state === "done") &&
+          (filter === "all" || block.programStatus === filter),
+      );
     return visible.length > RECENT_BLOCKS_LIMIT
       ? visible.slice(visible.length - RECENT_BLOCKS_LIMIT)
       : visible;
@@ -135,6 +154,47 @@ export function BlocksPanel(props: BlocksPanelProps) {
             </Text>
           </If>
           <View class="flex-1" />
+          <Menu
+            trigger={
+              <MenuIconTrigger
+                icon="chevron-down"
+                label={t("blocks.filterStatus")}
+                controlSize="sm"
+                testID={`blocks-filter-${props.panelId}`}
+              />
+            }
+            placement="bottom"
+            align="end"
+          >
+            <MenuItem
+              label={t("blocks.filterAll")}
+              testID="blocks-filter-option-all"
+              onSelect={() => statusFilter.set("all")}
+            >
+              <If when={statusFilter() === "all"}>
+                <Icon name="check" size={14} tone="primary" />
+              </If>
+            </MenuItem>
+            <Each of={PROGRAM_STATUSES} key={(status) => status}>
+              {(status) => (
+                <MenuItem
+                  label={t(agentStatusKey(status()))}
+                  testID={`blocks-filter-option-${status()}`}
+                  onSelect={() => statusFilter.set(status())}
+                >
+                  <If when={statusFilter() === status()}>
+                    <Icon name="check" size={14} tone="primary" />
+                  </If>
+                </MenuItem>
+              )}
+            </Each>
+          </Menu>
+          <Text
+            class="text-(length:--text-micro) text-ink-3"
+            testID={`blocks-filter-label-${props.panelId}`}
+          >
+            {filterLabel()}
+          </Text>
           <IconButton
             icon="close"
             size="sm"
@@ -151,7 +211,9 @@ export function BlocksPanel(props: BlocksPanelProps) {
               testID={`blocks-empty-${props.panelId}`}
             >
               <Text class="text-center text-(length:--text-caption) text-ink-3">
-                {t("blocks.empty")}
+                {statusFilter() === "all"
+                  ? t("blocks.empty")
+                  : t("blocks.emptyFilter")}
               </Text>
             </View>
           }
@@ -231,6 +293,22 @@ function BlockCard(props: BlockCardProps) {
   });
   const failure = computed(() => isBlockFailure(block()));
   const explainEnabled = computed(() => props.config().ai.explain);
+  const progress = computed(() => {
+    const current = block();
+    if (current.state !== "running") return null;
+    if (current.progress !== null) return current.progress;
+    if (current.programStatus === "working") {
+      return { state: "indeterminate" as const, value: null };
+    }
+    return null;
+  });
+  const progressColor = computed(() => {
+    const current = progress();
+    if (current === null) return "";
+    if (current.state === "error") return "bg-danger";
+    if (current.state === "warning") return "bg-warning";
+    return "bg-primary";
+  });
 
   return (
     <View
@@ -255,6 +333,28 @@ function BlockCard(props: BlockCardProps) {
           {meta()}
         </Text>
       </View>
+      <If when={progress()}>
+        {(current) => (
+          <View class="px-2.5 pt-1.5" testID={`block-progress-${id()}`}>
+            <Progress
+              value={current().value ?? undefined}
+              indeterminate={current().value === null}
+              accessibilityLabel={t("blocks.progress")}
+              trackClass="h-1 overflow-hidden rounded-(--r-capsule) bg-term-sep"
+              indicatorClass={`h-full rounded-(--r-capsule) ${progressColor()} ${current().value === null ? "w-1/2" : ""}`}
+              indicatorStyle={
+                current().value === null
+                  ? {
+                      animationName: reduceMotion() ? "none" : "pulse",
+                      animationDuration: "1.2s",
+                      animationIterationCount: "infinite",
+                    }
+                  : undefined
+              }
+            />
+          </View>
+        )}
+      </If>
       <Text
         class="px-2.5 py-1.5 font-mono text-(length:--text-caption) text-term-ink"
         testID={`block-cmd-${id()}`}

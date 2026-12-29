@@ -249,6 +249,14 @@ export function BlockDetail(props: BlockDetailProps) {
     });
     const denyEvent = events.find((event) => event.kind === "deny");
     const ruleHitEvent = events.find((event) => event.kind === "rule-hit");
+    const inBandEvent = events.find((event) => event.channel === "in-band");
+    if (inBandEvent !== undefined) {
+      items.push({
+        key: "channel",
+        at: inBandEvent.at,
+        text: t("blockDetail.auditInBand"),
+      });
+    }
     if (ruleHitEvent !== undefined) {
       items.push({
         key: "rule-hit",

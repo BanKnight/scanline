@@ -2,6 +2,7 @@ import { Image, token } from "nsh";
 
 import blocksIcon from "../assets/icons/blocks.svg";
 import checkIcon from "../assets/icons/check.svg";
+import clockIcon from "../assets/icons/clock.svg";
 import chevronDownIcon from "../assets/icons/chevron-down.svg";
 import chevronLeftIcon from "../assets/icons/chevron-left.svg";
 import chevronRightIcon from "../assets/icons/chevron-right.svg";
@@ -12,6 +13,7 @@ import copyIcon from "../assets/icons/copy.svg";
 import docIcon from "../assets/icons/doc.svg";
 import ellipsisIcon from "../assets/icons/ellipsis.svg";
 import exportIcon from "../assets/icons/export.svg";
+import playIcon from "../assets/icons/play.svg";
 import plusIcon from "../assets/icons/plus.svg";
 import rerunIcon from "../assets/icons/rerun.svg";
 import searchIcon from "../assets/icons/search.svg";
@@ -43,7 +45,9 @@ export type IconName =
   | "star"
   | "shield"
   | "export"
-  | "doc";
+  | "doc"
+  | "play"
+  | "clock";
 
 export type IconTone =
   | "brand"
@@ -55,6 +59,7 @@ export type IconTone =
   | "warning-text"
   | "danger"
   | "danger-text"
+  | "success-text"
   | "chevron"
   | "ink-1"
   | "ink-2"
@@ -86,6 +91,8 @@ const ICONS: Record<IconName, typeof terminalIcon> = {
   shield: shieldIcon,
   export: exportIcon,
   doc: docIcon,
+  play: playIcon,
+  clock: clockIcon,
 };
 
 const TONES: Record<IconTone, () => string> = {
@@ -98,6 +105,7 @@ const TONES: Record<IconTone, () => string> = {
   "warning-text": () => token("warning-text"),
   danger: () => token("danger"),
   "danger-text": () => token("danger-text"),
+  "success-text": () => token("success-text"),
   chevron: () => token("chevron"),
   "ink-1": () => token("ink-1"),
   "ink-2": () => token("ink-2"),

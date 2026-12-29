@@ -1,4 +1,4 @@
-import { View, type InputRef } from "nsh";
+import { computed, View, type InputRef } from "nsh";
 import { Input } from "nsh/base";
 
 import { Icon, type IconName } from "./Icon";
@@ -21,14 +21,19 @@ export interface TextFieldProps {
   onSubmit?: () => void;
   testID?: string;
   class?: string;
+  /** Control height: `sm` (default 24) or `md` (agent pane input, 38). */
+  size?: "sm" | "md";
 }
 
 /** Single-line styled text input; behavior comes from `nsh/base` Input. */
 export function TextField(props: TextFieldProps) {
+  const root = computed(() =>
+    props.size === "md"
+      ? "h-[38px] flex-row items-center gap-2 rounded-(--r-input) bg-fill-input px-3"
+      : "h-(--control-sm) flex-row items-center gap-1.5 rounded-(--r-seg) bg-fill-input px-2.5",
+  );
   return (
-    <View
-      class={`h-(--control-sm) flex-row items-center gap-1.5 rounded-(--r-seg) bg-fill-input px-2.5 ${props.class ?? ""}`}
-    >
+    <View class={`${root()} ${props.class ?? ""}`}>
       <If when={props.icon}>
         {(name) => <Icon name={name()} size={14} tone="ink-3" />}
       </If>

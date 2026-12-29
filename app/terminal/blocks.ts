@@ -11,6 +11,13 @@
 // user-triggered AI context; they are never authoritative evidence for
 // approval, audit or execution decisions.
 
+import {
+  parseOsc94,
+  parseScanlineProtocol,
+  type BlockProgress,
+  type ProgramStatus,
+  type ProtocolEvent,
+} from "./agent";
 import type { ApprovalDecision, BlockOrigin } from "./trust";
 
 /** Approval recorded for a block created through the trust gate. */
@@ -39,7 +46,8 @@ export interface Osc133Event {
 
 export type Osc133Item =
   | { type: "text"; text: string }
-  | { type: "event"; event: Osc133Event };
+  | { type: "event"; event: Osc133Event }
+  | { type: "protocol"; event: ProtocolEvent };
 
 const ESC = 0x1b;
 const BEL = 0x07;
@@ -225,6 +233,19 @@ export class Osc133Parser {
     this.resetOsc();
     this.state = "normal";
     if (overflow) return;
+    // Constant-time prefix dispatch: most OSC payloads (titles, hyperlinks,
+    // color queries) match none of these and skip the protocol parsers.
+    let protocol: ProtocolEvent | null = null;
+    if (payload.startsWith("9;4;")) protocol = parseOsc94(payload);
+    else if (payload.startsWith("1337;Scanline;")) {
+      protocol = parseScanlineProtocol(payload);
+    }
+    if (protocol !== null) {
+      flush();
+      items.push({ type: "protocol", event: protocol });
+      return;
+    }
+    if (!payload.startsWith("133;")) return;
     const event = parseOsc133(payload);
     if (event !== null) {
       flush();
@@ -258,6 +279,10 @@ export interface CommandBlock {
   aiExplain: BlockAiExplain | null;
   /** User starred the block in the detail view. */
   starred: boolean;
+  /** OSC 9;4 progress reported while the block runs; null when none. */
+  progress: BlockProgress | null;
+  /** Five-state program status reported for this block; null when none. */
+  programStatus: ProgramStatus | null;
 }
 
 /** Stored cap for a persisted AI explanation (matches the display cap). */
@@ -387,6 +412,8 @@ interface BlockSlot {
   approval: BlockApproval | null;
   aiExplain: BlockAiExplain | null;
   starred: boolean;
+  progress: BlockProgress | null;
+  programStatus: ProgramStatus | null;
   /** Cached materialized view; cleared whenever this slot changes. */
   cache: CommandBlock | null;
 }
@@ -424,6 +451,8 @@ function materialize(slot: BlockSlot): CommandBlock {
     approval: slot.approval,
     aiExplain: slot.aiExplain,
     starred: slot.starred,
+    progress: slot.progress,
+    programStatus: slot.programStatus,
   };
   return slot.cache;
 }
@@ -500,6 +529,19 @@ export class BlockStore {
     return this.rev;
   }
 
+  /** Progress of the newest block while it is running (metadata only). */
+  get newestProgress(): BlockProgress | null {
+    const count = this.count;
+    if (count === 0) return null;
+    const slot = this.slots[this.slots.length - 1]!;
+    if (slot.state !== "running") return null;
+    if (slot.progress !== null) return slot.progress;
+    if (slot.programStatus === "working") {
+      return { state: "indeterminate", value: null };
+    }
+    return null;
+  }
+
   /**
    * Materializes only the newest `limit` blocks without building the full
    * cached list, so a block UI with a large session history stays cheap.
@@ -536,7 +578,8 @@ export class BlockStore {
     const items = this.parser.feed(chunk);
     for (const item of items) {
       if (item.type === "text") this.appendText(item.text);
-      else this.applyEvent(item.event);
+      else if (item.type === "event") this.applyEvent(item.event);
+      else this.recordProtocol(item.event);
     }
     return items;
   }
@@ -734,6 +777,8 @@ export class BlockStore {
         approval: this.pendingApproval,
         aiExplain: null,
         starred: false,
+        progress: null,
+        programStatus: null,
         cache: null,
       };
       this.pendingOrigin = null;
@@ -778,6 +823,34 @@ export class BlockStore {
       if (this.phase === "prompt") return;
       this.finish(parseExitCode(event.params));
     }
+  }
+
+  /** Applies a protocol event to the active block (also used by host hooks). */
+  recordProtocol(event: ProtocolEvent) {
+    const block = this.current;
+    if (block === null) return;
+    if (event.kind === "progress") {
+      if (block.state !== "running") return;
+      const prev = block.progress;
+      const next = event.progress;
+      if (prev === next) return;
+      if (
+        prev !== null &&
+        next !== null &&
+        prev.state === next.state &&
+        prev.value === next.value
+      ) {
+        return;
+      }
+      block.progress = next;
+    } else if (event.kind === "status" || event.kind === "agent-status") {
+      if (block.programStatus === event.status) return;
+      block.programStatus = event.status;
+    } else {
+      return;
+    }
+    invalidateSlot(block);
+    this.invalidate();
   }
 
   private finish(exitCode: number | null) {

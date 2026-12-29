@@ -57,6 +57,8 @@ export interface AuditEvent {
   rulePattern?: string;
   /** Free-form bounded label, e.g. the AI provider source. */
   detail?: string;
+  /** Set when the request arrived as untrusted in-band terminal output. */
+  channel?: "in-band";
 }
 
 export type RulePatternError = "empty" | "too-long" | "unsafe" | "invalid";
@@ -575,6 +577,7 @@ export function parseAuditEvent(value: unknown): AuditEvent | null {
   if (rulePattern !== undefined) event.rulePattern = rulePattern;
   const detail = boundedString(value.detail, MAX_DETAIL_CHARS);
   if (detail !== undefined) event.detail = detail;
+  if (value.channel === "in-band") event.channel = "in-band";
   return event;
 }
 
@@ -627,6 +630,7 @@ export function boundAuditEvent(event: AuditEvent): AuditEvent {
   if (rulePattern !== undefined) bounded.rulePattern = rulePattern;
   const detail = boundedString(event.detail, MAX_DETAIL_CHARS);
   if (detail !== undefined) bounded.detail = detail;
+  if (event.channel === "in-band") bounded.channel = "in-band";
   return bounded;
 }
 

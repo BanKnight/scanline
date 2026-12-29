@@ -29,6 +29,14 @@ export interface CompletionStatus {
   local?: boolean;
 }
 
+/** Agent activity mirrored in the status strip (click opens the radar). */
+export interface AgentStatus {
+  total: number;
+  waiting: number;
+  /** Name of the focused session's open agent, or "" when none. */
+  activeAgent: string;
+}
+
 export interface StatusBarProps {
   /** Lifecycle state of the terminal session. */
   status: SessionStatus;
@@ -54,6 +62,10 @@ export interface StatusBarProps {
   approvalPending?: boolean;
   /** Push view occupying the workspace (trust rules / block detail); empty hides. */
   viewLabel?: string;
+  /** Agent activity summary; null hides the segment. */
+  agent?: AgentStatus | null;
+  /** Opens the Agent activity radar. */
+  onAgentPress?: () => void;
 }
 
 const STATUS: Record<SessionStatus, { dot: string; labelKey: TranslationKey }> = {
@@ -90,6 +102,18 @@ export function StatusBar(props: StatusBarProps) {
       ? t("status.aiProviderLocal", { provider })
       : t("status.aiProvider", { provider });
   });
+  const agentLabelText = computed(() => {
+    const agent = props.agent;
+    if (agent === null || agent === undefined || agent.total <= 0) return "";
+    if (agent.waiting > 0) {
+      return t("status.agentWaiting", { count: agent.waiting });
+    }
+    if (agent.activeAgent.length > 0) {
+      return t("status.agentActive", { agent: agent.activeAgent });
+    }
+    return t("status.agentCount", { count: agent.total });
+  });
+  const agentWaiting = computed(() => (props.agent?.waiting ?? 0) > 0);
   return (
     <View class="h-(--statusbar-h) shrink-0 flex-row items-center justify-between gap-2 border-t border-sep bg-elevated px-3">
       <View class="flex-1 flex-row items-center gap-2" style={{ minWidth: 0 }}>
@@ -174,6 +198,26 @@ export function StatusBar(props: StatusBarProps) {
               </If>
             </View>
           )}
+        </If>
+        <If when={agentLabelText().length > 0}>
+          <View
+            role="button"
+            accessibilityLabel={agentLabelText()}
+            testID="status-agent"
+            onPress={() => props.onAgentPress?.()}
+            class="shrink-0 flex-row items-center gap-1.5 rounded-(--r-seg) px-1.5 py-0.5 hover:bg-tint active:bg-fill-search transition-colors duration-[120ms] motion-reduce:transition-none"
+            style={{ minWidth: 0 }}
+          >
+            <If when={agentWaiting()}>
+              <View class="size-2 shrink-0 rounded-(--r-capsule) bg-warning" />
+            </If>
+            <Text
+              class={`truncate text-(length:--text-caption) ${agentWaiting() ? "text-warning-text" : "text-ink-2"}`}
+              style={{ minWidth: 0 }}
+            >
+              {agentLabelText()}
+            </Text>
+          </View>
         </If>
         <If when={props.approvalPending === true}>
           <View

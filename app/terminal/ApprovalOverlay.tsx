@@ -90,6 +90,17 @@ export function ApprovalOverlay(props: ApprovalOverlayProps) {
             {sourceLine()}
           </Text>
         </View>
+        <If when={request()?.channel === "in-band"}>
+          <View
+            class="mx-4 mt-2 flex-row items-center gap-1.5 rounded-(--r-seg) border border-warning/40 bg-warning/10 px-3 py-2"
+            testID="approval-self-reported"
+          >
+            <Icon name="warning" size={14} tone="warning-text" />
+            <Text class="min-w-0 flex-1 text-(length:--text-caption) text-warning-text">
+              {t("approval.selfReported")}
+            </Text>
+          </View>
+        </If>
         <View class="mx-4 my-2 rounded-(--r-seg) border border-sep bg-term px-3 py-2.5">
           <Text
             class="font-mono text-(length:--text-footnote) text-term-ink"

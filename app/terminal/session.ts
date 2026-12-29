@@ -3,6 +3,20 @@ import type { TerminalRef } from "nsh/base";
 import { Pty } from "scanline-native";
 
 import type { SessionStatus } from "../ui/StatusBar";
+import {
+  appendAgentStep,
+  applyAgentStatus,
+  clearAgentAwaiting,
+  initialAgentState,
+  markAgentAwaiting,
+  markAgentWorking,
+  switchAgentPreset,
+  type AgentId,
+  type AgentState,
+  type BlockProgress,
+  type ProgramStatus,
+  type ProtocolEvent,
+} from "./agent";
 import type {
   BlockApproval,
   BlockState,
@@ -41,9 +55,18 @@ function isUnsafeTitleChar(ch: string): boolean {
     (code >= 0x7f && code <= 0x9f) ||
     (code >= 0x200b && code <= 0x200f) ||
     (code >= 0x2028 && code <= 0x202e) ||
-    (code >= 0x2066 && code <= 0x2069) ||
+    (code >= 0x2060 && code <= 0x2069) ||
+    code === 0x061c ||
     code === 0xfeff
   );
+}
+
+/** Workspace callbacks for in-band agent protocol events. */
+export interface SessionAgentHooks {
+  /** An agent asked to run a command; the workspace runs it through the trust gate. */
+  onAgentAsk?: (sessionId: string, command: string, inBand: boolean) => void;
+  /** An agent reported token usage for the daily counter. */
+  onTokens?: (count: number) => void;
 }
 
 /**
@@ -66,10 +89,16 @@ export class TerminalSession {
   readonly blocksRevision = signal(0);
   /** Bumped when a hidden/running prompt recovers to a known empty line. */
   readonly promptRevision = signal(0);
+  /** Agent status/steps reported over the Scanline protocol. */
+  readonly agent = signal<AgentState>(initialAgentState());
+  /** Program status reported over the scanline protocol; null when none. */
+  readonly programStatus = signal<ProgramStatus | null>(null);
+  /** Whether this session's agent pane is open. */
+  readonly agentPaneOpen = signal(false);
 
   private readonly pty = new Pty();
   private readonly encoder = new TextEncoder();
-  private readonly pipeline = new OutputPipeline();
+  private readonly pipeline: OutputPipeline;
   /** Keyboard line/history tracker used only for local ghost completion. */
   readonly inputLine = new InputLineTracker();
   private readonly views = new Map<string, TerminalRef>();
@@ -89,7 +118,105 @@ export class TerminalSession {
   private sendTimer: ReturnType<typeof setTimeout> | null = null;
   private sendRetries = 0;
 
-  constructor(readonly id: string) {}
+  constructor(
+    readonly id: string,
+    private readonly hooks: SessionAgentHooks = {},
+  ) {
+    this.pipeline = new OutputPipeline(undefined, (event) =>
+      this.reportProtocol(event, true),
+    );
+  }
+
+  /**
+   * Host hook channel for the Scanline protocol (M4 feature 21): lets a
+   * trusted integration (agent hook, plugin host) report the same events the
+   * in-band OSC sequences produce. It only updates display state and the
+   * daily token counter; an `agent-ask` still goes through the workspace
+   * trust gate (allowlist, impact analysis, user decision), never straight
+   * to execution.
+   */
+  private updateAgent(
+    next: (state: AgentState) => AgentState,
+  ) {
+    const previous = this.agent();
+    const value = next(previous);
+    if (value !== previous) this.agent.set(value);
+  }
+
+  reportProtocol(event: ProtocolEvent, recorded = false) {
+    if (this.stopped) return;
+    // In-band events were already applied by BlockStore.feed; host-hook
+    // events still need the active block metadata (progress/status) updated.
+    if (
+      !recorded &&
+      (event.kind === "progress" ||
+        event.kind === "status" ||
+        event.kind === "agent-status")
+    ) {
+      this.pipeline.blocks.recordProtocol(event);
+    }
+    switch (event.kind) {
+      case "progress":
+        return;
+      case "status":
+        this.updateAgent((state) =>
+          applyAgentStatus(state, event.status, event.action),
+        );
+        if (this.programStatus() !== event.status) {
+          this.programStatus.set(event.status);
+        }
+        return;
+      case "agent-status":
+        this.updateAgent((state) => {
+          const base =
+            state.agentId === event.agentId
+              ? state
+              : switchAgentPreset(state, event.agentId);
+          return applyAgentStatus(base, event.status, event.action);
+        });
+        if (this.programStatus() !== event.status) {
+          this.programStatus.set(event.status);
+        }
+        return;
+      case "agent-step":
+        this.updateAgent((state) =>
+          appendAgentStep(state, event.kindOfStep, event.text, Date.now()),
+        );
+        return;
+      case "agent-ask":
+        this.updateAgent((state) => markAgentAwaiting(state, event.command));
+        if (this.programStatus() !== "waiting-on-user") {
+          this.programStatus.set("waiting-on-user");
+        }
+        this.hooks.onAgentAsk?.(this.id, event.command, event.inBand === true);
+        return;
+      case "agent-tokens":
+        this.hooks.onTokens?.(event.count);
+        return;
+    }
+  }
+
+  /** Resolves an agent ask after the trust gate allowed, denied or refused it. */
+  settleAgentAsk(outcome: "allowed" | "denied" | "refused", command: string) {
+    if (outcome === "allowed") {
+      this.updateAgent((state) => markAgentWorking(state, command));
+      if (this.programStatus() !== "working") this.programStatus.set("working");
+      return;
+    }
+    this.updateAgent((state) => clearAgentAwaiting(state, "idle"));
+    if (this.programStatus() === "waiting-on-user") {
+      this.programStatus.set("idle");
+    }
+  }
+
+  /** Switches the pane's CLI preset (resets that agent's reported state). */
+  switchAgent(agentId: AgentId) {
+    if (this.agent().agentId === agentId) return;
+    this.updateAgent((state) => switchAgentPreset(state, agentId));
+    if (this.programStatus() !== "idle") {
+      this.programStatus.set("idle");
+    }
+  }
 
   /** Registers the Terminal for `panelId`; the first attach starts the shell. */
   attach(panelId: string, ref: TerminalRef) {
@@ -369,6 +496,11 @@ export class TerminalSession {
   /** The newest captured command blocks, oldest first. */
   recentBlocks(limit = RECENT_BLOCKS_LIMIT): CommandBlock[] {
     return this.pipeline.blocks.recentBlocks(limit);
+  }
+
+  /** Running progress of the newest block without materializing text. */
+  newestBlockProgress(): BlockProgress | null {
+    return this.pipeline.blocks.newestProgress;
   }
 
   /** One captured block by id (block detail), or null when evicted/removed. */

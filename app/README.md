@@ -12,11 +12,11 @@ locales/app.yml         翻译（rust-i18n `_version: 2`，当前 en / zh-CN）
 DESIGN.md               应用侧设计标准、组件表、motion inventory 与收尾清单
 ui/                     ui 层：Icon / Button / IconButton / Menu / TextField / Surface / TitleBar / StatusBar
 settings/               scanline.toml：解析校验（config.ts）、轮询热重载（watcher.ts）与运行时（runtime.ts）
-terminal/               TerminalScreen（真实 shell/PTY/粘贴与复制/CRT 主题）、layout.ts（DockArea 纯函数布局）、session.ts（单 PTY 多视图会话）、workspace.ts（标签/分屏/焦点模型、搜索状态、块抽屉/粘贴/重跑确认状态、ghost 与命令面板状态、审批/白名单/审计/信任视图状态）、search.ts（回滚搜索纯逻辑）、SearchOverlay.tsx（搜索浮层）、paste.ts、safeText.ts（不可信文本净化与重跑校验）、pump.ts、blocks.ts、blockView.ts（块卡纯函数）、BlocksPanel.tsx（命令块抽屉）、BlockAiExplain.tsx（块内 AI 解释与修复入口）、BlockDetail.tsx（块详情与审计时间线）、ApprovalOverlay.tsx（执行审批浮层）、TrustRules.tsx（信任规则 push 视图）、TrustToast.tsx（信任操作 toast）、trust.ts（规则校验/匹配/影响分析/审计序列化纯逻辑）、trustText.ts（信任 UI 文案辅助）、PasteConfirm.tsx（多行粘贴与重跑确认）、Palette.tsx / commands.ts（Ctrl+K 命令面板与内置命令）、inputLine.ts（提示符输入行/历史跟踪）、aiErrorText.ts、shell.ts、crt.ts（CRT 主题覆盖与光标规格）、AiFixture.tsx（M3 UI 测试夹具）、TrustFixture.tsx（M4 UI 测试夹具）、Crt.test.tsx 与测试夹具
+terminal/               TerminalScreen（真实 shell/PTY/粘贴与复制/CRT 主题、agent pane/radar/tab 进度集成）、layout.ts（DockArea 纯函数布局）、session.ts（单 PTY 多视图会话）、workspace.ts（标签/分屏/焦点模型、搜索状态、块抽屉/粘贴/重跑确认状态、ghost 与命令面板状态、审批/白名单/审计/信任视图状态、agent 状态/inline 审批/radar 状态）、search.ts（回滚搜索纯逻辑）、SearchOverlay.tsx（搜索浮层）、paste.ts、safeText.ts（不可信文本净化与重跑校验）、pump.ts、blocks.ts、blockView.ts（块卡纯函数）、BlocksPanel.tsx（命令块抽屉，含五态筛选与运行块进度）、BlockAiExplain.tsx（块内 AI 解释与修复入口）、BlockDetail.tsx（块详情与审计时间线）、ApprovalOverlay.tsx（执行审批浮层）、TrustRules.tsx（信任规则 push 视图）、TrustToast.tsx（信任操作 toast）、trust.ts（规则校验/匹配/影响分析/审计序列化纯逻辑）、trustText.ts（信任 UI 文案辅助）、agent.ts（五态协议与 OSC 9;4 / 1337;Scanline 解析、agent 状态辅助纯逻辑）、AgentPane.tsx（agent 分屏窗格）、AgentRadar.tsx（Agent 活动板浮层）、PasteConfirm.tsx（多行粘贴与重跑确认）、Palette.tsx / commands.ts（Ctrl+K 命令面板与内置命令）、inputLine.ts（提示符输入行/历史跟踪）、aiErrorText.ts、shell.ts、crt.ts（CRT 主题覆盖与光标规格）、AiFixture.tsx（M3 UI 测试夹具）、TrustFixture.tsx（M4 特性 20 UI 测试夹具）、AgentFixture.tsx（M4 特性 21 UI 测试夹具）、Crt.test.tsx 与测试夹具
 ai/                     BYOK AI 客户端：client.ts（provider 解析、端点/密钥校验、请求构建、有界流式响应与错误映射）、prompts.ts（解释/修复/ghost/自然语言提示与命令提取）
 assets/icons/           SVG 图标（经 ui/Icon 以语义 tone 着色）
 ext/scanline-native/    Rust nshm：Pty（spawn / nextOutput / waitExit / write / resize / close / shellInForeground）、ShellIntegration（安全写 bash rc）、TrustStore（异步原子持久化信任规则与审计，fs_private 共享私有文件辅助）与延迟基准
-.visual/Capture.test.tsx  docs/screenshots/ 当前截图的采集脚本（隐藏目录，默认 nsh test 不发现）；.visual/M3App.tsx 为命令面板/ghost/AI 解释/块详情截图入口，ApprovalApp.tsx / TrustRulesApp.tsx 为审批/规则截图入口
+.visual/Capture.test.tsx  docs/screenshots/ 当前截图的采集脚本（隐藏目录，默认 nsh test 不发现）；.visual/M3App.tsx 为命令面板/ghost/AI 解释/块详情截图入口，ApprovalApp.tsx / TrustRulesApp.tsx 为审批/规则截图入口，AgentPaneApp.tsx / AgentRadarApp.tsx 为 agent 窗格/活动板截图入口
 ```
 
 `nsh.json` 通过 `"dependencies": { "scanline-native": { "path": "ext/scanline-native" } }` 引入本地 crate，
@@ -31,7 +31,7 @@ ext/scanline-native/    Rust nshm：Pty（spawn / nextOutput / waitExit / write 
 . "$HOME/.cargo/env"
 nsh check                    # cargo check + TypeScript 类型检查（唯一类型门）
 nsh build                    # 打包 App.tsx；unknown class / 未文档化导出会告警
-nsh test                     # Rust 单测 + *.test.tsx（headless）；当前 170 项（169 通过 + 1 跳过基准）
+nsh test                     # Rust 单测 + *.test.tsx（headless）；当前 181 项（180 通过 + 1 跳过基准）
 xvfb-run -a nsh test --target linux --headless   # Linux 无头 GTK 截图/交互验证
 nsh run                      # 本机桌面后端；--target linux / macos / windows
 nsh package --target windows # 或 linux / macos（发布前按平台处理）
@@ -176,7 +176,7 @@ name = "alice"
   不回放此前历史（NSH `Terminal` 无回放 API）。
 - 响应式：窗口 < 600pt 时 `DockArea` 一次只显示一个窗格组（焦点所在组），焦点切换时切换显示；拉宽后恢复完整分屏。
 - 推迟项（未实现，勿误用）：窗格交换/移入标签/最佳适配/调整模式、拖拽标签与窗格、`Ctrl+A` 前缀序列、
-  类型菜单、agent 分屏入口、`Ctrl+K` chip、输入区/块流、粘贴确认、异步进度。
+  类型菜单、`Ctrl+K` chip、输入区/块流、粘贴确认、异步进度（agent 分屏见下一节特性 21）。
 
 ## 回滚搜索（`Ctrl+F`）
 
@@ -426,3 +426,100 @@ OpenAI `Authorization: Bearer`；Anthropic `x-api-key` + `anthropic-version: 202
   `TrustUi.test.tsx` 6 项（审批三选与审计、Esc/allow 与块详情、allowlist 重复执行/toast/规则/命中/删除、
   规则视图增删改校验/导出/恢复、块详情 AI/审计/菜单/compact、zh-CN 与 compact 审批）；`.visual/
   ApprovalApp.tsx` 与 `TrustRulesApp.tsx` 为截图夹具。
+
+## Agent 分屏与程序状态协议（M4 Beta 特性 21）
+
+Agent 分屏只**承载**第三方 CLI（Claude Code / Codex CLI），不做自家 agent；所有 agent 请求仍走特性 20 的信任闸。
+
+- **五态程序状态协议（`terminal/agent.ts`，纯函数）**：状态为 `idle` / `working` / `waiting-on-user` /
+  `finished` / `failed`。`parseOsc94` 解析标准 OSC `9;4;<state>[;<percent>]`（0 clear、1 normal、2 error、
+  3 indeterminate、4 warning）；percent 缺失/非数字为 `null`，数值 clamp 0..100，未知 state 丢弃。
+  `parseScanlineProtocol` 解析 OSC `1337;Scanline;<verb>`：`status`（五态 + action）、`agent`
+  （`claude`/`claude-code` → `claude-code`、`codex`/`codex-cli` → `codex-cli`，未知 agent 丢弃）、
+  `step`（`done`/`note` + 文本，净化控制/bidi/零宽后截断 200 字符，最多 `MAX_AGENT_STEPS = 50` 步）、
+  `ask`（命令，经信任闸）、`tokens`（1..1e9，按本机日 `localDayKey` 累计、日累计上限 1e9、跨日重置）；
+  未知 verb / 其他 OSC 丢弃。step/ask 的文本均经 `sanitizeInlineText`（去 C0/C1、bidi、零宽、BOM 等）。
+- **块元数据（`blocks.ts` / `pump.ts`）**：`CommandBlock` 增加 `progress`（`Osc94Progress | null`）与
+  `programStatus`（五态或 null）；`Osc133Parser` 产出 `protocol` 项，`OutputPipeline` 接受 `onProtocol`
+  回调把协议事件同时交给 session。OSC `9;4;0` 清空 `progress` 但保留最近 `programStatus`；OSC 133 与
+  带内协议仍只是**不可信显示提示**，不作为审批/执行权威。
+- **会话状态与主机 hook 通道（`session.ts`）**：每个 `TerminalSession` 持有 `agent` 状态（agentId、
+  status、action、steps、awaiting）、`programStatus`、`agentPaneOpen`、`tokensToday` 与当日 key。
+  `reportProtocol(event: ProtocolEvent)` 是公开的主机 hook 通道：受信任集成（agent hook、插件宿主）
+  可报告与带内协议相同的事件，只更新显示状态与 token 计数；`agent-ask` 仍由 workspace 走完整信任闸
+  （白名单匹配、影响分析、用户裁决），绝不直接执行。`settleAgentAsk(allow)` 结算待审批命令
+  （allow → working/清 awaiting；拒绝 → idle）；`switchAgent(agentId)` 切换 CLI 预设并重置该 agent
+  上报状态（waiting 时回 idle）。
+- **窗格与活动板状态（`workspace.ts`）**：`openAgentPane/closeAgentPane/toggleAgentPane` 按会话开关
+  agent 窗格（`Ctrl+Shift+A` / 命令面板 / 工具栏 sparkles 图标）；`switchAgent` 切换 Claude Code /
+  Codex CLI。`ApprovalRequest` 增加 `surface: "global" | "inline"` 与 `agentSessionId`：请求带
+  `inline: true`、非不可逆、且该会话的 agent 窗格打开并位于该面板时走 **inline** 审批卡；危险命令或
+  窗格关闭/切换时升级/保持为 **global** 审批浮层（`escalateInlineApproval`）。`hasGlobalApproval()`
+  仅 global 审批阻止导航/终端输入；inline 审批不阻塞终端。`resolveApproval` 的 allow/allowlist/deny
+  均结算 `settleAgentAsk` 并写审计。`requestAgentInstruction(sessionId, text)`（窗格底部输入）与
+  `handleAgentAsk(sessionId, command, inBand)`（协议 `ask`）都经 `requestApproval` 过信任闸：带内 OSC 的
+  `agent-ask` 标记 `channel: "in-band"`，永不自动命中白名单（必须用户审批），审计事件记录该来源；host hook
+  通道的 ask 仍可命中白名单。已知限制见下。
+  `agentSummaries()` 汇总跨会话活动行（等待 → 工作中 → 失败 → 已完成 → 空闲排序；已开窗格但无活动
+  也算行；含 `sessionLabel`/`action`/`awaitingCommand`/`waiting`/`agentPaneOpen`）；`agentStatusCounts()`
+  轻量统计 `{ total, waiting }`（不建行/不排序，供状态栏与 tab 角标使用）；`jumpToAgent` 关闭 radar 并
+  聚焦对应会话/打开其窗格，`addAgentTokens` 累计今日 tokens（上限 1e9）。`closeAgentPane` 在 global
+  审批、粘贴确认、信任规则视图或块详情打开时拒绝关闭。
+  `agentRadarOpen` 与搜索/审批/粘贴确认互斥；打开 global 审批或执行导航动作会关闭雷达。
+- **Agent 窗格（`terminal/AgentPane.tsx`）**：regular 为终端视图右侧 380px 分割窗格（`w-[380px]`、
+  `border-l border-sep bg-card`），同一窗格模型特例可再分屏；compact（<600pt）为全屏覆盖层
+  （`absolute inset-0`、`zIndex 10`，覆盖 DockArea 标签条），头部 56px，`‹ 关闭`（`agent-back`）一步
+  回到终端，Esc 在无 global 审批时同样关闭 cover；切 Tab 不销毁窗格（`agentPaneOpen` 属 session）。头部：`sparkles` brand 14 + `agent · <CLI>`
+  + 菜单（切换 Claude Code / Codex CLI，有 pending 时禁用；关闭窗格）+ 关闭 IconButton。步骤流
+  `Scroll`（`agent-steps`）：空态 `agent.empty`；done 行 `play` + `success-text`，note 行 `clock` +
+  `warning`；待审批行 `clock warning` + `Request to run: <command> — waiting for approval`（inline
+  pending 命令优先，否则 `agent.awaiting`，文本经净化）；inline 审批卡（`term-card`/`term-sep`、
+  warning dot、「Approval request」、命令净化、`Allow`（`bg-success/15 text-success-text` 14% chip）/
+  `Deny` chip；compact min-h 44；带内 `channel: "in-band"` 请求在卡头显示 warning 图标 +
+  `approval.selfReported`「终端输出自报（不可信）」（`agent-approval-self-reported`））。底部输入 `TextField size="md"`（38px、`r-input` 9px）经
+  `requestAgentInstruction` 提交，非 `refused` 清空草稿；切换 session 重置草稿；步骤增长自动滚到底。
+- **状态栏 Agent 段（`ui/StatusBar.tsx`）**：存在 agent 活动时显示 `role="button"` 段
+  （`status-agent`）：有等待 → warning dot + `Agent N waiting for approval`（`text-warning-text`）；
+  当前会话开窗格 → `agent:<CLI>`；否则 `Agent N`。点击打开/关闭 Agent 活动板。
+- **Agent 活动板（`terminal/AgentRadar.tsx`）**：`absolute right-3.5 bottom-10 w-[340px]`（compact
+  `left-3 right-3`）、`zIndex 18`、`bg-elevated`、`border-brand/40`、`r-input`、`px-3.5 py-2.5`，
+  阴影 `0 12px 40px rgba(0,0,0,0.45)`（原型阴影，已记 DESIGN 偏差）。头部 `sparkles` + `Agent activity`
+  + grow + meta `<sessions> sessions · <distinct agents> agents`（按去重 agentId 计数）；行（`role="button"`，`agent-radar-row-<sid>`）：
+  8px dot（working primary / waiting warning / finished success / failed danger / idle ink-3）、名称
+  semibold + ` · 会话`、最近动作 `text-micro ink-3`（等待且有 `awaitingCommand` 时显示
+  `Waiting for approval: <cmd>`）、五态状态 chip（primary/warning/success/danger 15% 底 + 对应文本色、
+  idle `bg-fill-search text-ink-2`）；空态 `agent.radarEmpty`。底部 `Today <tokens> tokens` + grow +
+  `Manage rules ›`（compact min-h 44；关闭 radar 并打开 `TrustRules`）。Esc 关闭（存在 global 审批时不
+  拦截）；点行 `jumpToAgent` 跳到对应会话/窗格并还焦点。
+- **标签角标与进度双锚点（`TerminalScreen.tsx`）**：`SessionTab` 根 `relative self-stretch`，下缘绝对定位
+  2px `Progress`（`tab-progress-<panel>`）读取最新块 running 时 `progress`（无 OSC 9;4 但
+  `programStatus === "working"` 时 indeterminate）：determinate 按 value 宽度，indeterminate `w-1/2` +
+  `pulse` 动画（`reduceMotion()` 时 `animationName: "none"`）；同会话标签同步显示。角标
+  `tab-badge-<panel>`：有审批 pending 或 `agent.awaiting` → `waiting-on-user`（brand 脉冲 1.4s，reduced
+  motion 关闭），否则会话 `programStatus` 为 `failed` 时 danger 红点。工具栏在命令块按钮前新增 `sparkles`
+  图标按钮（`agent-toggle-<panel>`，label 打开时 `agent.menuClose` / 关闭时 `palette.cmd.agentPane`，
+  `selected` 反映本面板会话窗格打开）。
+- **块抽屉扩展（`BlocksPanel.tsx`）**：运行块卡片头部下方显示 `Progress`（`block-progress-<id>`，
+  determinate/indeterminate，`working` 且无 OSC 9;4 时回落 indeterminate，pulse 遵循 `reduceMotion()`）；头部新增状态筛选菜单（`blocks-filter-<panel>`，All + 五态，选中项
+  check primary），筛选后空态显示 `blocks.emptyFilter`，筛选标签显示当前状态。
+- **门控**：`TerminalScreen` 在 global 审批、radar 或 compact cover 打开时隐藏 ghost/关闭粘贴确认/阻止
+  `mod+v` 与布局聚焦；终端 `readOnly` 在 global 审批或 compact cover 时保持。inline 审批不设终端
+  `readOnly`，终端输出与输入继续可用。
+- **审批浮层 in-band 警示（`ApprovalOverlay.tsx`）**：`channel: "in-band"` 的全局审批在来源行下方显示
+  warning 图标 + `approval.selfReported` 警示条（`approval-self-reported`），与 inline 卡一致；带内请求的
+  allow/deny/allowlist 审计事件记录 `channel: "in-band"`，块详情时间线显示本地化提示。
+- **已知限制 / 设计映射**：`requestAgentInstruction` 与 `handleAgentAsk` 仍经 `requestApproval`，而后者
+  要求该面板 `commandGate(panelId) === "ok"`（shell 前台、提示符已知空、无运行中块）；第三方 agent 若
+  直接占用前台 PTY，其 ask/指令会被拒绝并回退 idle/记录拒绝——在 agent 通过主机 hook 通道报告且
+  shell 提示符空闲时工作正常，真正占用 PTY 的 agent 会话需后续 agent-session 宿主集成（见
+  `docs/gtd/`）。compact cover 覆盖整个 DockArea（含标签条），本应用尚无移动端底部 Tab Bar，设计中的
+  「Tab Bar 保留」映射为覆盖层保留会话/窗格状态并一步返回；radar 与审批遮挡在窄窗由 `left-3 right-3`
+  适配；带内 `status`/`agent`/`step`/`tokens` 与 host hook 共用显示状态，终端输出可伪造这些不可信显示
+  提示（ask/审批不受影响，tokens 日累计上限 1e9）；agent 状态与今日 tokens 仅保存在内存（会话关闭/重启
+  不保留），跨会话范围是当前 workspace 的标签/窗格（不跨窗口）。
+- **测试**：`Agent.test.tsx` 5 项（OSC 9;4、1337;Scanline 解析/净化/上限、agent 状态辅助、tokens/day key、
+  块元数据）、`AgentUi.test.tsx` 4 项（窗格/步骤/inline 与升级 global/输入过闸/failed→idle 重置、radar 与
+  跳转/规则、带内 ask 不走白名单 + 审计渠道 + inline/global 自报警示 + 日 tokens 上限、zh-CN 与 compact
+  cover + Esc）、`AgentBlocks.test.tsx` 2 项（运行块进度 + 状态筛选、working 无 OSC 9;4 的 indeterminate
+  回落）；`.visual/
+  AgentPaneApp.tsx` 与 `AgentRadarApp.tsx` 为截图夹具；`current-agent-pane.png` / `current-agent-radar.png`。

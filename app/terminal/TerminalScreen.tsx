@@ -2,7 +2,9 @@ import {
   cleanup,
   computed,
   effect,
+  horizontalSizeClass,
   keymap,
+  reduceMotion,
   Text,
   token,
   View,
@@ -10,6 +12,7 @@ import {
 } from "nsh";
 import {
   DockArea,
+  Progress,
   Terminal,
   type DockAreaRef,
   type DockTab,
@@ -25,12 +28,16 @@ import { IconButton } from "../ui/IconButton";
 import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../ui/Menu";
 import {
   StatusBar,
+  type AgentStatus,
   type AiStatus,
   type CompletionStatus,
   type SearchStatus,
 } from "../ui/StatusBar";
 import { Surface } from "../ui/Surface";
 import { TitleBar } from "../ui/TitleBar";
+import { agentLabel, type BlockProgress, type ProgramStatus } from "./agent";
+import { AgentPane } from "./AgentPane";
+import { AgentRadar } from "./AgentRadar";
 import type { PaneDirection } from "./layout";
 import { ApprovalOverlay } from "./ApprovalOverlay";
 import { BlockDetail } from "./BlockDetail";
@@ -185,6 +192,11 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
     () => workspace.togglePalette(),
     { when: "always", overFocused: true },
   );
+  keymap.bind(
+    "mod+shift+a",
+    () => workspace.toggleAgentPane(),
+    { when: "always", overFocused: true },
+  );
 
   // Ctrl+V/Cmd+V goes through paste protection (confirm before multi-line
   // paste). While an overlay input owns paste, the binding is not installed.
@@ -192,9 +204,10 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
     if (
       workspace.searchPanel() !== "" ||
       workspace.paletteOpen() ||
-      workspace.approvalRequest() !== null ||
+      workspace.hasGlobalApproval() ||
       workspace.trustRulesOpen() ||
-      workspace.blockDetail() !== null
+      workspace.blockDetail() !== null ||
+      covered()
     ) {
       return;
     }
@@ -245,6 +258,23 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
   });
 
   const session = computed(() => workspace.activeSession());
+  const agentPaneSessionId = computed(() => {
+    const current = session();
+    return current !== null && current.agentPaneOpen() ? current.id : "";
+  });
+  const covered = computed(
+    () => horizontalSizeClass() === "compact" && agentPaneSessionId().length > 0,
+  );
+  const agentStatus = computed<AgentStatus | null>(() => {
+    const counts = workspace.agentStatusCounts();
+    if (counts.total === 0) return null;
+    const current = session();
+    const activeAgent =
+      current !== null && current.agentPaneOpen()
+        ? agentLabel(current.agent().agentId)
+        : "";
+    return { total: counts.total, waiting: counts.waiting, activeAgent };
+  });
   const searchStatus = computed<SearchStatus | null>(() => {
     if (workspace.searchPanel() === "" || workspace.searchQuery().length === 0) {
       return null;
@@ -276,9 +306,11 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
       workspace.paletteOpen() ||
       workspace.searchPanel() !== "" ||
       workspace.blocksPanel() !== "" ||
-      workspace.approvalRequest() !== null ||
+      workspace.hasGlobalApproval() ||
       workspace.trustRulesOpen() ||
-      workspace.blockDetail() !== null
+      workspace.blockDetail() !== null ||
+      workspace.agentRadarOpen() ||
+      covered()
     ) {
       return null;
     }
@@ -296,8 +328,9 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
   return (
     <View class="relative flex-1 flex-col bg-base text-ink-1">
       <TitleBar title="Scanline" subtitle={session()?.title() ?? ""} />
+      <View class="relative flex-1 min-h-0 flex-row">
       <DockArea
-          class="flex-1 min-h-0"
+          class="flex-1 min-w-0 min-h-0"
           ref={(ref) => {
             dock = ref;
           }}
@@ -337,6 +370,10 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
           handleThumbClass="h-[38px] w-[3px] rounded-[2px] bg-chevron opacity-0 group-hover:opacity-100 group-active:opacity-100 transition-opacity duration-[120ms] motion-reduce:transition-none"
           dropIndicatorClass="border border-brand bg-brand-tint"
         />
+        <If when={agentPaneSessionId()}>
+          {(id) => <AgentPane workspace={workspace} sessionId={id()} />}
+        </If>
+      </View>
       <StatusBar
         status={session()?.status() ?? "starting"}
         pid={session()?.pid() ?? 0}
@@ -348,8 +385,10 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
         search={searchStatus()}
         ai={aiStatus()}
         completion={completionStatus()}
-        approvalPending={workspace.approvalRequest() !== null}
+        approvalPending={workspace.hasGlobalApproval()}
         viewLabel={viewLabel()}
+        agent={agentStatus()}
+        onAgentPress={() => workspace.toggleAgentRadar()}
       />
       <If when={workspace.paletteOpen()}>
         <Palette
@@ -358,7 +397,10 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
           onFocusChanged={revealFocusedSoon}
         />
       </If>
-      <If when={workspace.approvalRequest() !== null}>
+      <If when={workspace.agentRadarOpen()}>
+        <AgentRadar workspace={workspace} onFocusChanged={revealFocusedSoon} />
+      </If>
+      <If when={workspace.hasGlobalApproval()}>
         <ApprovalOverlay workspace={workspace} />
       </If>
       <If when={workspace.trustRulesOpen()}>
@@ -390,6 +432,11 @@ interface TerminalPaneProps {
 function TerminalPane(props: TerminalPaneProps) {
   const session = props.workspace.sessionFor(props.panelId);
   const focused = computed(() => props.workspace.focusedPanel() === props.panelId);
+  const covered = computed(
+    () =>
+      horizontalSizeClass() === "compact" &&
+      props.workspace.sessionFor(props.panelId)?.agentPaneOpen() === true,
+  );
   const cursorClass = computed(
     () => `${props.cursorSpec().className} ${focused() ? "" : "opacity-35"}`,
   );
@@ -402,9 +449,11 @@ function TerminalPane(props: TerminalPaneProps) {
       props.workspace.searchPanel() === "" &&
       props.workspace.blocksPanel() === "" &&
       props.workspace.pasteConfirmPanel() === "" &&
-      props.workspace.approvalRequest() === null &&
+      !props.workspace.hasGlobalApproval() &&
       !props.workspace.trustRulesOpen() &&
-      props.workspace.blockDetail() === null,
+      props.workspace.blockDetail() === null &&
+      !props.workspace.agentRadarOpen() &&
+      !covered(),
   );
   const ghostPrefix = computed(() =>
     clipTextEnd(props.workspace.ghostPrefix(), 200),
@@ -466,9 +515,10 @@ function TerminalPane(props: TerminalPaneProps) {
             readOnly={
               props.workspace.pasteConfirmPanel() === props.panelId ||
               props.workspace.paletteOpen() ||
-              props.workspace.approvalRequest() !== null ||
+              props.workspace.hasGlobalApproval() ||
               props.workspace.trustRulesOpen() ||
-              props.workspace.blockDetail() !== null
+              props.workspace.blockDetail() !== null ||
+              covered()
             }
             cursorClass={cursorClass()}
             palette={props.palette()}
@@ -482,9 +532,10 @@ function TerminalPane(props: TerminalPaneProps) {
               if (!focused()) return;
               if (props.workspace.searchPanel() === props.panelId) return;
               if (props.workspace.paletteOpen()) return;
-              if (props.workspace.approvalRequest() !== null) return;
+              if (props.workspace.hasGlobalApproval()) return;
               if (props.workspace.trustRulesOpen()) return;
               if (props.workspace.blockDetail() !== null) return;
+              if (covered()) return;
               if (event.bounds.size.width <= 0 || event.bounds.size.height <= 0) {
                 return;
               }
@@ -581,8 +632,35 @@ function SessionTab(props: SessionTabProps) {
     () => props.workspace.sessionPaneCount(props.tab.panel) > 1,
   );
   const number = computed(() => props.tab.index + 1);
+  const badgeStatus = computed<ProgramStatus | null>(() => {
+    const current = session();
+    if (current === undefined) return null;
+    const agent = current.agent();
+    const pending = props.workspace.agentPendingFor(current.id);
+    const status: ProgramStatus =
+      pending !== null || agent.awaiting.length > 0
+        ? "waiting-on-user"
+        : (current.programStatus() ?? "idle");
+    return status === "waiting-on-user" || status === "failed" ? status : null;
+  });
+  const tabProgress = computed<BlockProgress | null>(() => {
+    const current = session();
+    if (current === undefined) return null;
+    current.blocksRevision();
+    return current.newestBlockProgress();
+  });
+  const tabProgressClass = computed(() => {
+    const progress = tabProgress();
+    if (progress === null) return "";
+    if (progress.state === "error") return "bg-danger";
+    if (progress.state === "warning") return "bg-warning";
+    return "bg-primary";
+  });
   return (
-    <View class="flex-row items-center gap-[6px]" style={{ minWidth: 0 }}>
+    <View
+      class="relative self-stretch flex-row items-center gap-[6px]"
+      style={{ minWidth: 0 }}
+    >
       <Icon name="terminal" size={14} tone="ink-2" />
       <Text
         class="truncate text-(length:--text-caption)"
@@ -599,6 +677,41 @@ function SessionTab(props: SessionTabProps) {
         <Text class="rounded-(--r-chip) bg-brand-tint px-1.5 py-0.5 text-(length:--text-micro) text-brand">
           {t("tabs.mirrored")}
         </Text>
+      </If>
+      <If when={badgeStatus() !== null}>
+        <View
+          class={`size-2 shrink-0 rounded-(--r-capsule) ${badgeStatus() === "failed" ? "bg-danger" : "bg-brand"}`}
+          style={
+            badgeStatus() === "waiting-on-user"
+              ? {
+                  animationName: reduceMotion() ? "none" : "pulse",
+                  animationDuration: "1.4s",
+                  animationIterationCount: "infinite",
+                }
+              : undefined
+          }
+          testID={`tab-badge-${props.tab.panel}`}
+        />
+      </If>
+      <If when={tabProgress() !== null}>
+        <Progress
+          value={tabProgress()?.value ?? undefined}
+          indeterminate={tabProgress()?.value === null}
+          accessibilityLabel={t("blocks.progress")}
+          class="absolute bottom-0 left-1 right-1"
+          testID={`tab-progress-${props.tab.panel}`}
+          trackClass="h-[2px] overflow-hidden rounded-(--r-capsule) bg-sep"
+          indicatorClass={`h-full rounded-(--r-capsule) ${tabProgressClass()} ${tabProgress()?.value === null ? "w-1/2" : ""}`}
+          indicatorStyle={
+            tabProgress()?.value === null
+              ? {
+                  animationName: reduceMotion() ? "none" : "pulse",
+                  animationDuration: "1.2s",
+                  animationIterationCount: "infinite",
+                }
+              : undefined
+          }
+        />
       </If>
     </View>
   );
@@ -630,6 +743,26 @@ function PaneToolbar(props: PaneToolbarProps) {
         }}
       />
       <View class="flex-1" />
+      <IconButton
+        icon="sparkles"
+        size="md"
+        label={
+          props.workspace.sessionFor(props.tab.panel)?.agentPaneOpen()
+            ? t("agent.menuClose")
+            : t("palette.cmd.agentPane")
+        }
+        selected={props.workspace.sessionFor(props.tab.panel)?.agentPaneOpen() ?? false}
+        variant={
+          props.workspace.sessionFor(props.tab.panel)?.agentPaneOpen()
+            ? "secondary"
+            : "ghost"
+        }
+        testID={`agent-toggle-${props.tab.panel}`}
+        onPress={() => {
+          props.workspace.toggleAgentPane(props.tab.panel);
+          props.onFocusChanged();
+        }}
+      />
       <IconButton
         icon="command"
         size="md"

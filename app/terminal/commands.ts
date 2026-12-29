@@ -52,6 +52,16 @@ export const BUILTIN_COMMANDS: readonly BuiltinCommand[] = [
     },
   },
   {
+    id: "agent-pane",
+    titleKey: "palette.cmd.agentPane",
+    shortcutKey: "mod+shift+a",
+    icon: "sparkles",
+    run(workspace) {
+      workspace.closePalette(false);
+      workspace.toggleAgentPane();
+    },
+  },
+  {
     id: "blocks",
     titleKey: "palette.cmd.blocks",
     icon: "blocks",
