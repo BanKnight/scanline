@@ -3,6 +3,23 @@
 > 项目变更 / 交付 / 规则进化的**唯一流水账**（倒序追加）。
 > 当前状态快照见 [STATUS.md](STATUS.md)；待办见 [gtd/next-actions.md](gtd/next-actions.md)；会话交接见 [handoff/current.md](handoff/current.md)。
 
+## 2026-12-30 — 🧭 M4 设计补全：48px 活动栏与块历史/设置/主机库视图
+
+- **范围**：补齐设计规格 §3 的 48px 活动栏（终端 / 主机库 / 块历史 / 设置，与移动 Tab Bar 同名同图标同序）与三个应用级目标视图；终端工作区在视图切换中保持挂载，PTY 会话与输出不丢。按用户「所有里程碑连续推进、验证后提交推送 `main`」授权直接开发。
+- **新增/修改**：
+  - `app/terminal/ActivityRail.tsx`：48px 全高导航（标题栏与状态栏之间，`--rail-w`），四项为 `nsh/base` Button，带可访问名称与 `selected`；激活 `bg-tint` + 主色图标，未激活 `ink-3`（原型 `ink-4` 无 token），悬停 `bg-tint`、焦点环、120ms 背景/透明度过渡与 `active:scale-95`（reduced motion 关闭）。
+  - `app/terminal/workspace.ts`：`AppView`/`HistoryEntry`、`view` signal、`setView`（关闭临时浮层；全局审批或粘贴确认时拒绝切走；保持终端挂载；视图根再点激活项 pop push 视图；回终端重新聚焦）、`historyEntries(limit=100)`（每会话去重、`layout()`/`blocksRevision()` 驱动响应、按 `executedAt ?? startedAt` 倒序）、`closeBlockDetail`/`closeTrustRules`/`scheduleRefocus` 仅在终端视图归还焦点。
+  - `app/terminal/HistoryView.tsx`：跨存活会话块历史（计数、搜索命令/输出/会话、会话筛选 Menu、全部/成功/失败/收藏 chips、块卡、空库与无结果两态与 CTA、复制、块详情 push）。
+  - `app/terminal/HostsView.tsx`：主机库 v1.0 诚实引导态（无死控件，打开终端 CTA）。
+  - `app/terminal/SettingsView.tsx`：单列只读 `AppConfig` 实时摘要（外观/终端/AI/配置路径），随 `scanline.toml` 热重载更新；编辑仍走文件（双栏导航与页内编辑推迟）。
+  - `app/terminal/TerminalScreen.tsx`：活动栏与视图层布局；非终端视图下应用级快捷键、粘贴、ghost、窗格/标签导航与 agent 窗格 Esc 停用；终端 `readOnly`；视图根 Esc 回终端；push 视图 `left-(--rail-w)`（`BlockDetail.tsx`/`TrustRules.tsx`）；`AgentPane.tsx` compact Esc 门控。
+  - `app/ui/Icon.tsx` + `app/assets/icons/server.svg` / `sliders.svg`；`app/locales/app.yml` 新增 `rail.*` / `history.*` / `hosts.*` / `settings.*`（en/zh-CN，`On`/`Off` 加引号避免 YAML 布尔）。
+  - 测试：`app/terminal/RailUi.test.tsx` 4 项（活动栏布局与可访问状态、视图切换与终端会话跨视图保持、块历史搜索/筛选/详情 push/返回、会话筛选 Menu、设置只读摘要、compact 布局、zh-CN 文案）；既有终端测试改用 `id:terminal` 选择器避免活动栏可访问名冲突（`App.test.tsx`、`Clipboard`、`PasteConfirmUi`、`BlocksUi`、`SearchUi`、`Workspace`、`Scrollback`）。
+- **门禁与截图**：`nsh check` 通过、`nsh build` 无 warning（513.2 KB js / 1.4 MB bytecode / 25 assets）、`nsh test` **187 项（186 通过 + 1 跳过）**；`.visual/Capture.test.tsx` 新增 `current-history.png` / `current-settings.png` 采集（14 项），20 张 GTK 截图刷新并查看。
+- **文档同步**：`app/README.md`（新「活动栏与视图」小节、结构、测试计数）、`app/DESIGN.md`（Targets、活动栏/视图、块适配层、偏差与后续）、`docs/STATUS.md`、`docs/gtd/next-actions.md`、`docs/screenshots/README.md`、`docs/handoff/current.md`。
+- **已知限制**：块历史仅覆盖当前运行期间存活会话（块未落盘）且不按 cwd 检索；设置视图只读、双栏导航与页内编辑（需配置写能力）推迟；主机库仅 v1.0 引导态；未激活活动栏使用 `ink-3` 替代无 token 的 `ink-4`。
+- **未改动**：`.zcode/workflows/uiux-regression-qa.dwf.ts`、`scanline-uiux/`、官方 `.claude/skills/nsh/`。
+
 ## 2026-12-30 — 📺 M4 Beta 特性 23「CRT 扫描线滤镜」：扫描线叠层与 `scanlines` 配置
 
 - **范围**：M4 Beta 第一步收尾特性 23——CRT 扫描线滤镜；按用户「不间断开发、每里程碑推送」在 `main` 连续实现并直接提交推送。设计依据 `design_spec §3.2`（质感/扫描线 switch）、`themes-tryon.html` `.scan` 与 `settings-appearance.html`（扫描线开关落 `scanline.toml`，原型默认开启）。

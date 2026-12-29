@@ -55,7 +55,7 @@ test("follows the bottom and stays parked while scrolled up", async () => {
   await app.waitUntil(() => app.texts().includes("Running"), { timeout: 10000 });
 
   await app.type(
-    "label:Terminal",
+    "id:terminal",
     "clear; seq 101 350; (sleep 0.8; echo LATE_OUTPUT) &\n",
   );
   await app.waitUntil(() => app.texts().some((text) => text.trim() === "350"), {
@@ -81,7 +81,7 @@ test("follows the bottom and stays parked while scrolled up", async () => {
   expect(app.texts().includes("101")).toBe(false);
 
   // At the bottom, new output follows the viewport.
-  await app.type("label:Terminal", "echo FOLLOW_OK\n");
+  await app.type("id:terminal", "echo FOLLOW_OK\n");
   await app.waitUntil(
     () => app.texts().some((text) => text.includes("FOLLOW_OK") && !text.includes("echo")),
     { timeout: 5000 },

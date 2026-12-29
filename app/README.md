@@ -12,7 +12,7 @@ locales/app.yml         翻译（rust-i18n `_version: 2`，当前 en / zh-CN）
 DESIGN.md               应用侧设计标准、组件表、motion inventory 与收尾清单
 ui/                     ui 层：Icon / Button / IconButton / Menu / TextField / Surface / TitleBar / StatusBar
 settings/               scanline.toml：解析校验（config.ts）、轮询热重载（watcher.ts）与运行时（runtime.ts）
-terminal/               TerminalScreen（真实 shell/PTY/粘贴与复制/CRT 主题、agent pane/radar/tab 进度集成）、layout.ts（DockArea 纯函数布局）、session.ts（单 PTY 多视图会话）、workspace.ts（标签/分屏/焦点模型、搜索状态、块抽屉/粘贴/重跑确认状态、ghost 与命令面板状态、审批/白名单/审计/信任视图状态、agent 状态/inline 审批/radar 状态）、search.ts（回滚搜索纯逻辑）、SearchOverlay.tsx（搜索浮层）、paste.ts、safeText.ts（不可信文本净化与重跑校验）、pump.ts、blocks.ts、blockView.ts（块卡纯函数）、BlocksPanel.tsx（命令块抽屉，含五态筛选与运行块进度）、BlockAiExplain.tsx（块内 AI 解释与修复入口）、BlockDetail.tsx（块详情与审计时间线）、ApprovalOverlay.tsx（执行审批浮层）、TrustRules.tsx（信任规则 push 视图）、TrustToast.tsx（信任操作 toast）、trust.ts（规则校验/匹配/影响分析/审计序列化纯逻辑）、trustText.ts（信任 UI 文案辅助）、agent.ts（五态协议与 OSC 9;4 / 1337;Scanline 解析、agent 状态辅助纯逻辑）、AgentPane.tsx（agent 分屏窗格）、AgentRadar.tsx（Agent 活动板浮层）、PasteConfirm.tsx（多行粘贴与重跑确认）、Palette.tsx / commands.ts（Ctrl+K 命令面板与内置命令）、inputLine.ts（提示符输入行/历史跟踪）、aiErrorText.ts、shell.ts、crt.ts（CRT 主题覆盖与光标规格）、AiFixture.tsx（M3 UI 测试夹具）、TrustFixture.tsx（M4 特性 20 UI 测试夹具）、AgentFixture.tsx（M4 特性 21 UI 测试夹具）、Crt.test.tsx 与测试夹具
+terminal/               TerminalScreen（真实 shell/PTY/粘贴与复制/CRT 主题、活动栏/视图切换、agent pane/radar/tab 进度集成）、ActivityRail.tsx（48px 应用级活动栏）、HistoryView.tsx（跨会话块历史视图）、HostsView.tsx（主机库引导态）、SettingsView.tsx（设置只读摘要）、layout.ts（DockArea 纯函数布局）、session.ts（单 PTY 多视图会话）、workspace.ts（标签/分屏/焦点模型、搜索状态、块抽屉/粘贴/重跑确认状态、ghost 与命令面板状态、审批/白名单/审计/信任视图状态、agent 状态/inline 审批/radar 状态、应用视图与历史条目）、search.ts（回滚搜索纯逻辑）、SearchOverlay.tsx（搜索浮层）、paste.ts、safeText.ts（不可信文本净化与重跑校验）、pump.ts、blocks.ts、blockView.ts（块卡纯函数）、BlocksPanel.tsx（命令块抽屉，含五态筛选与运行块进度）、BlockAiExplain.tsx（块内 AI 解释与修复入口）、BlockDetail.tsx（块详情与审计时间线）、ApprovalOverlay.tsx（执行审批浮层）、TrustRules.tsx（信任规则 push 视图）、TrustToast.tsx（信任操作 toast）、trust.ts（规则校验/匹配/影响分析/审计序列化纯逻辑）、trustText.ts（信任 UI 文案辅助）、agent.ts（五态协议与 OSC 9;4 / 1337;Scanline 解析、agent 状态辅助纯逻辑）、AgentPane.tsx（agent 分屏窗格）、AgentRadar.tsx（Agent 活动板浮层）、PasteConfirm.tsx（多行粘贴与重跑确认）、Palette.tsx / commands.ts（Ctrl+K 命令面板与内置命令）、inputLine.ts（提示符输入行/历史跟踪）、aiErrorText.ts、shell.ts、crt.ts（CRT 主题覆盖与光标规格）、AiFixture.tsx（M3 UI 测试夹具）、TrustFixture.tsx（M4 特性 20 UI 测试夹具）、AgentFixture.tsx（M4 特性 21 UI 测试夹具）、Crt.test.tsx 与测试夹具
 ai/                     BYOK AI 客户端：client.ts（provider 解析、端点/密钥校验、请求构建、有界流式响应与错误映射）、prompts.ts（解释/修复/ghost/自然语言提示与命令提取）
 assets/icons/           SVG 图标（经 ui/Icon 以语义 tone 着色）
 ext/scanline-native/    Rust nshm：Pty（spawn / nextOutput / waitExit / write / resize / close / shellInForeground）、ShellIntegration（安全写 bash rc）、TrustStore（异步原子持久化信任规则与审计，fs_private 共享私有文件辅助）与延迟基准
@@ -31,7 +31,7 @@ ext/scanline-native/    Rust nshm：Pty（spawn / nextOutput / waitExit / write 
 . "$HOME/.cargo/env"
 nsh check                    # cargo check + TypeScript 类型检查（唯一类型门）
 nsh build                    # 打包 App.tsx；unknown class / 未文档化导出会告警
-nsh test                     # Rust 单测 + *.test.tsx（headless）；当前 181 项（180 通过 + 1 跳过基准）
+nsh test                     # Rust 单测 + *.test.tsx（headless）；当前 187 项（186 通过 + 1 跳过基准）
 xvfb-run -a nsh test --target linux --headless   # Linux 无头 GTK 截图/交互验证
 nsh run                      # 本机桌面后端；--target linux / macos / windows
 nsh package --target windows # 或 linux / macos（发布前按平台处理）
@@ -192,6 +192,36 @@ name = "alice"
 - 推迟项（未实现，勿误用）：窗格交换/移入标签/最佳适配/调整模式、拖拽标签与窗格、`Ctrl+A` 前缀序列、
   类型菜单、`Ctrl+K` chip、输入区/块流、粘贴确认、异步进度（agent 分屏见下一节特性 21）。
 
+## 活动栏与视图（M4 设计补全）
+
+- 结构（`terminal/ActivityRail.tsx`，设计规格 §3）：标题栏与状态栏之间的 48px 全高应用级导航（`--rail-w`），
+  四项图标与移动端底部 Tab Bar 同名同图标同序：终端 / 主机库 / 块历史 / 设置（新增 `server`、`sliders`
+  图标）。激活项 `bg-tint` + 主色图标，未激活 `ink-3`（最接近原型 `ink-4`，`theme.json` 无该 token），悬停
+  `bg-tint`、键盘焦点环、120ms 背景/透明度过渡与 `active:scale-95`（reduced motion 关闭过渡与缩放）。每项为
+  `nsh/base` Button，带可访问名称与 `selected` 状态。
+- 视图切换（`workspace.setView`）：切换整个应用视图，终端工作区保持挂载（`visibility: hidden`，PTY 尺寸与
+  会话输出不丢），终端 `readOnly`；非终端视图下应用级快捷键（`mod+t`/`mod+\`/`mod+shift+\`/`mod+w`/
+  `ctrl+tab`/`ctrl+shift+tab`/`mod+f`/`mod+k`/`mod+shift+a`）、ghost、粘贴、窗格/标签导航与 agent 窗格 Esc
+  全部停用；切走时关闭临时终端浮层；全局审批或粘贴确认打开时拒绝切换；再次点激活的非终端活动栏项从 push
+  视图（块详情/信任规则）回到该视图根；视图根按 Esc 回终端。`BlockDetail` / `TrustRules` push 视图左缘对齐
+  活动栏右侧（`left-(--rail-w)`）。
+- 块历史视图（`terminal/HistoryView.tsx`，设计规格 §5）：跨当前所有存活会话的块库（每会话去重，按
+  `executedAt ?? startedAt` 倒序，上限 100 条），顶部计数 `N blocks · M sessions`、搜索框（命令/输出/会话
+  标题，大小写不敏感）、会话筛选 Menu（全部会话 + 每个会话，含勾选态）、结果筛选 chips（全部/成功/失败/收藏）；
+  卡片使用 `.block` 视觉语言（状态点、标题、相对时间 · 会话、命令、输出预览 2 行/240 字符、状态/退出码/耗时/
+  收藏、Copy 与 Details）；点击卡片或 Details 打开块详情 push 视图。空库（引导 + 打开终端 CTA）与检索无结果
+  （保留查询 + 清除筛选 CTA）两态分离。已知限制：块仅在内存中，历史只覆盖本次运行存活会话；块无 cwd 字段，
+  所以不按目录检索。
+- 主机库视图（`terminal/HostsView.tsx`，设计规格 §6.2 / 特性 26）：v1.0 前的诚实引导态（图标 + 说明 + 打开
+  终端 CTA），不提供死控件；真正的 SSH 主机/密钥库与快速连接在特性 26 实现。
+- 设置视图（`terminal/SettingsView.tsx`，设计规格 §3.1）：当前为单列只读实时摘要，展示 `AppConfig` 的
+  外观（主题、扫描线）、终端（字体、字号、行高、回滚）、AI（provider、endpoint、model、ghost、解释、超时）与
+  配置文件路径（`configFilePath()`）；值随 `scanline.toml` 热重载即时更新。双栏分组导航与页内编辑
+  （需要配置写能力）推迟，当前编辑仍通过 `scanline.toml` 完成。
+- 测试：`terminal/RailUi.test.tsx` 4 项（活动栏布局/可访问状态与视图切换、块历史搜索/筛选/详情 push/返回、
+  会话筛选 Menu、终端会话跨视图保持、设置只读摘要、compact 布局、zh-CN 文案）；`App.test.tsx` 等原终端测试改用
+  `id:terminal` 选择器避免与活动栏可访问名称冲突。
+
 ## 回滚搜索（`Ctrl+F`）
 
 - 触发：`Ctrl+F`（`mod+f`，`when:"always", overFocused`）在焦点窗格右上打开搜索浮层（compact 时铺满
@@ -329,7 +359,7 @@ name = "alice"
 - 窗格与焦点边界（`workspace.ts`）：关闭非焦点窗格时保留当前焦点窗格，并将其设为合并组的 active tab；
   `newTab` 分屏失败时回滚新会话；确认/取消/重跑结束后由 `scheduleRefocus` 延后归还终端焦点。
 - 推迟项：设计规格 §4 的网格内块流、输入区、活动栏、块历史/块详情页（「查看详情」）、块搜索、重跑前清空当前输入、
-  非本地 provider 的自动 ghost 补全、设置页 AI UI（当前通过 `scanline.toml` 配置）。
+  非本地 provider 的自动 ghost 补全、设置页 AI 编辑 UI（当前设置视图为只读摘要，编辑通过 `scanline.toml` 配置）。
 
 ## AI 表面（M3 Alpha C，特性 13–17）
 

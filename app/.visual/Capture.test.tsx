@@ -254,6 +254,54 @@ test(
 );
 
 test(
+  "refreshes docs/screenshots/current-history.png and current-settings.png",
+  async () => {
+    const app = await open("../App.tsx", {
+      width: 1240,
+      height: 710,
+      colorScheme: "light",
+      locale: "en-US",
+      localeSettings: { languages: ["en-US"] },
+    });
+    await app.waitUntil(() => app.texts().includes("Running"), { timeout: 15000 });
+    await cleanPrompt(app);
+    await typeKeys(app, fakeBlock("git pull --ff-only", "Already up to date.", 0));
+    await typeKeys(
+      app,
+      fakeBlock("cargo test --release", "error: cannot find value x in this scope", 101),
+    );
+    await typeKeys(app, fakeBlock("git status", "On branch main\\r\\nnothing to commit", 0));
+    await typeKeys(app, "clear\n");
+    await app.wait(300);
+    await app.press("id:rail-history");
+    await app.waitUntil(() => app.shows("id:history-card-terminal-3"), {
+      timeout: 5000,
+    });
+    // Drop the cleanPrompt block (id 1) so the screenshot shows only the three
+    // demo commands, matching the README.
+    await app.press("id:history-detail-terminal-1");
+    await app.waitUntil(() => app.shows("id:block-detail-view"), {
+      timeout: 5000,
+    });
+    await app.press("id:block-detail-menu");
+    await app.waitUntil(() => app.shows("id:block-detail-delete"), {
+      timeout: 5000,
+    });
+    await app.press("id:block-detail-delete");
+    await app.waitUntil(() => !app.shows("id:history-card-terminal-1"), {
+      timeout: 5000,
+    });
+    await app.wait(200);
+    await app.screenshot("../docs/screenshots/current-history.png");
+    await app.press("id:rail-settings");
+    await app.waitUntil(() => app.shows("id:settings-view"), { timeout: 5000 });
+    await app.wait(200);
+    await app.screenshot("../docs/screenshots/current-settings.png");
+  },
+  300_000,
+);
+
+test(
   "refreshes docs/screenshots/current-paste-confirm.png",
   async () => {
     const app = await open("../App.tsx", {

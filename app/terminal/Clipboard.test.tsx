@@ -9,7 +9,7 @@ test("bracketed paste waits for Enter and selection copy reaches the clipboard",
     clipboard: `echo FROM_CLIPBOARD${NL}echo SECOND_LINE${NL}`,
   });
   await app.waitUntil(() => app.texts().includes("Running"), { timeout: 10000 });
-  await app.press("label:Terminal");
+  await app.press("id:terminal");
 
   // Right-click on a multi-line clipboard asks for confirmation first (paste
   // protection). Confirming pastes into the prompt; bash has bracketed paste
@@ -40,7 +40,7 @@ test("bracketed paste waits for Enter and selection copy reaches the clipboard",
   );
 
   // A pasted newline must not run the command before Enter.
-  await app.paste("label:Terminal", { text: `echo BRACKETED_$((10+1))${NL}` });
+  await app.paste("id:terminal", { text: `echo BRACKETED_$((10+1))${NL}` });
   await app.wait(400);
   expect(
     app.texts().some((text) => text.includes("BRACKETED_11") && !text.includes("echo")),
@@ -66,7 +66,7 @@ test("right-click paste stops wrapping once the program disables bracketed mode"
     clipboard: `echo UNBRACKETED${NL}`,
   });
   await app.waitUntil(() => app.texts().includes("Running"), { timeout: 10000 });
-  await app.press("label:Terminal");
+  await app.press("id:terminal");
   await app.type(
     "label:Terminal",
     `bind 'set enable-bracketed-paste off'${NL}`,

@@ -25,8 +25,19 @@ Every value in `app/theme.json` maps to those tokens; presentation code uses sem
   The theme family also owns its cursor (`crtCursorSpec`: identity slot phosphor `ansi-2`, amber `ansi-3`,
   ice `ansi-6`; native blink). NSH `Terminal` has no cursor-shape API and its only cursor animation is the
   native blink (disabled under reduced motion), so cursor shape/animation beyond blink is deferred.
-- Tabs and split panes (feature 10) are implemented on `nsh/base` `DockArea`; no activity rail, command
-  input or block stream until their features exist.
+- Tabs and split panes (feature 10) are implemented on `nsh/base` `DockArea`. The 48px app-level activity
+  rail (design spec §3) sits between the caption bar and status bar and switches four whole views with the
+  same names/icons/order as the mobile Tab Bar: Terminal / Hosts / Block history / Settings
+  (`ActivityRail.tsx`). Active item = `bg-tint` + primary icon; inactive = `ink-3` (the closest token to
+  the prototype's `ink-4`, which `theme.json` does not define), hover `bg-tint`, focus ring, 120ms
+  background/opacity transition and `active:scale-95` (disabled under reduced motion). The terminal
+  workspace stays mounted while another view is active (hidden with `visibility: hidden` so layout and PTY
+  size are preserved); `Terminal` becomes `readOnly`, and app-level keybindings, ghost, paste, pane/tab
+  navigation and agent-pane Escape are suppressed outside the terminal view. Switching away closes
+  transient terminal overlays and is refused while a global approval or paste confirmation owns the
+  screen; pressing the active non-terminal rail item pops its push view (block detail/trust rules) back to
+  the view root; Esc returns to the terminal from a view root when no push view or approval is open. Push
+  overlays (`BlockDetail`, `TrustRules`) start after the rail (`left-(--rail-w)`).
 - Responsive: layout follows `horizontalSizeClass()`. Regular (window width ≥ 600pt) shows the caption
   subtitle, status PID and theme label; compact hides the subtitle, PID and theme label while keeping
   session state, detail and PTY size. Long subtitles and error details clamp to one line with an ellipsis.
@@ -480,7 +491,7 @@ request still passes the feature-20 trust gate. The surfaces follow the design a
   share display state with the trusted host hook, so terminal output can spoof those hints (asks still
   require approval; the daily token total is capped at 1e9) and is never trusted for execution.
 
-## Motion inventory — M1 terminal shell + M2 tabs/panes/search/blocks + M3 AI surfaces + M4 trust + agent surfaces
+## Motion inventory — M1 terminal shell + M2 tabs/panes/search/blocks + M3 AI surfaces + M4 trust + agent surfaces + activity rail views
 
 | Change | Motion | Tokens / reduced motion |
 | --- | --- | --- |
@@ -543,10 +554,15 @@ request still passes the feature-20 trust gate. The surfaces follow the design a
 | Tab / block progress bar | OSC `9;4` progress on the running block and its session tab: determinate width updates in place; indeterminate half-width bar pulses | determinate binding; indeterminate `w-1/2` + `animationName: "pulse"` (`"none"` under `reduceMotion()`) |
 | Block drawer status filter | Filter menu opens from the header; selecting a state filters cards and swaps the empty state/label in place | `Menu` popup transition; instant list binding |
 | Agent pane compact back | `‹ Close` or Esc returns to the terminal in one step; header and cover unmount | instant (`If`); `min-h-[44px]` compact target |
+| Activity rail item hover / selection / press | Background and opacity crossfade between inactive (transparent/`ink-3`) and active (`bg-tint`/primary); press scales the 36px target to 0.95 | `transition-[background-color,opacity] duration-[120ms]`, NSH default `ease-between`, `active:scale-95`; `motion-reduce:transition-none motion-reduce:active:scale-100` |
+| Activity rail view switch | Whole view mounts/unmounts in place over the always-mounted terminal workspace (terminal hidden via `visibility: hidden`); status bar title swaps; focus moves to the view on open and back to the terminal on Esc/rail | instant (`If` mount/unmount); reduced motion unaffected; push views (`BlockDetail`/`TrustRules`) stay offset by `--rail-w` |
+| Block history search / filters | Query text, result cards, counts and empty/no-results states swap in place; filter chips and session menu selection update in place | instant bindings; chip hover `transition-colors duration-[120ms]`, `motion-reduce:transition-none`; `Menu` popup transition |
+| Block history card hover / press | Card body background wash on hover and active press | `transition-colors duration-[120ms]`; `motion-reduce:transition-none` |
+| Hosts / Settings views | Destinations mount in place; settings values update live on config reload; buttons share `Button` transitions | instant (`If`); no enter transition; reduced motion unaffected |
 
 Verification: inspect the running shell in light and dark (plus amber/ice screenshots) with scanlines on and off, hover/press/focus
 controls, resize the window (regular and compact), switch locale (`zh-CN`), open/close/switch tabs, split
-and mirror panes (focus ring, 4-pane cap, merge on close), open search with `Ctrl+F`, type a query, toggle
+and mirror panes (focus ring, 4-pane cap, merge on close), switch rail views (hosts/history/settings) and return via Esc/rail while a session stays alive, open search with `Ctrl+F`, type a query, toggle
 `Aa`/`.*`, step matches with Enter/Shift+Enter and the buttons, close with Esc and confirm typing reaches
 the terminal again, open the command-block drawer from the toolbar, run commands (with bash integration
 present) to see ok/error/running cards, copy/rerun/explain, close with Esc and type again, paste a
@@ -646,8 +662,10 @@ paste), paste a single line directly, and exit the shell (`exit 3`) to see the s
 
 `terminal/blocks.ts` + `terminal/pump.ts` capture OSC 133 blocks from the same decoded PTY stream that
 feeds the Terminal. Feature 13 binds them to the per-pane command-block drawer (`BlocksPanel.tsx`,
-`blockView.ts`); the design authority's full inline block stream, command input, activity rail and block
-detail/history pages are still deferred (block stream replacement awaits NSH grid capabilities). OSC 133
+`blockView.ts`); the activity rail's block history view (`HistoryView.tsx`) lists captured blocks across
+live sessions, and block detail (`BlockDetail.tsx`) opens as a push view. The design authority's full
+inline block stream and command input are still deferred (block stream replacement awaits NSH grid
+capabilities). OSC 133
 content is untrusted in-band text: `buildBlockContext` marks every entry `untrusted: true` and clips
 command/output; any future approval/audit feature must not rely on block content as trusted evidence.
 
@@ -679,8 +697,16 @@ native `ShellIntegration` (no TSX `fs.write` capability).
 - Block stream surface: design spec §4 (`design_spec.md` 终端视图 C 方案) puts a command-block card stream
   in place of the terminal grid (`.termsurface`, `.block` cards); NSH `Terminal` is a single grid with no
   cell-level access, so feature 13 renders an overlay drawer (380pt, right-anchored; compact full width)
-  using the prototype's `.block`/`.blk-*` anatomy and `--term-*` tokens instead. Block detail / history
-  pages and the Explain-failure AI answer await later features.
+  using the prototype's `.block`/`.blk-*` anatomy and `--term-*` tokens instead. Block history
+  (`HistoryView.tsx`) and block detail (`BlockDetail.tsx`) are implemented as app-level rail view / push
+  view; the inline block stream itself still awaits NSH grid capabilities.
+- Activity rail & destinations (design spec §3): inactive items use `ink-3` because the prototype's
+  `ink-4` has no `theme.json` token. `HistoryView` searches command/output/session title rather than
+  working directory (captured blocks carry no cwd field) and covers only blocks of sessions alive in the
+  current app run (blocks are in-memory; no persistence yet). `SettingsView` is an honest single-column
+  read-only live summary of `scanline.toml`; the spec's two-column group navigation and in-app editing
+  (which needs config write capability) are deferred. `HostsView` is the v1.0 guidance state (the SSH
+  host/key vault is feature 26).
 - Block drawer chrome: no prototype token exists for a translucent drawer over the terminal or a scrim;
   the drawer uses `bg-elevated` + `sep-strong` (same elevation language as `Menu`/search), and the paste
   confirm scrim uses `token("term")` at 0.45 (the prototype's `.dim` is raw `#000` at 0.45) with no

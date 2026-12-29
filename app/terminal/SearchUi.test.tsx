@@ -170,7 +170,7 @@ test("search is per pane, closes on focus change, and fits Chinese compact layou
   // The overlay fits a compact one-pane layout and stays inside the window.
   await app.setViewport(560, 600);
   await app.waitUntil(
-    () => app.shows("id:search-overlay-terminal-2") && app.count("label:终端") === 1,
+    () => app.shows("id:search-overlay-terminal-2") && app.shows("id:terminal-2"),
     { timeout: 5000 },
   );
   const overlay = app.layout("id:search-overlay-terminal-2")!;

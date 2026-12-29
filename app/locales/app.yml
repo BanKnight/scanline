@@ -1059,3 +1059,231 @@ blocks.filterAll:
 blocks.emptyFilter:
   en: No blocks with this status
   zh-CN: 没有该状态的命令块
+
+rail.label:
+  en: Activity
+  zh-CN: 活动栏
+
+rail.terminal:
+  en: Terminal
+  zh-CN: 终端
+
+rail.hosts:
+  en: Hosts
+  zh-CN: 主机库
+
+rail.history:
+  en: Block history
+  zh-CN: 块历史
+
+rail.settings:
+  en: Settings
+  zh-CN: 设置
+
+history.title:
+  en: Block history
+  zh-CN: 块历史
+
+history.summary:
+  en: "%{count} blocks · %{sessions} sessions"
+  zh-CN: "%{count} 条 · 跨 %{sessions} 个会话"
+
+history.searchPlaceholder:
+  en: Search commands, output or session…
+  zh-CN: 检索命令 / 输出 / 会话…
+
+history.searchLabel:
+  en: Search block history
+  zh-CN: 检索块历史
+
+history.filterAll:
+  en: All
+  zh-CN: 全部
+
+history.filterOk:
+  en: Succeeded
+  zh-CN: 成功
+
+history.filterErr:
+  en: Failed
+  zh-CN: 失败
+
+history.filterStarred:
+  en: Starred
+  zh-CN: 收藏
+
+history.sessionFilter:
+  en: Filter by session
+  zh-CN: 按会话筛选
+
+history.allSessions:
+  en: All sessions
+  zh-CN: 全部会话
+
+history.openDetails:
+  en: "Open block details: %{title}"
+  zh-CN: "查看块详情：%{title}"
+
+history.details:
+  en: Details
+  zh-CN: 详情
+
+history.emptyTitle:
+  en: No commands captured yet
+  zh-CN: 还没有捕获到命令块
+
+history.emptyBody:
+  en: Run commands in the terminal; finished blocks from every session collect here for search and replay.
+  zh-CN: 在终端中运行命令后，各会话完成的命令块会汇总到这里，可检索与回放。
+
+history.openTerminal:
+  en: Open terminal
+  zh-CN: 打开终端
+
+history.noResultsTitle:
+  en: No matching blocks
+  zh-CN: 没有匹配的命令块
+
+history.noResultsBody:
+  en: Try another search or clear the active filters.
+  zh-CN: 换个检索词，或清除当前筛选。
+
+history.clearFilters:
+  en: Clear filters
+  zh-CN: 清除筛选
+
+history.statusView:
+  en: Block history
+  zh-CN: 块历史
+
+hosts.title:
+  en: Hosts
+  zh-CN: 主机库
+
+hosts.subtitle:
+  en: Connection address book
+  zh-CN: 连接资产地址簿
+
+hosts.emptyTitle:
+  en: Host library coming in v1.0
+  zh-CN: 主机库将在 v1.0 提供
+
+hosts.emptyBody:
+  en: Saved SSH hosts, keys and quick connect will live here. Terminal sessions are local only for now.
+  zh-CN: 保存的 SSH 主机、密钥与快速连接将在这里管理；当前终端会话仅为本机会话。
+
+hosts.openTerminal:
+  en: Open terminal
+  zh-CN: 打开终端
+
+hosts.statusView:
+  en: Hosts
+  zh-CN: 主机库
+
+settings.title:
+  en: Settings
+  zh-CN: 设置
+
+settings.note:
+  en: Live values from scanline.toml. Edit the file and save; changes apply without restarting.
+  zh-CN: 当前值来自 scanline.toml。编辑并保存文件即可实时生效，无需重启。
+
+settings.groupAppearance:
+  en: Appearance
+  zh-CN: 外观
+
+settings.groupTerminal:
+  en: Terminal
+  zh-CN: 终端
+
+settings.groupAi:
+  en: AI
+  zh-CN: AI
+
+settings.groupConfig:
+  en: Configuration
+  zh-CN: 配置
+
+settings.theme:
+  en: Theme
+  zh-CN: 主题
+
+settings.scanlines:
+  en: Scanlines
+  zh-CN: 扫描线叠层
+
+settings.fontFamily:
+  en: Font family
+  zh-CN: 字体
+
+settings.fontSize:
+  en: Font size
+  zh-CN: 字号
+
+settings.lineHeight:
+  en: Line height
+  zh-CN: 行高
+
+settings.scrollback:
+  en: Scrollback
+  zh-CN: 回滚缓冲区
+
+settings.default:
+  en: Default
+  zh-CN: 默认
+
+settings.on:
+  en: "On"
+  zh-CN: 开
+
+settings.off:
+  en: "Off"
+  zh-CN: 关
+
+settings.notConfigured:
+  en: Not configured
+  zh-CN: 未配置
+
+settings.aiProvider:
+  en: Provider
+  zh-CN: 模型提供方
+
+settings.aiEndpoint:
+  en: Endpoint
+  zh-CN: 接口地址
+
+settings.aiModel:
+  en: Model
+  zh-CN: 模型
+
+settings.aiGhost:
+  en: Ghost completion
+  zh-CN: 幽灵补全
+
+settings.aiExplain:
+  en: Explain failures
+  zh-CN: 命令解释
+
+settings.aiTimeout:
+  en: Timeout
+  zh-CN: 请求超时
+
+settings.msValue:
+  en: "%{ms} ms"
+  zh-CN: "%{ms} 毫秒"
+
+settings.pxValue:
+  en: "%{px} px"
+  zh-CN: "%{px} 像素"
+
+settings.configPath:
+  en: Config file
+  zh-CN: 配置文件
+
+settings.pathUnavailable:
+  en: Unavailable in this environment
+  zh-CN: 当前环境不可用
+
+settings.statusView:
+  en: Settings
+  zh-CN: 设置

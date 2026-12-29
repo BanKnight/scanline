@@ -9,7 +9,7 @@ test("multi-line paste asks first: Esc cancels, Enter confirms into the prompt",
     clipboard: `echo PASTE_ONE${NL}echo PASTE_TWO${NL}`,
   });
   await app.waitUntil(() => app.texts().includes("Running"), { timeout: 10000 });
-  await app.press("label:Terminal");
+  await app.press("id:terminal");
 
   await app.keyboard.press("mod+v");
   await app.waitUntil(() => app.shows("id:paste-confirm-terminal"), {
@@ -109,7 +109,10 @@ test("right-click multi-line paste confirms in Chinese, cancel and buttons work,
 
   // The confirmation card stays inside a compact window.
   await app.setViewport(560, 600);
-  await app.waitUntil(() => app.count("label:终端") === 1, { timeout: 5000 });
+  await app.waitUntil(
+    () => app.shows("id:terminal") && app.layout("id:terminal")!.width <= 560,
+    { timeout: 5000 },
+  );
   await app.rightClick("id:terminal");
   await app.waitUntil(() => app.shows("id:paste-confirm-terminal"), {
     timeout: 5000,
@@ -131,7 +134,7 @@ test("single-line paste goes straight into the prompt without confirmation", asy
     clipboard: "echo SINGLE_LINE",
   });
   await app.waitUntil(() => app.texts().includes("Running"), { timeout: 10000 });
-  await app.press("label:Terminal");
+  await app.press("id:terminal");
 
   await app.keyboard.press("mod+v");
   await app.waitUntil(
@@ -154,7 +157,7 @@ test("paste confirmation preview strips bidi and zero-width characters", async (
     clipboard: `echo ${bidi}VISIBLE${zeroWidth}${NL}echo TWO`,
   });
   await app.waitUntil(() => app.texts().includes("Running"), { timeout: 10000 });
-  await app.press("label:Terminal");
+  await app.press("id:terminal");
   await app.keyboard.press("mod+v");
   await app.waitUntil(() => app.shows("id:paste-confirm-terminal"), {
     timeout: 5000,
@@ -174,7 +177,7 @@ test("search open blocks right-click paste and Enter does not confirm it", async
     clipboard: `echo BLOCKED_ONE${NL}echo BLOCKED_TWO`,
   });
   await app.waitUntil(() => app.texts().includes("Running"), { timeout: 10000 });
-  await app.press("label:Terminal");
+  await app.press("id:terminal");
   await app.keyboard.press("mod+f");
   await app.waitUntil(() => app.shows("id:search-overlay-terminal"), {
     timeout: 5000,

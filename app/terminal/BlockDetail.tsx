@@ -352,7 +352,7 @@ export function BlockDetail(props: BlockDetailProps) {
 
   return (
     <View
-      class="absolute left-0 right-0 top-(--captionbar-h) bottom-(--statusbar-h) flex-col bg-base"
+      class="absolute left-(--rail-w) right-0 top-(--captionbar-h) bottom-(--statusbar-h) flex-col bg-base"
       style={{ zIndex: 15 }}
       testID="block-detail-view"
     >

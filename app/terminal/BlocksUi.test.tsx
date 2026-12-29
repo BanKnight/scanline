@@ -230,7 +230,7 @@ test("block drawer is per pane, closes on focus/search changes and fits Chinese 
   });
   await app.setViewport(560, 600);
   await app.waitUntil(
-    () => app.shows("id:blocks-panel-terminal") && app.count("label:终端") === 1,
+    () => app.shows("id:blocks-panel-terminal") && app.shows("id:terminal"),
     { timeout: 5000 },
   );
   const panel = app.layout("id:blocks-panel-terminal")!;

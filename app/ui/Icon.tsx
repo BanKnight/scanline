@@ -17,6 +17,8 @@ import playIcon from "../assets/icons/play.svg";
 import plusIcon from "../assets/icons/plus.svg";
 import rerunIcon from "../assets/icons/rerun.svg";
 import searchIcon from "../assets/icons/search.svg";
+import serverIcon from "../assets/icons/server.svg";
+import slidersIcon from "../assets/icons/sliders.svg";
 import shieldIcon from "../assets/icons/shield.svg";
 import sparklesIcon from "../assets/icons/sparkles.svg";
 import splitIcon from "../assets/icons/split.svg";
@@ -47,7 +49,9 @@ export type IconName =
   | "export"
   | "doc"
   | "play"
-  | "clock";
+  | "clock"
+  | "server"
+  | "sliders";
 
 export type IconTone =
   | "brand"
@@ -93,6 +97,8 @@ const ICONS: Record<IconName, typeof terminalIcon> = {
   doc: docIcon,
   play: playIcon,
   clock: clockIcon,
+  server: serverIcon,
+  sliders: slidersIcon,
 };
 
 const TONES: Record<IconTone, () => string> = {

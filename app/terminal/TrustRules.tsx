@@ -177,7 +177,7 @@ export function TrustRules(props: TrustRulesProps) {
 
   return (
     <View
-      class="absolute left-0 right-0 top-(--captionbar-h) bottom-(--statusbar-h) flex-col bg-base"
+      class="absolute left-(--rail-w) right-0 top-(--captionbar-h) bottom-(--statusbar-h) flex-col bg-base"
       style={{ zIndex: 15 }}
       testID="trust-rules-view"
     >

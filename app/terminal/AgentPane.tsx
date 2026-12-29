@@ -62,6 +62,7 @@ export function AgentPane(props: AgentPaneProps) {
       // Only the compact cover owns Esc; a global approval overlay sits above
       // it and keeps Esc for its own dismiss.
       if (!compact()) return;
+      if (workspace.view() !== "terminal") return;
       if (workspace.hasGlobalApproval()) return;
       workspace.closeAgentPane(props.sessionId);
     },

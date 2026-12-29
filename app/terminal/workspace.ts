@@ -33,7 +33,7 @@ import {
   type AgentId,
   type ProgramStatus,
 } from "./agent";
-import type { BlockAiExplain, BlockApproval } from "./blocks";
+import type { BlockAiExplain, BlockApproval, CommandBlock } from "./blocks";
 import { historyCompletion, type InputUpdate } from "./inputLine";
 import { needsPasteConfirmation, pasteSummary } from "./paste";
 import { isRerunAllowed, sanitizeInlineText } from "./safeText";
@@ -86,6 +86,15 @@ const GHOST_PREFIX_MAX_CHARS = MAX_GHOST_PREFIX_CHARS;
 const GHOST_CANDIDATE_MAX_CHARS = 1024;
 
 export type GhostSource = "history" | "model" | "";
+/** App-level destinations from the 48px activity rail (design spec §3). */
+export type AppView = "terminal" | "hosts" | "history" | "settings";
+
+/** One block in the cross-session block history view. */
+export interface HistoryEntry {
+  panelId: string;
+  sessionTitle: string;
+  block: CommandBlock;
+}
 export type CommandGate = "ok" | "prompt" | "busy";
 export type ConfirmKind = "paste" | "rerun" | "ai-command";
 
@@ -195,6 +204,8 @@ export const MAX_PANES = 4;
 export class TerminalWorkspace {
   readonly layout = signal<DockAreaLayout | null>(null);
   readonly focusedPanel = signal("");
+  /** Active app-level destination; the terminal stays mounted in the background. */
+  readonly view = signal<AppView>("terminal");
 
   /** Panel whose scrollback search overlay is open; "" when closed. */
   readonly searchPanel = signal("");
@@ -311,6 +322,66 @@ export class TerminalWorkspace {
   sessionFor(panelId: string): TerminalSession | undefined {
     const sessionId = this.panelSessions.get(panelId);
     return sessionId === undefined ? undefined : this.sessions.get(sessionId);
+  }
+
+  /**
+   * Switches the app-level destination (activity rail). Switching away closes
+   * transient terminal overlays and refuses while a global approval or paste
+   * confirmation owns the screen; the terminal workspace stays mounted so PTY
+   * sessions keep running and keep their output.
+   */
+  setView(view: AppView): boolean {
+    if (this.disposed) return false;
+    if (this.view() === view) {
+      // Pressing the active rail item returns from a push view to that
+      // view's root, matching the mobile tab bar's pop-to-root behavior.
+      if (view !== "terminal") this.closePushViews();
+      return true;
+    }
+    if (view !== "terminal") {
+      if (this.hasGlobalApproval() || this.pasteConfirmPanel() !== "") return false;
+      if (this.paletteOpen()) this.closePalette(false);
+      if (this.searchPanel() !== "") this.closeSearch(false);
+      if (this.blocksPanel() !== "") this.closeBlocksPanel(false);
+      if (this.agentRadarOpen()) this.agentRadarOpen.set(false);
+      this.resetGhost();
+    }
+    this.closePushViews();
+    this.view.set(view);
+    if (view === "terminal") this.scheduleRefocus(this.focusedPanel());
+    return true;
+  }
+
+  /**
+   * Captured blocks across every session, newest first, for the block history
+   * view. Mirrored panes share one session entry; the newest `limit` blocks
+   * per session are bounded and then sorted globally.
+   */
+  historyEntries(limit = 100): HistoryEntry[] {
+    const cap = Math.max(0, Math.trunc(limit));
+    if (cap === 0) return [];
+    // Track layout changes so newly added or closed sessions re-evaluate.
+    this.layout();
+    const entries: HistoryEntry[] = [];
+    const seen = new Set<string>();
+    for (const [panelId, sessionId] of this.panelSessions) {
+      if (seen.has(sessionId)) continue;
+      seen.add(sessionId);
+      const session = this.sessions.get(sessionId);
+      if (session === undefined) continue;
+      session.blocksRevision();
+      const sessionTitle = session.title();
+      for (const block of session.recentBlocks(cap)) {
+        if (block.state !== "running" && block.state !== "done") continue;
+        entries.push({ panelId, sessionTitle, block });
+      }
+    }
+    entries.sort(
+      (left, right) =>
+        (right.block.executedAt ?? right.block.startedAt) -
+        (left.block.executedAt ?? left.block.startedAt),
+    );
+    return entries.slice(0, cap);
   }
 
   activeSession(): TerminalSession | null {
@@ -1522,7 +1593,7 @@ export class TerminalWorkspace {
   closeTrustRules(returnFocus = true) {
     if (!this.trustRulesOpen()) return;
     this.trustRulesOpen.set(false);
-    if (returnFocus && !this.disposed) {
+    if (returnFocus && !this.disposed && this.view() === "terminal") {
       this.scheduleRefocus(this.focusedPanel());
     }
   }
@@ -1553,7 +1624,7 @@ export class TerminalWorkspace {
     const target = this.blockDetail();
     if (target === null) return;
     this.blockDetail.set(null);
-    if (returnFocus && !this.disposed) {
+    if (returnFocus && !this.disposed && this.view() === "terminal") {
       this.scheduleRefocus(target.panelId);
     }
   }
@@ -1991,6 +2062,7 @@ export class TerminalWorkspace {
   private scheduleRefocus(panel: string) {
     setTimeout(() => {
       if (this.disposed) return;
+      if (this.view() !== "terminal") return;
       if (this.focusedPanel() !== panel) return;
       if (this.panelSessions.get(panel) === undefined) return;
       if (this.pasteConfirmPanel() !== "") return;

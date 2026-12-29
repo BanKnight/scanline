@@ -4,7 +4,9 @@ const DESKTOP = { width: 1240, height: 710, platform: "linux" as const };
 const NL = String.fromCharCode(10);
 
 function paneCount(app: Awaited<ReturnType<typeof open>>): number {
-  return app.count("label:Terminal") + app.count("label:终端");
+  return ["id:terminal", "id:terminal-2", "id:terminal-3", "id:terminal-4"].filter(
+    (id) => app.shows(id),
+  ).length;
 }
 
 test("new tab, tab switching and closing a tab keep the other session", async () => {
@@ -252,7 +254,7 @@ test("shows pane actions in Chinese and keeps compact mode to one pane", async (
   // focused pane is the group shown.
   await app.setViewport(560, 600);
   await app.waitUntil(
-    () => app.count("label:终端") === 1 && app.shows("id:terminal-2"),
+    () => paneCount(app) === 1 && app.shows("id:terminal-2"),
     { timeout: 5000 },
   );
   await app.setViewport(1240, 710);

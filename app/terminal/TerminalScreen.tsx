@@ -36,12 +36,16 @@ import {
 import { Surface } from "../ui/Surface";
 import { TitleBar } from "../ui/TitleBar";
 import { agentLabel, type BlockProgress, type ProgramStatus } from "./agent";
+import { ActivityRail } from "./ActivityRail";
 import { AgentPane } from "./AgentPane";
 import { AgentRadar } from "./AgentRadar";
 import type { PaneDirection } from "./layout";
 import { ApprovalOverlay } from "./ApprovalOverlay";
 import { BlockDetail } from "./BlockDetail";
 import { BlocksPanel } from "./BlocksPanel";
+import { HistoryView } from "./HistoryView";
+import { HostsView } from "./HostsView";
+import { SettingsView } from "./SettingsView";
 import {
   crtCursorSpec,
   scanlineOverlayGradient,
@@ -147,6 +151,7 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
   keymap.bind(
     "mod+t",
     () => {
+      if (workspace.view() !== "terminal") return;
       workspace.newTab();
       revealFocusedSoon();
     },
@@ -155,6 +160,7 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
   keymap.bind(
     "mod+\\",
     () => {
+      if (workspace.view() !== "terminal") return;
       workspace.split(undefined, "right", false);
       revealFocusedSoon();
     },
@@ -163,6 +169,7 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
   keymap.bind(
     "mod+shift+\\",
     () => {
+      if (workspace.view() !== "terminal") return;
       workspace.split(undefined, "down", false);
       revealFocusedSoon();
     },
@@ -171,6 +178,7 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
   keymap.bind(
     "mod+w",
     () => {
+      if (workspace.view() !== "terminal") return;
       workspace.closeFocusedPane();
       revealFocusedSoon();
     },
@@ -178,27 +186,42 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
   );
   keymap.bind(
     "ctrl+tab",
-    () => workspace.cycleTab(1),
+    () => {
+      if (workspace.view() !== "terminal") return;
+      workspace.cycleTab(1);
+    },
     { when: "always", overFocused: true },
   );
   keymap.bind(
     "ctrl+shift+tab",
-    () => workspace.cycleTab(-1),
+    () => {
+      if (workspace.view() !== "terminal") return;
+      workspace.cycleTab(-1);
+    },
     { when: "always", overFocused: true },
   );
   keymap.bind(
     "mod+f",
-    () => workspace.openSearch(),
+    () => {
+      if (workspace.view() !== "terminal") return;
+      workspace.openSearch();
+    },
     { when: "always", overFocused: true },
   );
   keymap.bind(
     "mod+k",
-    () => workspace.togglePalette(),
+    () => {
+      if (workspace.view() !== "terminal") return;
+      workspace.togglePalette();
+    },
     { when: "always", overFocused: true },
   );
   keymap.bind(
     "mod+shift+a",
-    () => workspace.toggleAgentPane(),
+    () => {
+      if (workspace.view() !== "terminal") return;
+      workspace.toggleAgentPane();
+    },
     { when: "always", overFocused: true },
   );
 
@@ -206,6 +229,7 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
   // paste). While an overlay input owns paste, the binding is not installed.
   effect(() => {
     if (
+      workspace.view() !== "terminal" ||
       workspace.searchPanel() !== "" ||
       workspace.paletteOpen() ||
       workspace.hasGlobalApproval() ||
@@ -227,6 +251,7 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
   // Pane and tab navigation only bind while they have a target, so a lone
   // pane never swallows Alt+arrow or Alt+digit from the terminal.
   effect(() => {
+    if (workspace.view() !== "terminal") return;
     const layout = workspace.layout();
     if (layout === null) return;
     const off: Array<() => void> = [];
@@ -259,6 +284,27 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
     return () => {
       for (const remove of off) remove();
     };
+  });
+
+  // Esc from a rail view returns to the terminal, unless a push view,
+  // approval or confirmation overlay owns the Escape key.
+  effect(() => {
+    if (workspace.view() === "terminal") return;
+    if (
+      workspace.blockDetail() !== null ||
+      workspace.trustRulesOpen() ||
+      workspace.hasGlobalApproval() ||
+      workspace.pasteConfirmPanel() !== ""
+    ) {
+      return;
+    }
+    return keymap.bind(
+      "escape",
+      () => {
+        workspace.setView("terminal");
+      },
+      { when: "always", overFocused: true },
+    );
   });
 
   const session = computed(() => workspace.activeSession());
@@ -297,6 +343,9 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
   const viewLabel = computed(() => {
     if (workspace.trustRulesOpen()) return t("rules.title");
     if (workspace.blockDetail() !== null) return t("blockDetail.statusView");
+    if (workspace.view() === "history") return t("history.statusView");
+    if (workspace.view() === "hosts") return t("hosts.statusView");
+    if (workspace.view() === "settings") return t("settings.statusView");
     return "";
   });
   const aiStatus = computed<AiStatus | null>(() => {
@@ -333,50 +382,69 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
     <View class="relative flex-1 flex-col bg-base text-ink-1">
       <TitleBar title="Scanline" subtitle={session()?.title() ?? ""} />
       <View class="relative flex-1 min-h-0 flex-row">
-      <DockArea
-          class="flex-1 min-w-0 min-h-0"
-          ref={(ref) => {
-            dock = ref;
-          }}
-          layout={workspace.layout()}
-          renderPanel={(panel) => (
-            <TerminalPane
-              panelId={panel.id}
-              workspace={workspace}
-              config={config}
-              fontSize={fontSize}
-              lineHeight={lineHeight}
-              scrollback={scrollback}
-              fontFamily={fontFamily}
-              palette={palette}
-              cursorSpec={cursorSpec}
+        <ActivityRail workspace={workspace} />
+        <View class="relative flex-1 min-w-0 min-h-0">
+          <View
+            class="absolute inset-0 flex-row"
+            style={{
+              visibility: workspace.view() === "terminal" ? "visible" : "hidden",
+            }}
+          >
+            <DockArea
+              class="flex-1 min-w-0 min-h-0"
+              ref={(ref) => {
+                dock = ref;
+              }}
+              layout={workspace.layout()}
+              renderPanel={(panel) => (
+                <TerminalPane
+                  panelId={panel.id}
+                  workspace={workspace}
+                  config={config}
+                  fontSize={fontSize}
+                  lineHeight={lineHeight}
+                  scrollback={scrollback}
+                  fontFamily={fontFamily}
+                  palette={palette}
+                  cursorSpec={cursorSpec}
+                />
+              )}
+              renderTab={(tab) => <SessionTab tab={tab} workspace={workspace} />}
+              renderToolbar={(tab) => (
+                <PaneToolbar
+                  tab={tab}
+                  workspace={workspace}
+                  onFocusChanged={revealFocusedSoon}
+                />
+              )}
+              onLayoutChange={(event) => workspace.handleLayoutChange(event.layout)}
+              onPanelActiveChange={(event) =>
+                workspace.handlePanelActive(event.panel, event.active)
+              }
+              onPanelRemove={(event) => workspace.handlePanelRemove(event.panel)}
+              handleAccessibilityLabel={t("tabs.splitter")}
+              groupClass="bg-base"
+              tabBarClass="h-(--tabstrip-h) shrink-0 flex-row items-center gap-1 border-b border-sep bg-base px-2"
+              tabClass="h-[27px] shrink-0 flex-row items-center gap-[6px] rounded-(--r-seg) border border-transparent px-[11px] text-(length:--text-caption) text-ink-2 hover:bg-tint selected:border-sep selected:bg-card selected:text-ink-1 transition-[background-color,color,border-color] duration-[120ms] motion-reduce:transition-none"
+              contentClass="bg-term"
+              handleClass="bg-sep"
+              handleThumbClass="h-[38px] w-[3px] rounded-[2px] bg-chevron opacity-0 group-hover:opacity-100 group-active:opacity-100 transition-opacity duration-[120ms] motion-reduce:transition-none"
+              dropIndicatorClass="border border-brand bg-brand-tint"
             />
-          )}
-          renderTab={(tab) => <SessionTab tab={tab} workspace={workspace} />}
-          renderToolbar={(tab) => (
-            <PaneToolbar
-              tab={tab}
-              workspace={workspace}
-              onFocusChanged={revealFocusedSoon}
-            />
-          )}
-          onLayoutChange={(event) => workspace.handleLayoutChange(event.layout)}
-          onPanelActiveChange={(event) =>
-            workspace.handlePanelActive(event.panel, event.active)
-          }
-          onPanelRemove={(event) => workspace.handlePanelRemove(event.panel)}
-          handleAccessibilityLabel={t("tabs.splitter")}
-          groupClass="bg-base"
-          tabBarClass="h-(--tabstrip-h) shrink-0 flex-row items-center gap-1 border-b border-sep bg-base px-2"
-          tabClass="h-[27px] shrink-0 flex-row items-center gap-[6px] rounded-(--r-seg) border border-transparent px-[11px] text-(length:--text-caption) text-ink-2 hover:bg-tint selected:border-sep selected:bg-card selected:text-ink-1 transition-[background-color,color,border-color] duration-[120ms] motion-reduce:transition-none"
-          contentClass="bg-term"
-          handleClass="bg-sep"
-          handleThumbClass="h-[38px] w-[3px] rounded-[2px] bg-chevron opacity-0 group-hover:opacity-100 group-active:opacity-100 transition-opacity duration-[120ms] motion-reduce:transition-none"
-          dropIndicatorClass="border border-brand bg-brand-tint"
-        />
-        <If when={agentPaneSessionId()}>
-          {(id) => <AgentPane workspace={workspace} sessionId={id()} />}
-        </If>
+            <If when={agentPaneSessionId()}>
+              {(id) => <AgentPane workspace={workspace} sessionId={id()} />}
+            </If>
+          </View>
+          <If when={workspace.view() === "history"}>
+            <HistoryView workspace={workspace} />
+          </If>
+          <If when={workspace.view() === "hosts"}>
+            <HostsView workspace={workspace} />
+          </If>
+          <If when={workspace.view() === "settings"}>
+            <SettingsView config={config} />
+          </If>
+        </View>
       </View>
       <StatusBar
         status={session()?.status() ?? "starting"}
@@ -461,6 +529,7 @@ function TerminalPane(props: TerminalPaneProps) {
       !props.workspace.trustRulesOpen() &&
       props.workspace.blockDetail() === null &&
       !props.workspace.agentRadarOpen() &&
+      props.workspace.view() === "terminal" &&
       !covered(),
   );
   const ghostPrefix = computed(() =>
@@ -521,6 +590,7 @@ function TerminalPane(props: TerminalPaneProps) {
             lineHeight={props.lineHeight()}
             cursorBlink={props.cursorSpec().blink}
             readOnly={
+              props.workspace.view() !== "terminal" ||
               props.workspace.pasteConfirmPanel() === props.panelId ||
               props.workspace.paletteOpen() ||
               props.workspace.hasGlobalApproval() ||
@@ -538,6 +608,7 @@ function TerminalPane(props: TerminalPaneProps) {
               // a hidden tab (or a compact presentation's other group) lays
               // out at zero.
               if (!focused()) return;
+              if (props.workspace.view() !== "terminal") return;
               if (props.workspace.searchPanel() === props.panelId) return;
               if (props.workspace.paletteOpen()) return;
               if (props.workspace.hasGlobalApproval()) return;
