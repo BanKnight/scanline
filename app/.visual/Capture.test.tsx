@@ -60,12 +60,20 @@ async function typeKeys(
 const CLEAN_PROMPT =
   "PS1='scanline$ ';PROMPT_COMMAND=;printf '\\033]0;Scanline\\007';clear\n";
 
-async function cleanPrompt(app: Awaited<ReturnType<typeof open>>) {
+async function cleanPrompt(
+  app: Awaited<ReturnType<typeof open>>,
+  keepIntegration = false,
+) {
   // Let the terminal mount and take keyboard focus before sending keys.
   await app.wait(300);
   // Use a clean prompt and title so the committed screenshots never carry
   // the builder's local user/host prompt; clear also drops login messages.
-  await typeKeys(app, CLEAN_PROMPT);
+  // Keeping PROMPT_COMMAND preserves OSC 133 block integration for flows
+  // that gate on an idle shell prompt (approval).
+  const script = keepIntegration
+    ? "PS1='scanline$ ';printf '\\033]0;Scanline\\007';clear\n"
+    : CLEAN_PROMPT;
+  await typeKeys(app, script);
   await app.waitUntil(
     () =>
       app.texts().some((text) => /^scanline\$\s*$/.test(text)) &&
@@ -386,6 +394,101 @@ test(
     });
     await app.wait(200);
     await app.screenshot("../docs/screenshots/current-ai-explain.png");
+  },
+  180_000,
+);
+
+test(
+  "refreshes docs/screenshots/current-trust-approval.png",
+  async () => {
+    const app = await open("./ApprovalApp.tsx", {
+      width: 1240,
+      height: 710,
+      colorScheme: "light",
+      locale: "en-US",
+      localeSettings: { languages: ["en-US"] },
+    });
+    await app.waitUntil(() => app.texts().includes("Running"), { timeout: 15000 });
+    await cleanPrompt(app, true);
+    await app.waitUntil(() => app.shows("id:approval-overlay"), {
+      timeout: 10000,
+    });
+    await app.wait(250);
+    await app.screenshot("../docs/screenshots/current-trust-approval.png");
+  },
+  120_000,
+);
+
+test(
+  "refreshes docs/screenshots/current-trust-rules.png",
+  async () => {
+    const app = await open("./TrustRulesApp.tsx", {
+      width: 1240,
+      height: 710,
+      colorScheme: "light",
+      locale: "en-US",
+      localeSettings: { languages: ["en-US"] },
+    });
+    await app.waitUntil(() => app.texts().includes("Running"), { timeout: 15000 });
+    await cleanPrompt(app);
+    await app.waitUntil(() => app.shows("id:trust-rules-view"), {
+      timeout: 10000,
+    });
+    await app.wait(250);
+    await app.screenshot("../docs/screenshots/current-trust-rules.png");
+  },
+  120_000,
+);
+
+test(
+  "refreshes docs/screenshots/current-block-detail.png",
+  async () => {
+    const app = await open("./M3App.tsx", {
+      width: 1240,
+      height: 710,
+      colorScheme: "light",
+      locale: "en-US",
+      localeSettings: { languages: ["en-US"] },
+      network: {
+        "POST http://localhost:11434/api/chat": {
+          body: {
+            message: {
+              content:
+                "The container scanline-dev is not running, so docker logs cannot read its output. Check docker ps -a for its state, then start the service or inspect the container that was recreated.",
+            },
+          },
+        },
+      },
+    });
+    await app.waitUntil(() => app.texts().includes("Running"), { timeout: 15000 });
+    await cleanPrompt(app);
+    await typeKeys(
+      app,
+      fakeBlock("git pull --ff-only", "Already up to date.", 0),
+    );
+    await typeKeys(app, fakeBlock("git status", "On branch main\\r\\nnothing to commit", 0));
+    await typeKeys(
+      app,
+      fakeBlock(
+        "docker logs scanline-dev",
+        "Error response from daemon: container scanline-dev is not running\\r\\nexit status: 1",
+        1,
+      ),
+    );
+    await typeKeys(app, "clear\n");
+    await app.wait(300);
+    await app.press("id:blocks-toggle-terminal");
+    await app.waitUntil(() => app.shows("id:block-detail-open-4"), { timeout: 5000 });
+    await app.press("id:block-detail-open-4");
+    await app.waitUntil(() => app.shows("id:block-detail-view"), { timeout: 5000 });
+    await app.waitUntil(
+      () => app.texts("id:block-detail-command").join("") === "docker logs scanline-dev",
+      { timeout: 5000 },
+    );
+    await app.press("id:block-detail-ai-generate");
+    await app.waitUntil(() => app.shows("id:block-detail-ai"), { timeout: 8000 });
+    await app.wait(200);
+    await app.screenshot("../docs/screenshots/current-block-detail.png");
   },
   180_000,
 );

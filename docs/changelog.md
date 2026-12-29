@@ -3,6 +3,41 @@
 > 项目变更 / 交付 / 规则进化的**唯一流水账**（倒序追加）。
 > 当前状态快照见 [STATUS.md](STATUS.md)；待办见 [gtd/next-actions.md](gtd/next-actions.md)；会话交接见 [handoff/current.md](handoff/current.md)。
 
+## 2026-12-29 — 🛡️ M4 Beta 特性 20「信任基础设施」：影响预览、本地审批、可撤销白名单与审计回放
+
+- **范围**：M4 Beta 第一步特性 20——命令/影响预览 → 本地审批 → 可撤销白名单 → 执行回放审计；按用户「不间断开发里程碑」在 `main` 连续推进，完成 perf-reviewer 修复、全量门禁、16 张截图与文档同步。
+- **信任规则与影响分析（`app/terminal/trust.ts`、`trustText.ts`）**：
+  - 规则校验：空、超长（200）、不可见字符、非法正则、嵌套量词/量化交替（ReDoS 守卫 `hasNestedQuantifier`，拒绝 `(a+)+`、`(a*)*`、`(a|aa)+` 等）；`compilePattern` LRU 缓存（容量 `MAX_RULES + 64`）避免双重编译；`matchTrustRule` 按列表顺序匹配 global 与当前 workspace 的 terminal 规则（命令匹配上限 `MAX_RULE_COMMAND_CHARS = 1024`）；`allowlistPatternForCommand` 生成锚定转义精确匹配；`isWideMatchPattern` 缓存并给出宽匹配警示。
+  - `analyzeCommand` 覆盖 11 类影响（force-push / recursive-delete / reset-hard / privilege / chmod-recursive / raw-disk / format / overwrite-file / pipe-shell / force-kill / generic）与不可逆判定。
+  - 持久化格式：`parseRules/serializeRules`（只持久化 global 规则）、`parseAudit/serializeAudit`；`boundAuditEvent` 按 `parseAuditEvent` 上限截断字段（id 64 / command 512 / actor 160 / ruleId 64 / rulePattern 200 / detail 160），200 条最长事件 < 512 KiB 原生文件上限。
+- **审批门控与白名单（`app/terminal/workspace.ts`、`blocks.ts`、`session.ts`）**：
+  - `requestApproval`：命中白名单即执行并记 `rule-hit`（递增命中统计），否则打开审批浮层阻塞执行、终端输出仍可见；提示符非空/运行中/其他浮层冲突时拒绝。
+  - `resolveApproval` 三选：`allow`（执行一次）、`allowlist`（新增 global 规则并执行，单次 `setRules`）、`deny`（不执行）；Esc 记为 `deny`；均落审计。
+  - 白名单管理：`addTrustRule(pattern, scope, origin)` / `updateTrustRule` / `removeTrustRule` / `restoreDefaultRules` / `exportRules`（仅全局规则）；`ruleHitEvents` / `blockAuditEvents` 供详情时间线。
+  - 审计事件覆盖 `created`（块创建）/ `approval` / `rule-hit` / `exit` / `ai`（+ `deny`），按块 id 关联。
+  - 持久化：`TrustPersistence` 支持同步或异步写入；规则/审计 300ms debounce，`dispose` 时 `flushTrust()` 立即落盘并吞掉异步 rejection。
+  - 块模型：`CommandBlock` 增加 `executedAt/origin/approval/aiExplain/starred`；`aiExplain.text` 裁剪至 6000 字符并计入块字符预算；`session.rerun` 携带 origin/approval；OSC 133 仍只作不可信显示提示，不作审批/执行权威。
+- **原生持久化（`app/ext/scanline-native/src/trust.rs`、`fs_private.rs`、`lib.rs`）**：
+  - `TrustStore.read/write` 存 `<dataDir>/trust/<name>.json`；`write` 为 `async fn` + `blocking` 移出引擎线程（fsync 不阻塞输入/帧）；名称白名单、512 KiB 上限、0700/0600、`O_EXCL` 临时文件 + fsync + 原子 rename、拒绝符号链接/异主/非普通文件；读取错误回退默认，下次写入原子替换；6 项 Rust 单测。
+- **信任 UI（`ApprovalOverlay.tsx`、`TrustRules.tsx`、`BlockDetail.tsx`、`TrustToast.tsx`、`TerminalScreen.tsx`、`StatusBar.tsx`、`ui/Icon.tsx`、`locales/app.yml`）**：
+  - 审批浮层：`w-[560px]`/compact 全宽、`term` 0.45 遮罩、红头 danger 12%、来源/命令/影响预览 warning 框（不可逆提示）、Allow once / Add to allowlist / Deny 三选、`role="alertdialog"`、Esc 拒绝；终端保持只读且输出可见。
+  - 规则 push 视图：44px 头（Back / Trust rules / ⋯ 菜单）、brand 35% 引导条、规则行 pattern/meta/命中 chip/宽匹配警示、新增/编辑实时校验、命中记录展开、导出/恢复默认；Esc 先取消编辑再关闭。
+  - 块详情 push 视图：元数据 chips、命令、输出全文（running 块限制 8k 字符/120 行）、块级 AI 解释（生成/重新生成/来源）、审计时间线、对象菜单 star/copy/export/delete。
+  - TrustToast：allowlist/export/restore toast + Manage rules 跳转，6s 自动消失；状态条显示 `Approval pending — output stays visible` 与视图标题。
+  - 新图标 `check/chevron-left/chevron-right/doc/ellipsis/export/shield/star/warning`（全矢量 SVG）；文案走 `locales/app.yml` en/zh-CN；compact 响应式。
+  - Esc 层级修复：`BlocksPanel` 与 `BlockDetail` 同时挂载时 Esc 只关闭最上层（详情在时先关详情），第二次 Esc 再关抽屉。
+- **perf-reviewer 修复（6 项全部处理）**：
+  - High：同步 fsync 写盘 → `TrustStore.write` 异步 + 300ms debounce + `dispose` flush + allowlist 审批合并为单次 `setRules`。
+  - High：审计上限不一致（200 条超长事件可能超 512 KiB 导致落盘失败）→ `boundAuditEvent` 截断 + 测试最长事件 < 512 KiB 且可回读。
+  - High：正则缓存容量对齐 `MAX_RULES` + LRU + 去双重编译；Medium：`isWideMatchPattern` 缓存；Medium：`BlockDetail` running 块限制 8k 字符/120 行；Medium：`aiExplain.text` 6000 字符裁剪并计入预算。
+- **测试与门禁**：`nsh check` 通过；`nsh build` 无 warning（416.7 KB js / 1.1 MB bytecode / 21 assets）；全量 `nsh test` **170 项（169 通过 + 0 failed + 1 跳过 release 延迟基准）**通过；`.visual/Capture.test.tsx` 11 项通过，`docs/screenshots/` 16 张 GTK 截图刷新并查看（新增 `current-trust-approval.png`、`current-trust-rules.png`、`current-block-detail.png`）。新增/扩展 `Trust.test.tsx`、`TrustUi.test.tsx`（6 项）、`TrustFixture.tsx`、`.visual/ApprovalApp.tsx`、`.visual/TrustRulesApp.tsx`。
+- **security-reviewer 修复（1 项中危）**：白名单自定义正则存在 ReDoS → 新增 `hasNestedQuantifier` 守卫（拒绝 `(a+)+`、`(a*)*`、`(a|aa)+`、`(a+|b)+` 等嵌套量词/重叠量化交替；保留 `(ls|pwd)+`、`(a{x})+`），命令匹配上限从 4096 降至 `MAX_RULE_COMMAND_CHARS = 1024`。
+- **design-reviewer 修复（6 项处理 5 项，2 项登记偏差）**：compact 44pt 触控目标（`Button compactTouch` + Back/Add 行 `min-h-[44px]`）、Add rule 独立卡片、宽匹配 `warning` 图标 + `warning-text`、错误行条件渲染、审计时间线 dot + `ink-2`、hits actor 净化；块详情 chips 无 host/cwd 与影响分析不解析远程状态记入 `app/DESIGN.md` 偏差。
+- **code-reviewer 修复（8 项全部处理）**：Esc 层级（`BlocksPanel` 仅在 `blockDetail()===null` 时关抽屉 + 双 Esc 测试）；staged origin/approval 增加 `STAGED_COMMAND_TTL_MS`（10s）过期、`B`/`C` 清理与 `clearStagedCommand` 还原 prompt 槽；`ApprovalRequest` 记录 `blockId`，审批/rule-hit 审计取 `session.stagedBlockId() ?? blockId`；`updateBlock` 预算淘汰该块时返回 false；ReDoS 守卫修正 `(ls|pwd)+`/`(a{x})+` 误拒；`flushTrust` 失败恢复 dirty 且 `dispose` 先置位再 flush；`relativeHitLabel` 改日历日差（DST 安全）；`boundAuditEvent`/`parseAuditEvent` 经 `boundedString` 去控制与不可见字符；新增 `Blocks.test.tsx` staged/预算测试与 `Trust.test.tsx` 守卫/净化/1024 上限测试。
+- **文档同步**：`AGENTS.md` 阶段更新为 M4 Beta 特性 20；`app/README.md`、`app/DESIGN.md`（Trust surfaces 章节 + Motion inventory + Finishing checklist）、`docs/STATUS.md`、`docs/gtd/next-actions.md`、`docs/screenshots/README.md`、`docs/handoff/current.md` 同步。
+- **未改动**：`.zcode/workflows/uiux-regression-qa.dwf.ts`、`scanline-uiux/`、官方 `.claude/skills/nsh/`。
+- **残余（后续/发布前）**：白名单正则匹配无回溯时间上限（已拒绝经典 ReDoS 结构，其余回溯形态仍可能卡住单次匹配）；审计按块 id 关联（块删除/淘汰后事件仍在但详情不可达）；块内容不可信，审计只记录命令文本与审批决策；特性 20 的「差异预览」以命令文本 + 影响分析呈现（不解析分支/提交数等远程状态），未做文件内容级 diff；块详情 chips 缺 host/cwd（块模型尚无 SSH 会话层）；Windows 真机/打包、app id 占位继续记录在 STATUS/DESIGN/GTD。
+
 ## 2026-12-29 — 🤖 M3 Alpha C「AI surfaces」交付：BYOK、块级解释/修复、ghost 补全、命令面板与本地模型状态
 
 - **范围**：特性 13 剩余块级 AI 解释/修复、14 ghost 补全、15 Ctrl+K 命令面板、16 自然语言生成命令、17 BYOK 三端点与本地模型状态；按用户「不间断开发里程碑」在 `main` 连续推进，完成 design/code reviewer 修复、门禁与截图后直接提交推送 `main`。

@@ -6,13 +6,12 @@
 //! symlinked or foreign-owned paths are refused. This runs in the native
 //! module instead of TSX so the app needs no `fs.write` capability.
 
-use std::fs::{self, DirBuilder, OpenOptions};
-use std::io::{self, ErrorKind, Read, Write};
+use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use nsh_core::prelude::*;
+
+use crate::fs_private::{atomic_write_in, ensure_private_dir};
 
 const SHELL_INTEGRATION_DIR: &str = "shell-integration";
 const BASH_RC_NAME: &str = "bash.rc";
@@ -36,124 +35,6 @@ impl ShellIntegration {
     }
 }
 
-fn ensure_private_dir(path: &Path) -> io::Result<()> {
-    match fs::symlink_metadata(path) {
-        Ok(meta) => {
-            if meta.file_type().is_symlink() || !meta.is_dir() {
-                return Err(io::Error::new(
-                    ErrorKind::InvalidInput,
-                    format!("{} is not a directory", path.display()),
-                ));
-            }
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::{MetadataExt, PermissionsExt};
-                // SAFETY: geteuid has no preconditions and cannot fail.
-                let euid = unsafe { libc::geteuid() };
-                if meta.uid() != euid {
-                    return Err(io::Error::new(
-                        ErrorKind::PermissionDenied,
-                        format!("{} is not owned by this user", path.display()),
-                    ));
-                }
-                if meta.mode() & 0o777 != 0o700 {
-                    fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
-                }
-            }
-            Ok(())
-        }
-        Err(error) if error.kind() == ErrorKind::NotFound => {
-            let mut builder = DirBuilder::new();
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::DirBuilderExt;
-                builder.mode(0o700);
-            }
-            builder.create(path).map_err(|error| {
-                io::Error::new(error.kind(), format!("create {}: {error}", path.display()))
-            })
-        }
-        Err(error) => Err(error),
-    }
-}
-
-fn create_temp(dir: &Path) -> io::Result<(PathBuf, fs::File)> {
-    static COUNTER: AtomicU64 = AtomicU64::new(0);
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_nanos())
-        .unwrap_or(0);
-    for _ in 0..32 {
-        let count = COUNTER.fetch_add(1, Ordering::Relaxed);
-        let path = dir.join(format!(
-            ".bash.rc.{}.{}.{}.tmp",
-            std::process::id(),
-            nanos,
-            count
-        ));
-        let mut options = OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        match options.open(&path) {
-            Ok(file) => return Ok((path, file)),
-            Err(error) if error.kind() == ErrorKind::AlreadyExists => continue,
-            Err(error) => return Err(error),
-        }
-    }
-    Err(io::Error::new(
-        ErrorKind::AlreadyExists,
-        "could not create a unique temporary rc file",
-    ))
-}
-
-/// Whether the existing rc file already contains `script` with safe
-/// permissions. Opens without following a symlink; any unreadable or
-/// unowned/non-regular path returns `false` so the atomic rewrite replaces it.
-fn existing_matches(path: &Path, script: &str) -> io::Result<bool> {
-    let mut options = OpenOptions::new();
-    options.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.custom_flags(libc::O_NOFOLLOW);
-    }
-    let mut file = match options.open(path) {
-        Ok(file) => file,
-        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(false),
-        Err(_) => return Ok(false),
-    };
-    let meta = file.metadata()?;
-    if !meta.is_file() {
-        return Ok(false);
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::{MetadataExt, PermissionsExt};
-        // SAFETY: geteuid has no preconditions and cannot fail.
-        let euid = unsafe { libc::geteuid() };
-        if meta.uid() != euid {
-            return Ok(false);
-        }
-        if meta.mode() & 0o077 != 0 {
-            // Tighten through the already-opened fd, not a second path lookup
-            // (avoids a path-swap TOCTOU between stat and chmod).
-            file.set_permissions(fs::Permissions::from_mode(0o600))?;
-        }
-    }
-    if meta.len() != script.len() as u64 {
-        return Ok(false);
-    }
-    // Compare raw bytes so a non-UTF-8 file counts as a mismatch and is
-    // atomically rewritten instead of failing every session.
-    let mut existing = Vec::new();
-    file.read_to_end(&mut existing)?;
-    Ok(existing == script.as_bytes())
-}
-
 /// Writes the rc file under `data_dir`'s private `shell-integration` directory,
 /// replacing an existing file atomically. Exposed for unit tests.
 pub fn write_bash_rc_in(data_dir: &Path, script: &str) -> io::Result<PathBuf> {
@@ -163,28 +44,15 @@ pub fn write_bash_rc_in(data_dir: &Path, script: &str) -> io::Result<PathBuf> {
     let path = dir.join(BASH_RC_NAME);
     // Every session starts a shell; when the rc is already up to date, skip
     // creating, fsyncing and renaming a temporary file.
-    if existing_matches(&path, script)? {
-        return Ok(path);
-    }
-    let (temp, mut file) = create_temp(&dir)?;
-    let written = file
-        .write_all(script.as_bytes())
-        .and_then(|_| file.sync_all());
-    drop(file);
-    if let Err(error) = written {
-        let _ = fs::remove_file(&temp);
-        return Err(error);
-    }
-    if let Err(error) = fs::rename(&temp, &path) {
-        let _ = fs::remove_file(&temp);
-        return Err(error);
-    }
+    atomic_write_in(&dir, &path, script.as_bytes(), "bash.rc")?;
     Ok(path)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
+    use std::io::ErrorKind;
     use std::sync::atomic::{AtomicU64, Ordering};
 
     fn temp_root(name: &str) -> PathBuf {

@@ -12,11 +12,11 @@ locales/app.yml         翻译（rust-i18n `_version: 2`，当前 en / zh-CN）
 DESIGN.md               应用侧设计标准、组件表、motion inventory 与收尾清单
 ui/                     ui 层：Icon / Button / IconButton / Menu / TextField / Surface / TitleBar / StatusBar
 settings/               scanline.toml：解析校验（config.ts）、轮询热重载（watcher.ts）与运行时（runtime.ts）
-terminal/               TerminalScreen（真实 shell/PTY/粘贴与复制/CRT 主题）、layout.ts（DockArea 纯函数布局）、session.ts（单 PTY 多视图会话）、workspace.ts（标签/分屏/焦点模型、搜索状态、块抽屉/粘贴/重跑确认状态、ghost 与命令面板状态）、search.ts（回滚搜索纯逻辑）、SearchOverlay.tsx（搜索浮层）、paste.ts、safeText.ts（不可信文本净化与重跑校验）、pump.ts、blocks.ts、blockView.ts（块卡纯函数）、BlocksPanel.tsx（命令块抽屉）、BlockAiExplain.tsx（块内 AI 解释与修复入口）、PasteConfirm.tsx（多行粘贴与重跑确认）、Palette.tsx / commands.ts（Ctrl+K 命令面板与内置命令）、inputLine.ts（提示符输入行/历史跟踪）、aiErrorText.ts、shell.ts、crt.ts（CRT 主题覆盖与光标规格）、AiFixture.tsx（M3 UI 测试夹具）、Crt.test.tsx 与测试夹具
+terminal/               TerminalScreen（真实 shell/PTY/粘贴与复制/CRT 主题）、layout.ts（DockArea 纯函数布局）、session.ts（单 PTY 多视图会话）、workspace.ts（标签/分屏/焦点模型、搜索状态、块抽屉/粘贴/重跑确认状态、ghost 与命令面板状态、审批/白名单/审计/信任视图状态）、search.ts（回滚搜索纯逻辑）、SearchOverlay.tsx（搜索浮层）、paste.ts、safeText.ts（不可信文本净化与重跑校验）、pump.ts、blocks.ts、blockView.ts（块卡纯函数）、BlocksPanel.tsx（命令块抽屉）、BlockAiExplain.tsx（块内 AI 解释与修复入口）、BlockDetail.tsx（块详情与审计时间线）、ApprovalOverlay.tsx（执行审批浮层）、TrustRules.tsx（信任规则 push 视图）、TrustToast.tsx（信任操作 toast）、trust.ts（规则校验/匹配/影响分析/审计序列化纯逻辑）、trustText.ts（信任 UI 文案辅助）、PasteConfirm.tsx（多行粘贴与重跑确认）、Palette.tsx / commands.ts（Ctrl+K 命令面板与内置命令）、inputLine.ts（提示符输入行/历史跟踪）、aiErrorText.ts、shell.ts、crt.ts（CRT 主题覆盖与光标规格）、AiFixture.tsx（M3 UI 测试夹具）、TrustFixture.tsx（M4 UI 测试夹具）、Crt.test.tsx 与测试夹具
 ai/                     BYOK AI 客户端：client.ts（provider 解析、端点/密钥校验、请求构建、有界流式响应与错误映射）、prompts.ts（解释/修复/ghost/自然语言提示与命令提取）
 assets/icons/           SVG 图标（经 ui/Icon 以语义 tone 着色）
-ext/scanline-native/    Rust nshm：Pty（spawn / nextOutput / waitExit / write / resize / close / shellInForeground）、ShellIntegration（安全写 bash rc）与延迟基准
-.visual/Capture.test.tsx  docs/screenshots/ 当前截图的采集脚本（隐藏目录，默认 nsh test 不发现）；.visual/M3App.tsx 为命令面板/ghost/AI 解释截图入口
+ext/scanline-native/    Rust nshm：Pty（spawn / nextOutput / waitExit / write / resize / close / shellInForeground）、ShellIntegration（安全写 bash rc）、TrustStore（异步原子持久化信任规则与审计，fs_private 共享私有文件辅助）与延迟基准
+.visual/Capture.test.tsx  docs/screenshots/ 当前截图的采集脚本（隐藏目录，默认 nsh test 不发现）；.visual/M3App.tsx 为命令面板/ghost/AI 解释/块详情截图入口，ApprovalApp.tsx / TrustRulesApp.tsx 为审批/规则截图入口
 ```
 
 `nsh.json` 通过 `"dependencies": { "scanline-native": { "path": "ext/scanline-native" } }` 引入本地 crate，
@@ -31,7 +31,7 @@ ext/scanline-native/    Rust nshm：Pty（spawn / nextOutput / waitExit / write 
 . "$HOME/.cargo/env"
 nsh check                    # cargo check + TypeScript 类型检查（唯一类型门）
 nsh build                    # 打包 App.tsx；unknown class / 未文档化导出会告警
-nsh test                     # Rust 单测 + *.test.tsx（headless）；当前 147 项（146 通过 + 1 跳过基准；19 Rust + 128 TS）
+nsh test                     # Rust 单测 + *.test.tsx（headless）；当前 170 项（169 通过 + 1 跳过基准）
 xvfb-run -a nsh test --target linux --headless   # Linux 无头 GTK 截图/交互验证
 nsh run                      # 本机桌面后端；--target linux / macos / windows
 nsh package --target windows # 或 linux / macos（发布前按平台处理）
@@ -373,3 +373,56 @@ OpenAI `Authorization: Bearer`；Anthropic `x-api-key` + `anthropic-version: 202
   用 Toolhelp32 枚举 shell 直接子进程（有子进程即保守视为非前台；Process32 枚举失败也保守返回非前台），
   因此后台任务期间会禁用跟踪，且同进程内隐藏提示符（如 PowerShell `Read-Host -AsSecureString`）无法检测；
   非 fresh 查询缓存在 PTY 每次输出后失效；发布前需 Windows 真机验证并列入 `docs/gtd/waiting.md`。
+
+## 信任基础设施（M4 Beta 特性 20）
+
+命令块是所有信任特性的数据地基：代理/插件/AI 请求执行的命令经 `workspace.requestApproval` 进入信任门禁，
+用户审批与白名单决策全部落入按块关联的审计轨迹。
+
+- **规则模型（`terminal/trust.ts`，纯函数）**：`TrustRule` 含 `pattern`（正则源码，≤200 字符，拒绝 C0/C1/
+  bidi/零宽/非法正则）、`scope`（`global` 持久化 / `terminal` 仅当前 workspace 内存）、`origin`
+  （`approval` / `manual`）、`hits`、`lastHitAt`；最多 `MAX_RULES = 200` 条。`matchTrustRule` 按列表顺序
+  检查 global 与当前 workspace 的 terminal 规则；`compilePattern` 使用容量 ≥ `MAX_RULES` 的 LRU 缓存；
+  `allowlistPatternForCommand` 锚定转义精确匹配单条命令；`isWideMatchPattern` 用 5 条危险样本识别 `.*`
+  等宽匹配规则（规则视图显示警示）。`analyzeCommand` 本地分析 11 类影响（force-push/force-push-lease/
+  recursive-delete/reset-hard/privilege/chmod-recursive/raw-disk/format/overwrite-file/pipe-shell/force-kill/
+  generic），任一 `danger` 即不可逆并追加提示。规则/审计文件读回按不可信输入重新校验；审计字段
+  `boundAuditEvent` 按 512/160 字符截断（与读回一致），200 条最长事件序列化 < 512 KiB。
+- **审批门控与白名单（`workspace.ts`）**：`requestApproval(panelId, {command, source, actor, task, origin})`
+  要求 shell 前台、提示符已知空且无冲突浮层；命中白名单直接 `session.rerun` 并记 `rule-hit` 审计、递增
+  hits/lastHitAt；否则打开 `ApprovalOverlay` 阻塞执行（终端输出保持可见）。`resolveApproval("allow" | "allowlist" | "deny")`
+  三选：`deny`（含 Esc）只记 deny 审计不执行；`allow` 执行并记 approval 审计；`allowlist` 合并为单次
+  `setRules`（`addTrustRule(pattern, "global", "approval")`）后执行，记审计并弹 toast（带 Manage rules）。
+  规则支持新增/编辑/删除/恢复默认/导出（仅 global 规则，pretty JSON 到剪贴板）；审计事件 `approval` /
+  `rule-hit` / `deny` / `ai` 四类，最多 `MAX_AUDIT_EVENTS = 200` 条；`recordAiExplain` 持久化块解释并记
+  `ai` 审计。规则/审计经 `TrustPersistence` 写盘：`NATIVE_TRUST_PERSISTENCE` 调原生 `TrustStore`，写入经
+  300ms debounce 合并并在 `dispose` 时 flush；失败不阻塞审批流（内存态保留）。
+- **原生持久化（`ext/scanline-native/src/trust.rs`、`fs_private.rs`）**：文件位于 `<dataDir>/trust/<name>.json`；
+  名称仅允许 ASCII 字母数字/`-`/`_` 的 `<stem>.json`；目录 0700、文件 0600、`O_EXCL` 临时文件 + fsync +
+  原子 rename；读取拒绝符号链接/异主/非普通文件，>512 KiB 拒绝，非 UTF-8 视为缺失；`TrustStore.write`
+  为 `async fn` + `blocking`，fsync 不占引擎线程。无 `dataDir`（headless）时读写返回 `null`。
+- **UI 视图**：`ApprovalOverlay.tsx`（全局 `zIndex 20`，`role="alertdialog"`，`w-[560px]`/compact 全宽，
+  `term` 0.45 遮罩，红头 `bg-danger/10` + `warning` 图标 + 标题，来源行，`bg-term` 命令框，`border-warning/40
+  bg-warning/10` 影响预览，Allow once / Add to allowlist / Deny 三选，note 说明可撤销与审计，Esc 拒绝）；
+  `TrustRules.tsx`（`zIndex 15` push 视图，44px 头 `‹ Back` / 标题 / `⋯` 菜单（Export、Restore defaults），
+  brand 35% 引导条，规则列表按最近命中排序，行内 pattern/meta/命中 chip/宽匹配 Warning，展开编辑与命中
+  记录，底部 Add rule，Esc 先取消编辑再关闭）；`BlockDetail.tsx`（`zIndex 15` push 视图，44px 头 + 元数据
+  chips（状态/退出码/耗时/来源/审批/年龄）+ 命令 + 输出全文（running 时限制 8k 字符/120 行，完成态 20k
+  字符/400 行）+ 块级 AI 解释（生成/重新生成/仅此块/来源）+ 审计时间线（Block created / Local execution 或
+  审批 / Exit code / AI explanation）+ 对象菜单 star/copy command/export/delete；Esc 关闭）；`TrustToast.tsx`
+  （右下 `zIndex 30`，allowlist/export/restore 文案，allowlist 带 Manage rules，6s 自动消失）；`StatusBar`
+  显示 `Approval pending — output stays visible` 与 push 视图标题；`TerminalScreen` 在审批/规则/块详情打开时
+  将终端设为 `readOnly`、不抢焦点、不安装粘贴绑定；浮层打开时 `requestApproval`/`openTrustRules`/
+  `openBlockDetail`/`rerunBlock` 互斥。图标新增 `check`/`chevron-left`/`chevron-right`/`doc`/`ellipsis`/
+  `export`/`shield`/`star`/`warning`（全矢量 SVG）。
+- **块模型扩展（`blocks.ts` / `session.ts`）**：`CommandBlock` 新增 `executedAt`、`origin`（user/agent/
+  nl_confirmed）、`approval`、`aiExplain`、`starred`；`aiExplain.text` 裁剪到 `MAX_AI_EXPLAIN_CHARS = 6000`
+  并计入 `slotChars`/`totalChars` 预算；`updateBlock` 更新 star/aiExplain 并触发预算淘汰；`removeBlock`
+  删除非运行中块；`session.rerun(command, {origin, approval})` 通过 `stageCommand` 把来源/审批挂到当前 prompt 块或下一块（返回实际附着块 id；`clearStagedCommand` 在发送被拒时还原 prompt 槽；pending 元数据 10s 过期并在 `B`/`C` 清除；`updateBlock` 在预算淘汰该块时返回 false）。
+- **限制**：用户自定义正则在匹配时无回溯时间上限（规则 ≤200 字符、命令匹配上限 1024 字符；校验拒绝嵌套量词/量化交替等经典 ReDoS 结构，其余回溯形态仍可能卡住单次匹配）；审计仅记录命令文本与
+  决策，不证明实际执行效果；特性 20 的「差异预览」为命令文本 + 本地影响分析（不解析分支/提交数等远程状态），未做文件内容级 diff；zsh/
+  PowerShell 未集成。
+- **测试**：`Trust.test.tsx`（规则校验/精确匹配/宽匹配/影响分析/规则与审计持久化/截断/相对时间）、
+  `TrustUi.test.tsx` 6 项（审批三选与审计、Esc/allow 与块详情、allowlist 重复执行/toast/规则/命中/删除、
+  规则视图增删改校验/导出/恢复、块详情 AI/审计/菜单/compact、zh-CN 与 compact 审批）；`.visual/
+  ApprovalApp.tsx` 与 `TrustRulesApp.tsx` 为截图夹具。

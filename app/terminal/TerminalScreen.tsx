@@ -32,12 +32,16 @@ import {
 import { Surface } from "../ui/Surface";
 import { TitleBar } from "../ui/TitleBar";
 import type { PaneDirection } from "./layout";
+import { ApprovalOverlay } from "./ApprovalOverlay";
+import { BlockDetail } from "./BlockDetail";
 import { BlocksPanel } from "./BlocksPanel";
 import { crtCursorSpec, type CrtCursorSpec } from "./crt";
 import { Palette } from "./Palette";
 import { PasteConfirm } from "./PasteConfirm";
 import { SearchOverlay } from "./SearchOverlay";
 import { clipTextEnd } from "./safeText";
+import { TrustRules } from "./TrustRules";
+import { TrustToastView } from "./TrustToast";
 import { MAX_PANES, TerminalWorkspace } from "./workspace";
 
 const ANSI_TOKENS = [
@@ -69,11 +73,13 @@ const PANE_KEYS: ReadonlyArray<readonly [string, PaneDirection]> = [
 export interface TerminalScreenProps {
   /** Injects settings (tests/previews); defaults to the live `scanline.toml`. */
   config?: Accessor<AppConfig>;
+  /** Injects the workspace (tests drive trust/approval flows directly). */
+  workspace?: TerminalWorkspace;
 }
 
 /** The terminal shell: caption bar, tab/pane workspace, status strip. */
 export function TerminalScreen(props: TerminalScreenProps = {}) {
-  const workspace = new TerminalWorkspace();
+  const workspace = props.workspace ?? new TerminalWorkspace();
   const config = computed(() => (props.config ?? appConfig)());
   const fontSize = computed(() => config().fontSize ?? token("term-font-size"));
   const lineHeight = computed(() => {
@@ -110,7 +116,7 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
   let mounted = true;
   cleanup(() => {
     mounted = false;
-    workspace.dispose();
+    if (props.workspace === undefined) workspace.dispose();
   });
 
   // Keeps the compact presentation on the focused pane's group. Called after
@@ -183,7 +189,15 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
   // Ctrl+V/Cmd+V goes through paste protection (confirm before multi-line
   // paste). While an overlay input owns paste, the binding is not installed.
   effect(() => {
-    if (workspace.searchPanel() !== "" || workspace.paletteOpen()) return;
+    if (
+      workspace.searchPanel() !== "" ||
+      workspace.paletteOpen() ||
+      workspace.approvalRequest() !== null ||
+      workspace.trustRulesOpen() ||
+      workspace.blockDetail() !== null
+    ) {
+      return;
+    }
     return keymap.bind(
       "mod+v",
       () => {
@@ -246,6 +260,11 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
       truncated: workspace.searchTruncated(),
     };
   });
+  const viewLabel = computed(() => {
+    if (workspace.trustRulesOpen()) return t("rules.title");
+    if (workspace.blockDetail() !== null) return t("blockDetail.statusView");
+    return "";
+  });
   const aiStatus = computed<AiStatus | null>(() => {
     const ai = config().ai;
     if (ai.provider === null) return null;
@@ -256,7 +275,10 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
       workspace.ghostPanel() !== workspace.focusedPanel() ||
       workspace.paletteOpen() ||
       workspace.searchPanel() !== "" ||
-      workspace.blocksPanel() !== ""
+      workspace.blocksPanel() !== "" ||
+      workspace.approvalRequest() !== null ||
+      workspace.trustRulesOpen() ||
+      workspace.blockDetail() !== null
     ) {
       return null;
     }
@@ -326,6 +348,8 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
         search={searchStatus()}
         ai={aiStatus()}
         completion={completionStatus()}
+        approvalPending={workspace.approvalRequest() !== null}
+        viewLabel={viewLabel()}
       />
       <If when={workspace.paletteOpen()}>
         <Palette
@@ -333,6 +357,18 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
           config={config}
           onFocusChanged={revealFocusedSoon}
         />
+      </If>
+      <If when={workspace.approvalRequest() !== null}>
+        <ApprovalOverlay workspace={workspace} />
+      </If>
+      <If when={workspace.trustRulesOpen()}>
+        <TrustRules workspace={workspace} />
+      </If>
+      <If when={workspace.blockDetail() !== null}>
+        <BlockDetail workspace={workspace} config={config} />
+      </If>
+      <If when={workspace.trustToast() !== null}>
+        <TrustToastView workspace={workspace} />
       </If>
     </View>
   );
@@ -365,7 +401,10 @@ function TerminalPane(props: TerminalPaneProps) {
       !props.workspace.paletteOpen() &&
       props.workspace.searchPanel() === "" &&
       props.workspace.blocksPanel() === "" &&
-      props.workspace.pasteConfirmPanel() === "",
+      props.workspace.pasteConfirmPanel() === "" &&
+      props.workspace.approvalRequest() === null &&
+      !props.workspace.trustRulesOpen() &&
+      props.workspace.blockDetail() === null,
   );
   const ghostPrefix = computed(() =>
     clipTextEnd(props.workspace.ghostPrefix(), 200),
@@ -426,7 +465,10 @@ function TerminalPane(props: TerminalPaneProps) {
             cursorBlink={props.cursorSpec().blink}
             readOnly={
               props.workspace.pasteConfirmPanel() === props.panelId ||
-              props.workspace.paletteOpen()
+              props.workspace.paletteOpen() ||
+              props.workspace.approvalRequest() !== null ||
+              props.workspace.trustRulesOpen() ||
+              props.workspace.blockDetail() !== null
             }
             cursorClass={cursorClass()}
             palette={props.palette()}
@@ -440,6 +482,9 @@ function TerminalPane(props: TerminalPaneProps) {
               if (!focused()) return;
               if (props.workspace.searchPanel() === props.panelId) return;
               if (props.workspace.paletteOpen()) return;
+              if (props.workspace.approvalRequest() !== null) return;
+              if (props.workspace.trustRulesOpen()) return;
+              if (props.workspace.blockDetail() !== null) return;
               if (event.bounds.size.width <= 0 || event.bounds.size.height <= 0) {
                 return;
               }

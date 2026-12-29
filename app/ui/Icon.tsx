@@ -1,17 +1,26 @@
 import { Image, token } from "nsh";
 
 import blocksIcon from "../assets/icons/blocks.svg";
+import checkIcon from "../assets/icons/check.svg";
 import chevronDownIcon from "../assets/icons/chevron-down.svg";
+import chevronLeftIcon from "../assets/icons/chevron-left.svg";
+import chevronRightIcon from "../assets/icons/chevron-right.svg";
 import chevronUpIcon from "../assets/icons/chevron-up.svg";
 import closeIcon from "../assets/icons/close.svg";
 import commandIcon from "../assets/icons/command.svg";
 import copyIcon from "../assets/icons/copy.svg";
+import docIcon from "../assets/icons/doc.svg";
+import ellipsisIcon from "../assets/icons/ellipsis.svg";
+import exportIcon from "../assets/icons/export.svg";
 import plusIcon from "../assets/icons/plus.svg";
 import rerunIcon from "../assets/icons/rerun.svg";
 import searchIcon from "../assets/icons/search.svg";
+import shieldIcon from "../assets/icons/shield.svg";
 import sparklesIcon from "../assets/icons/sparkles.svg";
 import splitIcon from "../assets/icons/split.svg";
+import starIcon from "../assets/icons/star.svg";
 import terminalIcon from "../assets/icons/terminal.svg";
+import warningIcon from "../assets/icons/warning.svg";
 
 export type IconName =
   | "terminal"
@@ -25,12 +34,28 @@ export type IconName =
   | "command"
   | "copy"
   | "rerun"
-  | "sparkles";
+  | "sparkles"
+  | "warning"
+  | "check"
+  | "chevron-left"
+  | "chevron-right"
+  | "ellipsis"
+  | "star"
+  | "shield"
+  | "export"
+  | "doc";
 
 export type IconTone =
   | "brand"
+  | "primary"
   | "on-accent"
   | "on-success"
+  | "success"
+  | "warning"
+  | "warning-text"
+  | "danger"
+  | "danger-text"
+  | "chevron"
   | "ink-1"
   | "ink-2"
   | "ink-3"
@@ -52,12 +77,28 @@ const ICONS: Record<IconName, typeof terminalIcon> = {
   copy: copyIcon,
   rerun: rerunIcon,
   sparkles: sparklesIcon,
+  warning: warningIcon,
+  check: checkIcon,
+  "chevron-left": chevronLeftIcon,
+  "chevron-right": chevronRightIcon,
+  ellipsis: ellipsisIcon,
+  star: starIcon,
+  shield: shieldIcon,
+  export: exportIcon,
+  doc: docIcon,
 };
 
 const TONES: Record<IconTone, () => string> = {
   brand: () => token("brand"),
+  primary: () => token("primary"),
   "on-accent": () => token("on-accent"),
   "on-success": () => token("on-success"),
+  success: () => token("success"),
+  warning: () => token("warning"),
+  "warning-text": () => token("warning-text"),
+  danger: () => token("danger"),
+  "danger-text": () => token("danger-text"),
+  chevron: () => token("chevron"),
   "ink-1": () => token("ink-1"),
   "ink-2": () => token("ink-2"),
   "ink-3": () => token("ink-3"),

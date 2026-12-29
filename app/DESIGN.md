@@ -316,7 +316,74 @@ The M3 surfaces extend the terminal chrome without replacing the design system: 
   prompts like PowerShell `Read-Host -AsSecureString` remain undetected until Windows real-machine
   verification).
 
-## Motion inventory — M1 terminal shell + M2 tabs/panes/search/blocks + M3 AI surfaces
+## Trust surfaces (M4 feature 20)
+
+M4 trust views follow the existing design system and the HTML prototypes (`trust-approval.html`,
+`trust-rules.html`, `block-detail.html`): every element reuses `ui/Button`, `ui/IconButton`, `ui/Icon`,
+`ui/Menu`, `ui/TextField`, the icon family and the existing `--term-*`/surface tokens.
+
+- **Execution approval (`terminal/ApprovalOverlay.tsx`)**: global overlay `absolute inset-0` centered at
+  `pt-[110px]` (`zIndex 20`), scrim `token("term")` at 0.45; card `w-[560px]` (`w-full` compact),
+  `bg-elevated`, `sep` border, `r-btn` (14), `overflow-hidden`, `boxShadow 0 24px 64px rgba(0,0,0,0.5)`,
+  `role="alertdialog"` + `accessibilityLabel` title. Header strip `bg-danger/10 px-4 py-3` with `warning`
+  `danger-text` icon + `text-subhead` 600 `danger-text` title (source-dependent: agent / plugin / AI). Source
+  line `text-footnote` `ink-2` (`actor · session · task` or `actor · session`); command box `mx-4 my-2
+  rounded-(--r-seg) border-sep bg-term px-3 py-2.5` mono `text-footnote` `term-ink`; impact preview
+  `border-warning/40 bg-warning/10 px-3 py-2.5` `text-caption` `ink-1` with `approval.impact` sentence
+  (irreversible notice appended by `impactPreview`); note row `text-micro` `ink-3`; action row
+  `gap-2.5 px-4 py-3.5`: Allow once (`success lg`, `check` icon), Add to allowlist (`secondary lg`), Deny
+  (`danger lg`, `close` icon) in three equal `flex-1` columns. Esc denies (`dismissApproval`). The terminal
+  output behind stays visible; status bar shows `Approval pending — output stays visible` (`status.approvalPending`,
+  warning dot + `warning-text`).
+- **Trust rules push view (`terminal/TrustRules.tsx`)**: full-content push view `absolute left-0 right-0
+  top-(--captionbar-h) bottom-(--statusbar-h) bg-base` (`zIndex 15`). 44px header (`border-b border-sep px-4
+  gap-2.5`): `‹ Back` (`chevron-left` `primary` + `rules.back` `text-subhead` 600 `primary`, `r-seg` hover/active
+  wash), title `text-callout` 700 `ink-title`, `⋯` `MenuIconTrigger` (`ellipsis`, `rules.menu`) opening
+  Export (`export`) / Restore defaults (`rerun`, disabled when empty). Body `Scroll` `px-4 pb-4`: brand guide
+  strip `mt-3.5 rounded-(--r-input) border-brand/35 bg-brand-tint px-3.5 py-2.5` `text-footnote` `ink-1`;
+  editor card `rounded-(--r-input) border-sep-strong bg-elevated p-3.5` with `TextField`, scope segmented
+  buttons (Global / Terminal session), live validation error `danger-text` (rendered only when present),
+  wide-match warning (`warning` icon + `rules.wideMatch` `warning-text`), Save (`primary`) / Cancel
+  (`secondary`); rules list sorted by last hit inside one `rounded-(--r-card) border-sep bg-card` card:
+  row `px-3.5 py-2` with mono pattern `text-footnote` 600 `ink-1`, meta `text-caption` `ink-3`
+  (`Scope … · Source …`), hit chip (`Never hit` / `Last hit …`, `r-chip`), wide-match row `bg-danger/10`
+  + `Warning` chip `danger-text` and `chevron-right`; expanded editor shows Edit/Delete and hit records
+  (`rule-hit` audit events, newest first) with `clockTime` and decision; empty state `rules.empty`;
+  separate Add rule card `mt-3.5 rounded-(--r-card) border border-sep bg-card` with `+ Add rule` (`plus`
+  icon, `primary` label) and hint `rules.addHint`. Esc cancels an open editor first, otherwise closes the
+  view. Status bar shows `Trust rules` (`status-view`) instead of the session segments. Compact: Back,
+  Add row and all editor buttons keep a 44pt touch target (`min-h-[44px]`, `Button compactTouch`).
+- **Block detail push view (`terminal/BlockDetail.tsx`)**: same 44px push header (`‹ Back` / `Block details ·
+  <title>` truncated / `⋯` menu with Star–Unstar, Copy command, Export block, Delete) and `zIndex 15`. Body
+  `Scroll`: meta chips row (status dot + `Failed · exit code 1` / `Running` / `Completed`, duration, origin
+  `User input` / `Agent request` / `Natural language confirmed`, approval `Approved once · actor` /
+  `Approved by allowlist · actor` / `Denied`, relative age), command box `bg-term` mono, output section
+  (`bg-term`, mono `text-caption` `term-ink-2`, failure's last line `term-danger`; empty `blockDetail.noOutput`),
+  AI explanation section (`sparkles` `brand` + `AI explanation` + `Only this block` chip + source
+  `Ollama local` / remote, loading/error/hint/body, Regenerate button; persisted `aiExplain` is shown without
+  re-requesting), audit timeline (`blockDetail.sectionAudit`): chronological rows with `clockTime` mono
+  `ink-3`, `ink-3` dot, label `text-caption` `ink-2` (Block created, Local execution / Approval recorded /
+  Denied / Allowlist hit, Running / Exit code N · duration, AI explanation generated · source). Object menu
+  actions: star toggle, copy sanitized command, export sanitized command+output to clipboard, delete block
+  (closes detail and removes the card). Esc closes back to the drawer/terminal. Compact: Back and AI
+  buttons keep a 44pt touch target.
+- **Trust toast (`terminal/TrustToast.tsx`)**: bottom-right `absolute bottom-3 right-3` (`zIndex 30`),
+  `rounded-(--r-input) border-sep-strong bg-elevated px-3 py-2`, shadow, `role="status"`
+  `accessibilityLiveRegion="polite"`; message (`Added to allowlist` / `Rules exported to clipboard` /
+  `Default rules restored`), allowlist-only Manage rules (`ghost sm`), close `IconButton xs`; auto-dismiss
+  6s.
+- **Icons (`ui/Icon.tsx`, `assets/icons/*.svg`)**: `check`, `chevron-left`, `chevron-right`, `doc`, `ellipsis`,
+  `export`, `shield`, `star`, `warning` — all vector SVGs in the existing 24px stroke family, no text glyphs
+  or emoji.
+- **Deviations (documented)**: the prototype's file-diff preview is represented by the command box + local
+  impact analysis (no file-content diff yet); impact analysis classifies the command locally and does not
+  resolve branch/commit counts or remote state (`git push --force` facts are not parsed); block detail chips
+  omit host/cwd because the block model records neither (no SSH session layer yet); block detail lives in a
+  push view rather than a routed page because TSX has no router; `zIndex` layering is fixed (push 15 /
+  approval 20 / toast 30) since the design system has no z-layer tokens; desktop touch targets are
+  prototype-sized (36px buttons), while compact windows raise them to ≥44pt.
+
+## Motion inventory — M1 terminal shell + M2 tabs/panes/search/blocks + M3 AI surfaces + M4 trust surfaces
 
 | Change | Motion | Tokens / reduced motion |
 | --- | --- | --- |
@@ -359,6 +426,14 @@ The M3 surfaces extend the terminal chrome without replacing the design system: 
 | Command palette AI request states | Loading, preview card and error text swap in place; buttons share `Button` transitions | instant bindings; no transition |
 | AI status bar chips | Provider/completion source text updates in place outside the live region | instant; no transition |
 | Snippet form open / close | Form replaces the list in place; parameter fields are native inputs | instant (`If`); no transition |
+| Approval overlay open / close | Global overlay and card mount/unmount in place over the dimmed terminal; status bar swaps to the approval-pending segment | instant (`If` mount/unmount); scrim `term` at 0.45; buttons share `Button` transitions |
+| Approval choice (allow / allowlist / deny) | Overlay disappears; allowed command runs behind; allowlist shows the trust toast bottom-right | instant; toast appears in place (no slide); buttons share `Button` transitions |
+| Trust rules push view open / close | Push view covers the content area between caption and status bars in place; status bar swaps to `Trust rules` | instant (`If` mount/unmount); Back/row hover/active washes `transition-colors duration-[120ms]`, `motion-reduce:transition-none` |
+| Trust rule editor open / close | Editor card mounts above the list (new) or replaces the row (edit); validation error and wide-match warning swap in place | instant; inputs are native; buttons share `Button` transitions |
+| Trust rule hit records expand / collapse | Hit list unfolds under the row; `Each` keyed by event id | instant; no transition |
+| Block detail push view open / close | Push view covers the content area in place; status bar swaps to `Block details` | instant (`If` mount/unmount); Back/row hover washes `duration-[120ms]` |
+| Block detail AI explanation generate | Hint/loading/error/body swap in place; Regenerate shares `Button` transitions | instant bindings; no transition |
+| Trust toast show / dismiss | Bottom-right toast appears/disappears in place; allowlist toast carries Manage rules | instant (`If`); 6s timer; buttons share `Button` transitions |
 
 Verification: inspect the running shell in light and dark (plus amber/ice screenshots), hover/press/focus
 controls, resize the window (regular and compact), switch locale (`zh-CN`), open/close/switch tabs, split
@@ -375,7 +450,9 @@ paste), paste a single line directly, and exit the shell (`exit 3`) to see the s
 - Radius: title-bar glyph `r-glyph` (5), status dots capsule, tab `r-seg`, mirror chip `r-chip`, split
   handle thumb `2px`, search overlay `r-input`, search field `r-seg`, block drawer `r-input`, block card
   `r-block` (12), block action buttons `r-seg`, paste confirm card `r-btn` (14), first-line preview box
-  `r-seg`.
+  `r-seg`, approval card `r-btn` (14), approval command/impact boxes `r-seg`, trust push header Back
+  `r-seg`, guide strip/editor/rule rows `r-input`, hit chips `r-chip`, block detail command/output boxes
+  `r-input`, toast `r-input`.
 - Typography: caption-bar name 12/600 `ink-2`; subtitle 12 `ink-2`; status text 12 `ink-2`; tab label
   `text-caption`, tab ordinal/mirror `text-micro`; search field `text-caption`, count `text-caption` 600
   `ink-3` tabular, preview `text-micro` mono `ink-2`, line label `text-micro` `ink-3`, invalid
@@ -383,19 +460,32 @@ paste), paste a single line directly, and exit the shell (`exit 3`) to see the s
   empty state `text-caption` `ink-3`; block card title/meta/command/output/preview `text-caption` mono
   (`term-ink` / `term-ink-2`, title 600); explain hint `text-micro` `term-ink-2`; paste confirm title
   `text-subhead` 600 `ink-1`, lines `text-caption` `ink-2`, first-line label `text-micro` `ink-3`,
-  first-line preview `text-caption` mono `term-ink`; terminal mono 13/18.
+  first-line preview `text-caption` mono `term-ink`; approval title `text-subhead` 600 `danger-text`,
+  source `text-footnote` `ink-2`, command `text-footnote` mono `term-ink`, impact `text-caption` `ink-1`,
+  note `text-micro` `ink-3`; trust push header title `text-callout` 700 `ink-title`, Back
+  `text-subhead` 600 `primary`, guide `text-footnote` `ink-1`, editor title `text-footnote` 600 `ink-2`,
+  rule pattern `text-caption` mono `ink-1`, meta `text-micro` `ink-3`, hit chip `text-micro` `ink-3`;
+  block detail chips `text-micro` `ink-2`, section headings `text-caption` 600 `ink-2`, timeline time
+  `text-micro` mono `ink-3`, timeline label `text-caption` `ink-2`; terminal mono 13/18.
 - Spacing: caption bar 36 high with 12pt left + native inset, 4pt right + native inset; tab strip 38 high
   with 8pt horizontal padding and 4pt gaps; tab 27 high with 11pt horizontal padding; split handle 3×38
   thumb; status bar 28 high with 12pt padding; search overlay `p-2` (8) with 8pt row gaps/6pt preview gap,
   top/right 8/12pt, field 230pt wide at `control-sm` height; block drawer `top-2 right-3 bottom-2` (and
   `left-3` when compact), `p-2`, 6pt list gaps, card header `px-2.5 py-1.5` gap 8, command `px-2.5 py-1.5`, action
   row `gap-1.5 px-2.5 pb-2`; paste/rerun confirm overlay `p-3`, card `p-3` gap 8, preview box `px-2.5 py-2`;
-  terminal surface 12pt x / 8pt y; gaps 8/12.
+  approval overlay `pt-[110px] px-3`, card header `px-4 py-3`, body `px-4 pt-2.5`, command box `mx-4 my-2
+  px-3 py-2.5`, impact box `mx-4 px-3 py-2.5`, action row `gap-2.5 px-4 py-3.5`, note `px-4 pb-3.5`; trust
+  push header 44 high `px-4 gap-2.5`, body `px-4 pb-4`, guide/editor `mt-3.5`, card `p-3.5`, rule rows
+  `px-3.5 py-2.5`; block detail body `px-4 pb-4`; toast `bottom-3 right-3 px-3 py-2`; terminal surface
+  12pt x / 8pt y; gaps 8/12.
 - Alignment: caption bar row centered; tab bar tabs + `+` + grow + blocks toggle + menu; status bar
   space-between; search overlay right-anchored in the pane's top-right (compact spans `left-3`–`right-3`);
   block drawer right-anchored over the pane (compact spans `left-3`–`right-3`), card header title grows
   between dot and meta, actions left-aligned; paste confirm card centered with right-aligned buttons;
-  preview line under the field row; terminal fills the rest.
+  preview line under the field row; approval card centered horizontally with header title growing beside
+  the warning icon and three equal action columns; trust push header Back + title + spacer + menu, body
+  left-aligned, rule rows title grows between pattern and hit chip; block detail header Back + title +
+  menu, body left-aligned; terminal fills the rest.
 - Color: `bg-base`, caption/status `bg-elevated` with `sep` borders, selected tab `card` + `sep` border,
   focused pane 1.5px `brand` at 55%, mirror chip `brand-tint`/`brand`; search overlay `bg-elevated` +
   `sep-strong` border, field `fill-input`, count/icon `ink-3`, selected `Aa`/`.*` `primary`,
@@ -404,9 +494,15 @@ paste), paste a single line directly, and exit the shell (`exit 3`) to see the s
   (`term-ghost`) and `term-brand` on `term-brand-tint` (`term-brand`), explain header `term-brand-tint` +
   `term-brand`, close `term-ghost`, errors `term-danger`; palette card `bg-elevated` + `sep`, selected row
   `bg-tint` with no brand border, errors `danger-text`; paste confirm scrim `term` at 0.45, card
-  `bg-elevated` + `sep-strong`, preview box `bg-term` + `sep`; terminal `bg-term`; theme-slot cursor
-  (`ansi-2`/`ansi-3`/`ansi-6`) and brand title-bar tile with `on-success` glyph; no raw hex in TSX
-  presentation code (`terminal/crt.ts` is a theme-data mirror of `tokens.json`, see Known follow-ups).
+  `bg-elevated` + `sep-strong`, preview box `bg-term` + `sep`; approval scrim `term` at 0.45, card
+  `bg-elevated` + `sep`, header `bg-danger/10`, impact box `border-warning/40 bg-warning/10`, buttons
+  `success` / `secondary` / `danger`; trust push view `bg-base`, header `border-sep`, Back `primary`,
+  guide `border-brand/35 bg-brand-tint`, rule row `bg-card border-sep`, wide-match warning `warning-text`,
+  errors `danger-text`; block detail boxes `bg-term` + `sep`, failure last output line `term-danger`, AI
+  header `term-brand-tint` + `term-brand`, timeline dot `ink-3`; toast `bg-elevated` + `sep-strong`;
+  terminal `bg-term`; theme-slot cursor (`ansi-2`/`ansi-3`/`ansi-6`) and brand title-bar tile with
+  `on-success` glyph; no raw hex in TSX presentation code (`terminal/crt.ts` is a theme-data mirror of
+  `tokens.json`, see Known follow-ups; approval/toast box shadows use the prototype's rgba shadow values).
 - States: running/exited/failed states; hover/active/focus/disabled on controls and menu items; focused
   vs unfocused pane; at-limit disabled split/mirror; selected/hover tab; search open/closed, selected
   `Aa`/`.*`, prev/next disabled with no matches, invalid regex, no-match row, preview row; block drawer
@@ -416,7 +512,13 @@ paste), paste a single line directly, and exit the shell (`exit 3`) to see the s
   states, snippet form validation, AI preview/error states; ghost strip visible with mono prefix/suffix;
   paste confirm open/closed,
   rerun confirm open/closed (sanitized command preview, max 4096 chars), single-line bypass, Terminal
-  read-only while open.
+  read-only while open; approval pending/closed, source/command/impact variants (irreversible notice),
+  allow/allowlist/deny, Esc deny; trust rules empty/list/editor (new/edit), live validation errors,
+  wide-match warning, hit chip never/today/yesterday/days/date, hit records expanded/collapsed, export
+  toast, restore disabled when empty, Esc cancel-edit-then-close; block detail running/done/failed chips,
+  origin/approval chips, output empty/full/running-limited, AI hint/loading/error/persisted/regenerated,
+  star/unstar, copy/export/delete menu, compact layout; trust toast allowlist/exported/restored with
+  Manage rules.
 - Motion: every line of the inventory above checked in the running app (see changelog for evidence).
 
 ## Command blocks adapter (M2, data layer only)

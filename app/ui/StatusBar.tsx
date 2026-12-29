@@ -50,6 +50,10 @@ export interface StatusBarProps {
   ai?: AiStatus | null;
   /** Visible ghost completion source; null hides the segment. */
   completion?: CompletionStatus | null;
+  /** A gated command is waiting for the user's approval decision. */
+  approvalPending?: boolean;
+  /** Push view occupying the workspace (trust rules / block detail); empty hides. */
+  viewLabel?: string;
 }
 
 const STATUS: Record<SessionStatus, { dot: string; labelKey: TranslationKey }> = {
@@ -89,6 +93,16 @@ export function StatusBar(props: StatusBarProps) {
   return (
     <View class="h-(--statusbar-h) shrink-0 flex-row items-center justify-between gap-2 border-t border-sep bg-elevated px-3">
       <View class="flex-1 flex-row items-center gap-2" style={{ minWidth: 0 }}>
+        <If when={(props.viewLabel ?? "").length > 0}>
+          <Text
+            class="truncate text-(length:--text-caption) text-ink-2"
+            style={{ minWidth: 0 }}
+            testID="status-view"
+          >
+            {props.viewLabel ?? ""}
+          </Text>
+        </If>
+        <If when={(props.viewLabel ?? "").length === 0}>
         <View
           role="status"
           accessibilityLiveRegion="polite"
@@ -161,6 +175,23 @@ export function StatusBar(props: StatusBarProps) {
             </View>
           )}
         </If>
+        <If when={props.approvalPending === true}>
+          <View
+            role="status"
+            accessibilityLiveRegion="polite"
+            class="shrink-0 flex-row items-center gap-1.5"
+            style={{ minWidth: 0 }}
+          >
+            <View class="size-2 shrink-0 rounded-(--r-capsule) bg-warning" />
+            <Text
+              class="truncate text-(length:--text-caption) text-warning-text"
+              style={{ minWidth: 0 }}
+              testID="status-approval"
+            >
+              {t("status.approvalPending")}
+            </Text>
+          </View>
+        </If>
         <If when={completionLabel().length > 0}>
           <Text
             class="truncate text-(length:--text-caption) text-ink-2"
@@ -170,9 +201,10 @@ export function StatusBar(props: StatusBarProps) {
             {completionLabel()}
           </Text>
         </If>
+        </If>
       </View>
       <View class="shrink-0 flex-row items-center gap-3">
-        <If when={isRegular() && aiLabel().length > 0}>
+        <If when={(props.viewLabel ?? "").length === 0 && isRegular() && aiLabel().length > 0}>
           <Text
             class="text-(length:--text-caption) text-ink-2"
             testID="status-ai"
@@ -180,9 +212,11 @@ export function StatusBar(props: StatusBarProps) {
             {aiLabel()}
           </Text>
         </If>
-        <Text class="text-(length:--text-caption) text-ink-2">
-          {props.cols} × {props.rows}
-        </Text>
+        <If when={(props.viewLabel ?? "").length === 0}>
+          <Text class="text-(length:--text-caption) text-ink-2">
+            {props.cols} × {props.rows}
+          </Text>
+        </If>
         <If when={isRegular()}>
           <Text class="text-(length:--text-caption) text-ink-2">
             {t(THEME_LABEL[props.theme])}

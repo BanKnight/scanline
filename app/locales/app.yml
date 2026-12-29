@@ -184,6 +184,10 @@ blocks.explainFailure:
   en: Explain failure
   zh-CN: 解释此失败
 
+blocks.details:
+  en: Details
+  zh-CN: 详情
+
 blocks.aiUnavailable:
   en: No AI model configured yet — add an [ai] provider and model in scanline.toml.
   zh-CN: 尚未配置 AI 模型——请在 scanline.toml 的 [ai] 中填写 provider 与 model。
@@ -467,3 +471,459 @@ palette.cmd.blocks:
 palette.cmd.search:
   en: Search terminal
   zh-CN: 搜索终端
+
+status.approvalPending:
+  en: Approval pending — output stays visible
+  zh-CN: 执行审批中 — 底层输出保持可见
+
+palette.cmd.trustRules:
+  en: Trust rules
+  zh-CN: 信任规则
+
+approval.title:
+  en: Execution approval · agent plugin requests to run a command
+  zh-CN: 执行审批 · agent 插件请求执行命令
+
+approval.titlePlugin:
+  en: Execution approval · plugin requests to run a command
+  zh-CN: 执行审批 · 插件请求执行命令
+
+approval.titleAi:
+  en: Execution approval · AI requests to run a command
+  zh-CN: 执行审批 · AI 请求执行命令
+
+approval.source:
+  en: "Request source: %{actor} · session %{session}"
+  zh-CN: "请求来源：%{actor} · 会话 %{session}"
+
+approval.sourceTask:
+  en: "Request source: %{actor} · session %{session} · task \"%{task}\""
+  zh-CN: "请求来源：%{actor} · 会话 %{session} · 依据任务「%{task}」"
+
+approval.impact:
+  en: "Impact preview: %{facts}"
+  zh-CN: "影响预览：%{facts}"
+
+approval.impactGeneric:
+  en: The command runs in the current session; it has no recognized destructive pattern, but review it before allowing.
+  zh-CN: 该命令将在当前会话执行；未识别到危险模式，但请确认后再允许。
+
+approval.impact.force-push:
+  en: Force push rewrites remote history and can overwrite commits other collaborators already pushed.
+  zh-CN: 强制推送将覆盖远程分支历史，可能覆盖协作者已推送的提交。
+
+approval.impact.force-push-lease:
+  en: Force push with lease overwrites the remote branch only if it still matches your last fetch.
+  zh-CN: 带租约的强制推送会在远程分支仍与上次拉取一致时覆盖其历史。
+
+approval.impact.recursive-delete:
+  en: Recursively deletes files and directories; deleted files are not recoverable from the shell.
+  zh-CN: 递归删除文件与目录；删除后无法从 shell 恢复。
+
+approval.impact.reset-hard:
+  en: Hard reset discards uncommitted changes and moves the branch pointer.
+  zh-CN: 硬重置将丢弃未提交的更改并移动分支指针。
+
+approval.impact.privilege:
+  en: Runs with elevated privileges, which can change system files and services.
+  zh-CN: 以提权方式运行，可修改系统文件与服务。
+
+approval.impact.chmod-recursive:
+  en: Recursively changes permissions for every file under the path.
+  zh-CN: 递归修改该路径下所有文件的权限。
+
+approval.impact.raw-disk:
+  en: Writes raw data directly to a disk device; existing data on it will be destroyed.
+  zh-CN: 直接向磁盘设备写入原始数据；其上现有数据将被销毁。
+
+approval.impact.format:
+  en: Formats a filesystem, erasing everything on the target device.
+  zh-CN: 格式化文件系统，目标设备上的数据将被清空。
+
+approval.impact.overwrite-file:
+  en: Redirects output into a file and overwrites its existing contents.
+  zh-CN: 将输出重定向到文件并覆盖其现有内容。
+
+approval.impact.pipe-shell:
+  en: Pipes downloaded or generated content straight into a shell.
+  zh-CN: 将下载或生成的内容直接管道给 shell 执行。
+
+approval.impact.force-kill:
+  en: Force-kills a process immediately; unsaved work in it is lost.
+  zh-CN: 立即强制结束进程；其中未保存的工作将丢失。
+
+approval.irreversible:
+  en: This cannot be undone.
+  zh-CN: 不可撤回。
+
+approval.allowOnce:
+  en: Allow once
+  zh-CN: 本次允许
+
+approval.allowlist:
+  en: Add to allowlist
+  zh-CN: 加入白名单
+
+approval.deny:
+  en: Deny
+  zh-CN: 拒绝
+
+approval.note:
+  en: Whichever you choose, this decision is written to the block audit trail; allowlist rules can be revoked under Trust rules.
+  zh-CN: 无论选哪个，本次决定都会写入块审计轨迹；白名单可在 信任规则 中撤销
+
+approval.outcomeRefused:
+  en: Cannot run the command now — clear the prompt and wait for the shell.
+  zh-CN: 当前无法执行该命令：请清空提示符行并等待 shell 就绪。
+
+trust.toastAllowlist:
+  en: Added to allowlist
+  zh-CN: 已加入白名单
+
+trust.toastManage:
+  en: Manage rules
+  zh-CN: 管理规则
+
+trust.toastExported:
+  en: Rules exported to clipboard
+  zh-CN: 规则已导出到剪贴板
+
+trust.toastRestored:
+  en: Default rules restored
+  zh-CN: 已恢复默认规则
+
+trust.toastDismiss:
+  en: Dismiss
+  zh-CN: 关闭
+
+rules.back:
+  en: Back
+  zh-CN: 返回
+
+rules.title:
+  en: Trust rules
+  zh-CN: 信任规则
+
+rules.menu:
+  en: Rule actions
+  zh-CN: 规则操作
+
+rules.export:
+  en: Export rules
+  zh-CN: 导出规则
+
+rules.restore:
+  en: Restore defaults
+  zh-CN: 恢复默认
+
+rules.guide:
+  en: "Allowlists no longer only grow: rules can be deleted or edited — deleting one makes matching commands ask for approval again. Every hit is written to the audit trail and linked with its rule."
+  zh-CN: "白名单「只进不出」到此为止：规则可删可改——删除后命中该命令恢复审批；每次命中都写入审计轨迹，与规则互链。"
+
+rules.section:
+  en: Allowlist rules
+  zh-CN: 免审规则
+
+rules.count:
+  en: "%{count} rules"
+  zh-CN: "%{count} 条"
+
+rules.sortRecent:
+  en: Sorted by last hit
+  zh-CN: 按最近命中排序
+
+rules.scopeGlobal:
+  en: Global
+  zh-CN: 全局
+
+rules.scopeTerminal:
+  en: Terminal session
+  zh-CN: 终端会话
+
+rules.originApproval:
+  en: Added at approval
+  zh-CN: 审批加入
+
+rules.originManual:
+  en: Manual
+  zh-CN: 手动
+
+rules.meta:
+  en: "Scope %{scope} · Source %{origin}"
+  zh-CN: "作用域 %{scope} · 来源 %{origin}"
+
+rules.lastHitToday:
+  en: "Last hit today %{time}"
+  zh-CN: "最近命中 今天 %{time}"
+
+rules.lastHitYesterday:
+  en: Last hit yesterday
+  zh-CN: 最近命中 昨天
+
+rules.lastHitDays:
+  en: "Last hit %{days} days ago"
+  zh-CN: "最近命中 %{days} 天前"
+
+rules.lastHitDate:
+  en: "Last hit %{date}"
+  zh-CN: "最近命中 %{date}"
+
+rules.neverHit:
+  en: Never hit
+  zh-CN: 从未命中
+
+rules.wideMatch:
+  en: Wide match — every command is auto-approved; narrow it to a specific prefix.
+  zh-CN: 宽匹配：任何命令都免审——建议收紧为具体前缀。
+
+rules.warningChip:
+  en: Warning
+  zh-CN: 警示
+
+rules.empty:
+  en: No allowlist rules — every gated command asks for approval.
+  zh-CN: 暂无免审规则——所有受控命令都会请求审批。
+
+rules.add:
+  en: Add rule
+  zh-CN: 新增规则
+
+rules.addHint:
+  en: "Recording mode: enter a command pattern (regex validated live) and pick a scope"
+  zh-CN: "录制态：输入命令模式（正则即时校验）+ 选作用域"
+
+rules.editTitle:
+  en: Edit rule
+  zh-CN: 编辑规则
+
+rules.newTitle:
+  en: New rule
+  zh-CN: 新建规则
+
+rules.pattern:
+  en: Command pattern (regex)
+  zh-CN: 命令模式（正则）
+
+rules.patternPlaceholder:
+  en: "^cargo test$"
+  zh-CN: "^cargo test$"
+
+rules.scope:
+  en: Scope
+  zh-CN: 作用域
+
+rules.save:
+  en: Save
+  zh-CN: 保存
+
+rules.cancel:
+  en: Cancel
+  zh-CN: 取消
+
+rules.delete:
+  en: Delete rule
+  zh-CN: 删除规则
+
+rules.errorEmpty:
+  en: Enter a pattern.
+  zh-CN: 请输入命令模式。
+
+rules.errorTooLong:
+  en: The pattern is too long.
+  zh-CN: 命令模式过长。
+
+rules.errorUnsafe:
+  en: The pattern contains invisible or control characters.
+  zh-CN: 命令模式包含不可见或控制字符。
+
+rules.errorInvalid:
+  en: Invalid regular expression.
+  zh-CN: 正则表达式无效。
+
+rules.errorLimit:
+  en: Rule limit reached — delete a rule first.
+  zh-CN: 已达规则上限——请先删除一条规则。
+
+rules.errorDuplicate:
+  en: A rule with this pattern and scope already exists.
+  zh-CN: 相同模式与作用域的规则已存在。
+
+rules.errorMissing:
+  en: The rule no longer exists.
+  zh-CN: 规则已不存在。
+
+rules.hitsTitle:
+  en: Hit records
+  zh-CN: 命中记录
+
+rules.hitsBack:
+  en: Back to rules
+  zh-CN: 返回规则列表
+
+rules.hitsEmpty:
+  en: No hits recorded yet.
+  zh-CN: 暂无命中记录。
+
+rules.hitsRule:
+  en: "Rule %{pattern}"
+  zh-CN: "规则 %{pattern}"
+
+rules.hitsDecision:
+  en: "Allowed by allowlist · %{actor}"
+  zh-CN: "白名单免审 · %{actor}"
+
+rules.hitsBlock:
+  en: "Block #%{id}"
+  zh-CN: "块 #%{id}"
+
+blockDetail.back:
+  en: Block history
+  zh-CN: 块历史
+
+blockDetail.statusView:
+  en: Block history / Block details
+  zh-CN: 块历史 / 块详情
+
+blockDetail.title:
+  en: "Block details · %{title}"
+  zh-CN: "块详情 · %{title}"
+
+blockDetail.menu:
+  en: Block actions
+  zh-CN: 块操作
+
+blockDetail.star:
+  en: Star
+  zh-CN: 收藏
+
+blockDetail.unstar:
+  en: Remove star
+  zh-CN: 取消收藏
+
+blockDetail.starred:
+  en: Starred
+  zh-CN: 收藏
+
+blockDetail.copyCommand:
+  en: Copy command
+  zh-CN: 复制命令
+
+blockDetail.export:
+  en: Export
+  zh-CN: 导出
+
+blockDetail.delete:
+  en: Delete
+  zh-CN: 删除
+
+blockDetail.statusOk:
+  en: Succeeded
+  zh-CN: 完成
+
+blockDetail.statusRunning:
+  en: Running
+  zh-CN: 运行中
+
+blockDetail.statusFailed:
+  en: "Failed · exit code %{code}"
+  zh-CN: "失败 · 退出码 %{code}"
+
+blockDetail.duration:
+  en: "Duration %{duration}"
+  zh-CN: "耗时 %{duration}"
+
+blockDetail.justNow:
+  en: Just now
+  zh-CN: 刚刚
+
+blockDetail.minutesAgo:
+  en: "%{count} min ago"
+  zh-CN: "%{count} 分前"
+
+blockDetail.hoursAgo:
+  en: "%{count} h ago"
+  zh-CN: "%{count} 小时前"
+
+blockDetail.daysAgo:
+  en: "%{count} d ago"
+  zh-CN: "%{count} 天前"
+
+blockDetail.originUser:
+  en: User input
+  zh-CN: 用户输入
+
+blockDetail.originAgent:
+  en: Agent request
+  zh-CN: Agent 请求
+
+blockDetail.originNl:
+  en: Natural language confirmed
+  zh-CN: 自然语言确认
+
+blockDetail.approvalAllow:
+  en: "Approved once · %{actor}"
+  zh-CN: "本次允许 · %{actor}"
+
+blockDetail.approvalAllowlist:
+  en: "Approved via allowlist · %{actor}"
+  zh-CN: "白名单允许 · %{actor}"
+
+blockDetail.approvalDeny:
+  en: Denied
+  zh-CN: 已拒绝
+
+blockDetail.sectionCommand:
+  en: Command
+  zh-CN: 命令
+
+blockDetail.sectionOutput:
+  en: Full output
+  zh-CN: 输出全文
+
+blockDetail.noOutput:
+  en: No output captured.
+  zh-CN: 未捕获到输出。
+
+blockDetail.sectionAi:
+  en: AI explanation
+  zh-CN: AI 解释
+
+blockDetail.sectionAudit:
+  en: Audit trail
+  zh-CN: 审计轨迹
+
+blockDetail.auditCreated:
+  en: "Block created · %{session} session"
+  zh-CN: "块创建 · %{session} 会话"
+
+blockDetail.auditLocal:
+  en: Local execution · no approval-gated command
+  zh-CN: 本地执行 · 未涉及审批类命令
+
+blockDetail.auditApproval:
+  en: "Approval recorded · %{decision} · %{actor}"
+  zh-CN: "审批记录 · %{decision} · %{actor}"
+
+blockDetail.auditDeny:
+  en: "Approval denied · %{actor}"
+  zh-CN: "审批拒绝 · %{actor}"
+
+blockDetail.auditRuleHit:
+  en: "Allowlist hit · %{pattern}"
+  zh-CN: "白名单命中 · %{pattern}"
+
+blockDetail.auditExit:
+  en: "Exit code %{code} · duration %{duration}"
+  zh-CN: "退出码 %{code} · 耗时 %{duration}"
+
+blockDetail.auditRunning:
+  en: Execution started
+  zh-CN: 开始执行
+
+blockDetail.auditAi:
+  en: "AI explanation generated · %{source}"
+  zh-CN: "AI 解释生成 · %{source}"
+
+blockDetail.aiGenerate:
+  en: Generate explanation
+  zh-CN: 生成解释

@@ -96,10 +96,22 @@ export function BlocksPanel(props: BlocksPanelProps) {
     return () => clearTimeout(timer);
   });
 
-  keymap.bind("escape", () => workspace.closeBlocksPanel(), {
-    when: "always",
-    overFocused: true,
-  });
+  keymap.bind(
+    "escape",
+    () => {
+      // The block detail push view sits above the drawer; Esc closes only
+      // the topmost layer whichever binding runs first.
+      if (workspace.blockDetail() !== null) {
+        workspace.closeBlockDetail();
+        return;
+      }
+      workspace.closeBlocksPanel();
+    },
+    {
+      when: "always",
+      overFocused: true,
+    },
+  );
 
   return (
     <View
@@ -296,6 +308,14 @@ function BlockCard(props: BlockCardProps) {
             onPress={() => showExplain.update((open) => !open)}
           />
         </If>
+        <Button
+          label={t("blocks.details")}
+          icon="doc"
+          size="sm"
+          variant="term-ghost"
+          testID={`block-detail-open-${id()}`}
+          onPress={() => props.workspace.openBlockDetail(props.panelId, block().id)}
+        />
       </View>
       <If when={showExplain() && explainEnabled()}>
         <BlockAiExplain
@@ -305,6 +325,16 @@ function BlockCard(props: BlockCardProps) {
           config={props.config}
           onClose={() => showExplain.set(false)}
           onLayout={props.onRevealEnd}
+          onExplained={(result) => {
+            props.workspace.recordAiExplain(
+              props.panelId,
+              block().id,
+              result.provider,
+              result.model,
+              result.text,
+              result.local,
+            );
+          }}
         />
       </If>
     </View>

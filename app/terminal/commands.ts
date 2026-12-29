@@ -62,6 +62,15 @@ export const BUILTIN_COMMANDS: readonly BuiltinCommand[] = [
     },
   },
   {
+    id: "trust-rules",
+    titleKey: "palette.cmd.trustRules",
+    icon: "shield",
+    run(workspace) {
+      workspace.closePalette(false);
+      workspace.openTrustRules();
+    },
+  },
+  {
     id: "search",
     titleKey: "palette.cmd.search",
     shortcutKey: "mod+f",

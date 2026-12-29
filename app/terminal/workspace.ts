@@ -1,13 +1,14 @@
 import { Clipboard, signal } from "nsh";
 import type { DockAreaLayout } from "nsh/base";
+import { TrustStore } from "scanline-native";
 
-import { chatComplete, isLocalAiConfig, resolveAi } from "../ai/client";
+import { aiProviderName, chatComplete, isLocalAiConfig, resolveAi } from "../ai/client";
 import {
   buildGhostMessages,
   extractCommandCandidate,
   MAX_GHOST_PREFIX_CHARS,
 } from "../ai/prompts";
-import { DEFAULT_CONFIG, type AppConfig } from "../settings/config";
+import { DEFAULT_CONFIG, type AiProviderKind, type AppConfig } from "../settings/config";
 import {
   allPanels,
   findGroup,
@@ -23,6 +24,7 @@ import {
   type PaneDirection,
   type SplitDirection,
 } from "./layout";
+import type { BlockAiExplain, BlockApproval } from "./blocks";
 import { historyCompletion, type InputUpdate } from "./inputLine";
 import { needsPasteConfirmation, pasteSummary } from "./paste";
 import { isRerunAllowed, sanitizeInlineText } from "./safeText";
@@ -35,6 +37,29 @@ import {
   type SearchMatch,
 } from "./search";
 import { TerminalSession } from "./session";
+import {
+  allowlistPatternForCommand,
+  analyzeCommand,
+  boundAuditEvent,
+  isIrreversibleImpact,
+  matchTrustRule,
+  MAX_AUDIT_EVENTS,
+  MAX_RULES,
+  parseAudit,
+  parseRules,
+  serializeAudit,
+  serializeRules,
+  validateRulePattern,
+  type ApprovalDecision,
+  type ApprovalSource,
+  type AuditEvent,
+  type BlockOrigin,
+  type ImpactFact,
+  type RulePatternError,
+  type TrustOrigin,
+  type TrustRule,
+  type TrustScope,
+} from "./trust";
 
 /** Wait this long after a query edit before snapshotting the terminal text. */
 const SEARCH_DEBOUNCE_MS = 60;
@@ -54,6 +79,70 @@ const GHOST_CANDIDATE_MAX_CHARS = 1024;
 export type GhostSource = "history" | "model" | "";
 export type CommandGate = "ok" | "prompt" | "busy";
 export type ConfirmKind = "paste" | "rerun" | "ai-command";
+
+/** How long the trust toast (allowlist added / exported / restored) stays. */
+const TRUST_TOAST_MS = 6000;
+/** Coalesce trust file writes so bursts of rule hits do not fsync per event. */
+const TRUST_PERSIST_DEBOUNCE_MS = 300;
+
+let workspaceSeq = 0;
+
+export interface ApprovalRequest {
+  panelId: string;
+  /** Prompt block waiting for input when the request opened; null if none. */
+  blockId: number | null;
+  command: string;
+  source: ApprovalSource;
+  actor: string;
+  session: string;
+  task: string;
+  origin: BlockOrigin;
+  facts: ImpactFact[];
+  irreversible: boolean;
+  requestedAt: number;
+}
+
+export interface ApprovalRequestInput {
+  command: string;
+  source?: ApprovalSource;
+  actor?: string;
+  task?: string;
+  origin?: BlockOrigin;
+}
+
+export type ApprovalOutcome = "pending" | "allowed" | "refused";
+
+export type TrustRuleError = RulePatternError | "limit" | "duplicate" | "missing";
+
+export type TrustRuleResult =
+  | { ok: true; rule: TrustRule }
+  | { ok: false; error: TrustRuleError };
+
+export type TrustToast =
+  | { kind: "allowlist"; ruleId: string }
+  | { kind: "exported" }
+  | { kind: "restored" };
+
+export interface BlockDetailTarget {
+  panelId: string;
+  blockId: number;
+}
+
+/** Storage seam for trust rules and the audit log (tests inject memory). */
+export interface TrustPersistence {
+  read(name: string): string | null;
+  write(name: string, content: string): string | null | Promise<string | null>;
+}
+
+const NATIVE_TRUST_PERSISTENCE: TrustPersistence = {
+  read: (name) => TrustStore.read(name),
+  write: (name, content) => TrustStore.write(name, content),
+};
+
+export interface TerminalWorkspaceOptions {
+  /** Overrides the native TrustStore (tests); `null` disables persistence. */
+  trustPersistence?: TrustPersistence | null;
+}
 
 /** The workspace holds at most this many panes (design spec §4.4). */
 export const MAX_PANES = 4;
@@ -103,6 +192,19 @@ export class TerminalWorkspace {
   /** Incremented to focus/select the palette query when opened or re-invoked. */
   readonly paletteFocusTick = signal(0);
 
+  /** Pending approval request for a gated command; null when none. */
+  readonly approvalRequest = signal<ApprovalRequest | null>(null);
+  /** Trust rules (global persisted + terminal-scoped in memory). */
+  readonly trustRules = signal<TrustRule[]>([]);
+  /** Newest audit events (bounded). */
+  readonly auditEvents = signal<AuditEvent[]>([]);
+  /** Whether the trust rules push view is open. */
+  readonly trustRulesOpen = signal(false);
+  /** Block detail push view target; null when closed. */
+  readonly blockDetail = signal<BlockDetailTarget | null>(null);
+  /** Trust toast shown after allowlist/export/restore. */
+  readonly trustToast = signal<TrustToast | null>(null);
+
   /** Pane showing the ghost completion strip; "" when none. */
   readonly ghostPanel = signal("");
   readonly ghostPrefix = signal("");
@@ -114,6 +216,14 @@ export class TerminalWorkspace {
    */
   readonly inputRevision = signal(0);
   private readonly inputGateKeys = new Map<string, string>();
+  private readonly workspaceId = `ws${++workspaceSeq}`;
+  private readonly trustPersistence: TrustPersistence | null;
+  private auditSeq = 0;
+  private ruleSeq = 0;
+  private trustToastTimer: ReturnType<typeof setTimeout> | null = null;
+  private trustPersistTimer: ReturnType<typeof setTimeout> | null = null;
+  private rulesDirty = false;
+  private auditDirty = false;
 
   private readonly sessions = new Map<string, TerminalSession>();
   private readonly panelSessions = new Map<string, string>();
@@ -139,7 +249,11 @@ export class TerminalWorkspace {
   /** Cached: local model ghost config is valid (updated on configure). */
   private modelGhostReady = false;
 
-  constructor() {
+  constructor(options: TerminalWorkspaceOptions = {}) {
+    this.trustPersistence =
+      options.trustPersistence === undefined
+        ? NATIVE_TRUST_PERSISTENCE
+        : options.trustPersistence;
     const sessionId = this.createSession();
     const panelId = this.mintPanelId();
     this.panelSessions.set(panelId, sessionId);
@@ -147,6 +261,7 @@ export class TerminalWorkspace {
       center: { type: "tabs", panels: [panelId], activeIndex: 0 },
     });
     this.focusedPanel.set(panelId);
+    this.loadTrust();
   }
 
   sessionFor(panelId: string): TerminalSession | undefined {
@@ -185,7 +300,7 @@ export class TerminalWorkspace {
 
   /** Opens a new terminal session as a tab in `anchorPanel`'s group. */
   newTab(anchorPanel?: string) {
-    if (this.disposed) return;
+    if (this.disposed || this.approvalRequest() !== null) return;
     const layout = this.layout();
     if (layout === null) return;
     const focused = this.focusedPanel();
@@ -216,6 +331,7 @@ export class TerminalWorkspace {
       this.cancelPaste(false);
     }
     if (this.paletteOpen()) this.closePalette(false);
+    this.closePushViews();
     this.resetGhost();
     this.focusedPanel.set(panelId);
   }
@@ -230,7 +346,7 @@ export class TerminalWorkspace {
     direction: SplitDirection,
     mirror: boolean,
   ) {
-    if (this.disposed) return;
+    if (this.disposed || this.approvalRequest() !== null) return;
     const layout = this.layout();
     if (layout === null) return;
     const anchor =
@@ -268,13 +384,14 @@ export class TerminalWorkspace {
       this.cancelPaste(false);
     }
     if (this.paletteOpen()) this.closePalette(false);
+    this.closePushViews();
     this.resetGhost();
     this.focusedPanel.set(panelId);
   }
 
   /** Closes one tab; the last panel spawns a fresh session so the app stays usable. */
   closePanel(panelId: string) {
-    if (this.disposed) return;
+    if (this.disposed || this.approvalRequest() !== null) return;
     const layout = this.layout();
     if (layout === null) return;
     if (this.panelSessions.get(panelId) === undefined) return;
@@ -298,6 +415,7 @@ export class TerminalWorkspace {
       if (this.pasteConfirmPanel() !== "" && this.pasteConfirmPanel() !== freshPanel) {
         this.cancelPaste(false);
       }
+      this.closePushViews();
       this.focusedPanel.set(freshPanel);
       return;
     }
@@ -328,7 +446,7 @@ export class TerminalWorkspace {
    * into the neighbor (sessions survive); with one pane it closes that tab.
    */
   closePane(panelId: string) {
-    if (this.disposed) return;
+    if (this.disposed || this.approvalRequest() !== null) return;
     const layout = this.layout();
     if (layout === null) return;
     const closingGroup = findGroup(layout.center, panelId);
@@ -359,7 +477,7 @@ export class TerminalWorkspace {
 
   /** Makes `panelId` its group's active tab and the focused pane. */
   selectPanel(panelId: string) {
-    if (this.disposed) return;
+    if (this.disposed || this.approvalRequest() !== null) return;
     const layout = this.layout();
     if (layout === null || findGroup(layout.center, panelId) === null) return;
     const next = selectPanelInLayout(layout, panelId);
@@ -369,6 +487,7 @@ export class TerminalWorkspace {
 
   /** Alt+1..9: switches to 0-based tab `index` in the focused pane. */
   selectTabIndex(index: number) {
+    if (this.disposed || this.approvalRequest() !== null) return;
     const layout = this.layout();
     if (layout === null) return;
     const group = findGroup(layout.center, this.focusedPanel());
@@ -380,6 +499,7 @@ export class TerminalWorkspace {
 
   /** Ctrl+Tab: cycles the focused pane's tabs. */
   cycleTab(delta: 1 | -1) {
+    if (this.disposed || this.approvalRequest() !== null) return;
     const layout = this.layout();
     if (layout === null) return;
     const group = findGroup(layout.center, this.focusedPanel());
@@ -395,7 +515,7 @@ export class TerminalWorkspace {
 
   /** Alt+arrows: moves focus to the active panel of the pane in `direction`. */
   focusPane(direction: PaneDirection) {
-    if (this.disposed) return;
+    if (this.disposed || this.approvalRequest() !== null) return;
     const layout = this.layout();
     if (layout === null || groupCount(layout) <= 1) return;
     const target = focusDirection(layout, this.focusedPanel(), direction);
@@ -405,7 +525,7 @@ export class TerminalWorkspace {
 
   /** Focuses a pane's active panel without changing the tab layout. */
   focusPanel(panelId: string) {
-    if (this.disposed) return;
+    if (this.disposed || this.approvalRequest() !== null) return;
     if (!this.panelSessions.has(panelId)) return;
     if (this.searchPanel() !== "" && this.searchPanel() !== panelId) {
       this.closeSearch(false);
@@ -415,6 +535,9 @@ export class TerminalWorkspace {
     }
     if (this.pasteConfirmPanel() !== "" && this.pasteConfirmPanel() !== panelId) {
       this.cancelPaste(false);
+    }
+    if (this.blockDetail() !== null && this.blockDetail()?.panelId !== panelId) {
+      this.blockDetail.set(null);
     }
     if (this.focusedPanel() !== panelId) {
       this.focusedPanel.set(panelId);
@@ -428,6 +551,7 @@ export class TerminalWorkspace {
   /** Ctrl+F: opens scrollback search on the focused pane. */
   openSearch() {
     if (this.disposed) return;
+    if (this.approvalRequest() !== null) return;
     const panel = this.focusedPanel();
     if (!this.panelSessions.has(panel)) return;
     if (this.searchPanel() === panel) {
@@ -438,6 +562,7 @@ export class TerminalWorkspace {
     if (this.blocksPanel() !== "") this.closeBlocksPanel(false);
     if (this.pasteConfirmPanel() !== "") this.cancelPaste(false);
     if (this.paletteOpen()) this.closePalette(false);
+    this.closePushViews();
     this.resetGhost();
     this.searchPanel.set(panel);
     this.searchQuery.set("");
@@ -450,6 +575,7 @@ export class TerminalWorkspace {
   /** Toggles the command-block drawer on `panelId` (default: focused pane). */
   toggleBlocksPanel(panelId?: string) {
     if (this.disposed) return;
+    if (this.approvalRequest() !== null) return;
     const panel = panelId ?? this.focusedPanel();
     if (!this.panelSessions.has(panel)) return;
     if (this.blocksPanel() === panel) {
@@ -460,6 +586,7 @@ export class TerminalWorkspace {
     if (this.searchPanel() !== "") this.closeSearch(false);
     if (this.pasteConfirmPanel() !== "") this.cancelPaste(false);
     if (this.paletteOpen()) this.closePalette(false);
+    this.closePushViews();
     this.resetGhost();
     this.blocksPanel.set(panel);
   }
@@ -483,6 +610,600 @@ export class TerminalWorkspace {
   copyText(text: string) {
     if (text.length === 0) return;
     void Clipboard.writeText(text).catch(() => {});
+  }
+
+  // ---- Trust infrastructure (M4 feature 20) ----
+
+  private loadTrust() {
+    if (this.trustPersistence === null) return;
+    let rulesText: string | null = null;
+    let auditText: string | null = null;
+    try {
+      rulesText = this.trustPersistence.read("rules.json");
+    } catch {
+      // A broken or unreadable store falls back to defaults; the next write
+      // replaces the file atomically.
+    }
+    try {
+      auditText = this.trustPersistence.read("audit.json");
+    } catch {
+      // Same fallback for the audit log.
+    }
+    const rules = parseRules(rulesText);
+    const events = parseAudit(auditText);
+    this.trustRules.set(rules);
+    this.auditEvents.set(events);
+    for (const rule of rules) this.noteRuleId(rule.id);
+    for (const event of events) this.noteAuditId(event.id);
+  }
+
+  private noteRuleId(id: string) {
+    const match = /^r(\d+)$/.exec(id);
+    if (match !== null) {
+      const value = Number(match[1]);
+      if (Number.isFinite(value) && value > this.ruleSeq) this.ruleSeq = value;
+    }
+  }
+
+  private noteAuditId(id: string) {
+    const match = /^e(\d+)$/.exec(id);
+    if (match !== null) {
+      const value = Number(match[1]);
+      if (Number.isFinite(value) && value > this.auditSeq) this.auditSeq = value;
+    }
+  }
+
+  private nextRuleId(): string {
+    this.ruleSeq += 1;
+    return `r${this.ruleSeq}`;
+  }
+
+  private nextAuditId(): string {
+    this.auditSeq += 1;
+    return `e${this.auditSeq}`;
+  }
+
+  private persistRules() {
+    if (this.trustPersistence === null) return;
+    this.rulesDirty = true;
+    this.scheduleTrustPersist();
+  }
+
+  private persistAudit() {
+    if (this.trustPersistence === null) return;
+    this.auditDirty = true;
+    this.scheduleTrustPersist();
+  }
+
+  private scheduleTrustPersist() {
+    if (this.trustPersistTimer !== null) return;
+    this.trustPersistTimer = setTimeout(() => {
+      this.trustPersistTimer = null;
+      this.flushTrust();
+    }, TRUST_PERSIST_DEBOUNCE_MS);
+  }
+
+  private writeTrustFile(name: string, content: string, onFailure: () => void) {
+    if (this.trustPersistence === null) return;
+    try {
+      const result = this.trustPersistence.write(name, content);
+      if (
+        typeof result === "object" &&
+        result !== null &&
+        typeof (result as PromiseLike<unknown>).then === "function"
+      ) {
+        void (result as PromiseLike<unknown>).then(undefined, onFailure);
+      }
+    } catch {
+      // Persistence failures must never break the approval flow; the rules
+      // and audit stay active in memory and stay dirty for the next flush.
+      onFailure();
+    }
+  }
+
+  /** Writes any pending trust state now (debounced timer or dispose). */
+  private flushTrust() {
+    if (this.trustPersistence === null) return;
+    if (this.trustPersistTimer !== null) {
+      clearTimeout(this.trustPersistTimer);
+      this.trustPersistTimer = null;
+    }
+    if (this.rulesDirty) {
+      this.rulesDirty = false;
+      this.writeTrustFile("rules.json", serializeRules(this.trustRules()), () => {
+        this.rulesDirty = true;
+      });
+    }
+    if (this.auditDirty) {
+      this.auditDirty = false;
+      this.writeTrustFile("audit.json", serializeAudit(this.auditEvents()), () => {
+        this.auditDirty = true;
+      });
+    }
+  }
+
+  private recordAudit(
+    event: Omit<AuditEvent, "id" | "at"> & { at?: number },
+  ): AuditEvent {
+    const at = event.at ?? Date.now();
+    const next = boundAuditEvent({ ...event, id: this.nextAuditId(), at });
+    const events = [...this.auditEvents(), next];
+    this.auditEvents.set(
+      events.length > MAX_AUDIT_EVENTS
+        ? events.slice(events.length - MAX_AUDIT_EVENTS)
+        : events,
+    );
+    this.persistAudit();
+    return next;
+  }
+
+  private setRules(rules: TrustRule[]) {
+    this.trustRules.set(rules);
+    this.persistRules();
+  }
+
+  /** Adds a rule; patterns are validated before they are stored. */
+  addTrustRule(
+    pattern: string,
+    scope: TrustScope,
+    origin: TrustOrigin = "manual",
+  ): TrustRuleResult {
+    if (this.disposed) return { ok: false, error: "missing" };
+    const trimmed = pattern.trim();
+    const check = validateRulePattern(trimmed);
+    if (!check.ok) return { ok: false, error: check.error };
+    const current = this.trustRules();
+    if (current.length >= MAX_RULES) return { ok: false, error: "limit" };
+    if (
+      current.some(
+        (rule) =>
+          rule.pattern === trimmed &&
+          rule.scope === scope &&
+          (scope === "global" || rule.workspaceId === this.workspaceId),
+      )
+    ) {
+      return { ok: false, error: "duplicate" };
+    }
+    const rule: TrustRule = {
+      id: this.nextRuleId(),
+      pattern: trimmed,
+      scope,
+      origin,
+      createdAt: Date.now(),
+      lastHitAt: null,
+      hits: 0,
+    };
+    if (scope === "terminal") rule.workspaceId = this.workspaceId;
+    this.setRules([...current, rule]);
+    return { ok: true, rule };
+  }
+
+  /** Edits a rule's pattern and/or scope; keeps id, origin and hit stats. */
+  updateTrustRule(
+    id: string,
+    pattern: string,
+    scope: TrustScope,
+  ): TrustRuleResult {
+    if (this.disposed) return { ok: false, error: "missing" };
+    const trimmed = pattern.trim();
+    const check = validateRulePattern(trimmed);
+    if (!check.ok) return { ok: false, error: check.error };
+    const current = this.trustRules();
+    const index = current.findIndex((rule) => rule.id === id);
+    if (index === -1) return { ok: false, error: "missing" };
+    if (
+      current.some(
+        (rule, i) =>
+          i !== index &&
+          rule.pattern === trimmed &&
+          rule.scope === scope &&
+          (scope === "global" || rule.workspaceId === this.workspaceId),
+      )
+    ) {
+      return { ok: false, error: "duplicate" };
+    }
+    const previous = current[index]!;
+    const updated: TrustRule = {
+      id: previous.id,
+      pattern: trimmed,
+      scope,
+      origin: previous.origin,
+      createdAt: previous.createdAt,
+      lastHitAt: previous.lastHitAt,
+      hits: previous.hits,
+    };
+    if (scope === "terminal") updated.workspaceId = this.workspaceId;
+    const next = [...current];
+    next[index] = updated;
+    this.setRules(next);
+    return { ok: true, rule: updated };
+  }
+
+  /** Deletes a rule; matching commands go back to the approval overlay. */
+  removeTrustRule(id: string): boolean {
+    if (this.disposed) return false;
+    const current = this.trustRules();
+    const next = current.filter((rule) => rule.id !== id);
+    if (next.length === current.length) return false;
+    this.setRules(next);
+    return true;
+  }
+
+  /** Restores the default allowlist (empty): every command asks again. */
+  restoreDefaultRules(): boolean {
+    if (this.disposed) return false;
+    if (this.trustRules().length === 0) return false;
+    this.setRules([]);
+    this.showTrustToast({ kind: "restored" });
+    return true;
+  }
+
+  /** Copies the persistent (global) rules as pretty JSON to the clipboard. */
+  exportRules(): boolean {
+    if (this.disposed) return false;
+    let text = serializeRules(this.trustRules());
+    try {
+      text = JSON.stringify(JSON.parse(text), null, 2);
+    } catch {
+      // serializeRules always emits valid JSON; keep the compact text.
+    }
+    this.copyText(text);
+    this.showTrustToast({ kind: "exported" });
+    return true;
+  }
+
+  /** Newest-first audit events for one rule (hit records, linked from rules). */
+  ruleHitEvents(ruleId: string): AuditEvent[] {
+    return this.auditEvents()
+      .filter((event) => event.kind === "rule-hit" && event.ruleId === ruleId)
+      .slice()
+      .reverse();
+  }
+
+  /** Newest-first audit events attached to one block (detail timeline). */
+  blockAuditEvents(blockId: number): AuditEvent[] {
+    return this.auditEvents()
+      .filter((event) => event.blockId === blockId)
+      .slice()
+      .reverse();
+  }
+
+  /**
+   * Requests execution of a command from an agent/plugin/AI source through
+   * the trust gate. A matching allowlist rule runs immediately and records
+   * a rule-hit audit event; otherwise the approval overlay opens and blocks
+   * execution until the user chooses.
+   */
+  requestApproval(
+    panelId: string,
+    input: ApprovalRequestInput,
+  ): ApprovalOutcome {
+    if (
+      this.disposed ||
+      this.approvalRequest() !== null ||
+      this.pasteConfirmPanel() !== "" ||
+      this.searchPanel() !== "" ||
+      this.paletteOpen() ||
+      this.trustRulesOpen() ||
+      this.blockDetail() !== null
+    ) {
+      return "refused";
+    }
+    const session = this.sessionFor(panelId);
+    if (session === undefined || this.commandGate(panelId) !== "ok") {
+      return "refused";
+    }
+    const command = input.command;
+    if (!isRerunAllowed(command)) return "refused";
+    const trimmed = command.trim();
+    if (trimmed.length === 0 || trimmed.length > MAX_RERUN_CONFIRM_CHARS) {
+      return "refused";
+    }
+    const source: ApprovalSource = input.source ?? "agent";
+    const actor = (input.actor ?? "").trim() || "agent";
+    const origin: BlockOrigin = input.origin ?? "agent";
+    const task = (input.task ?? "").trim();
+    const sessionLabel = session.title().trim() || "terminal";
+    const matched = matchTrustRule(trimmed, this.trustRules(), this.workspaceId);
+    if (matched !== null) {
+      const promptBlockId = session.activePromptBlockId();
+      const now = Date.now();
+      if (this.blocksPanel() === panelId) this.closeBlocksPanel(false);
+      if (this.paletteOpen()) this.closePalette(false);
+      this.resetGhost();
+      if (
+        !session.rerun(trimmed, {
+          origin,
+          approval: { decision: "allowlist", actor, at: now },
+        })
+      ) {
+        session.clearStagedCommand();
+        return "refused";
+      }
+      const blockId = session.stagedBlockId() ?? promptBlockId;
+      const next = this.trustRules().map((rule) =>
+        rule.id === matched.id
+          ? { ...rule, hits: rule.hits + 1, lastHitAt: now }
+          : rule,
+      );
+      this.setRules(next);
+      this.recordAudit({
+        kind: "rule-hit",
+        blockId,
+        command: trimmed,
+        ruleId: matched.id,
+        rulePattern: matched.pattern,
+        actor,
+        detail: task.length > 0 ? task : sessionLabel,
+        at: now,
+      });
+      this.bumpInputRevision();
+      this.scheduleRefocus(panelId);
+      return "allowed";
+    }
+    const facts = analyzeCommand(trimmed);
+    this.resetGhost();
+    this.approvalRequest.set({
+      panelId,
+      blockId: session.activePromptBlockId(),
+      command: trimmed,
+      source,
+      actor,
+      session: sessionLabel,
+      task,
+      origin,
+      facts,
+      irreversible: isIrreversibleImpact(facts),
+      requestedAt: Date.now(),
+    });
+    return "pending";
+  }
+
+  /** Records the user's choice for the pending approval request. */
+  resolveApproval(decision: ApprovalDecision): boolean {
+    const request = this.approvalRequest();
+    if (request === null) return false;
+    this.approvalRequest.set(null);
+    if (this.disposed) return false;
+    const { panelId, command, actor, source, origin, session: sessionLabel } =
+      request;
+    const session = this.sessionFor(panelId);
+    if (session === undefined) return false;
+    const now = Date.now();
+    let blockId = request.blockId;
+    if (decision === "deny") {
+      this.recordAudit({
+        kind: "deny",
+        blockId,
+        command,
+        decision: "deny",
+        source,
+        actor,
+        detail: sessionLabel,
+        at: now,
+      });
+      this.scheduleRefocus(panelId);
+      return true;
+    }
+    if (decision === "allowlist") {
+      const pattern = allowlistPatternForCommand(command);
+      const result = this.addTrustRule(pattern, "global", "approval");
+      const rule = result.ok ? result.rule : null;
+      const sent = this.sendApproved(
+        panelId,
+        session,
+        command,
+        origin,
+        actor,
+        rule !== null ? "allowlist" : "allow",
+        now,
+      );
+      blockId = session.stagedBlockId() ?? blockId;
+      this.recordAudit({
+        kind: "approval",
+        blockId,
+        command,
+        decision: rule !== null ? "allowlist" : "allow",
+        source,
+        actor,
+        ruleId: rule?.id,
+        rulePattern: rule?.pattern,
+        detail: sessionLabel,
+        at: now,
+      });
+      if (sent && rule !== null) {
+        this.showTrustToast({ kind: "allowlist", ruleId: rule.id });
+      }
+      return sent;
+    }
+    const sent = this.sendApproved(
+      panelId,
+      session,
+      command,
+      origin,
+      actor,
+      "allow",
+      now,
+    );
+    blockId = session.stagedBlockId() ?? blockId;
+    this.recordAudit({
+      kind: "approval",
+      blockId,
+      command,
+      decision: "allow",
+      source,
+      actor,
+      detail: sessionLabel,
+      at: now,
+    });
+    return sent;
+  }
+
+  /** Esc / dismiss of the approval overlay counts as a recorded deny. */
+  dismissApproval() {
+    this.resolveApproval("deny");
+  }
+
+  private sendApproved(
+    panelId: string,
+    session: TerminalSession,
+    command: string,
+    origin: BlockOrigin,
+    actor: string,
+    decision: "allow" | "allowlist",
+    at: number,
+  ): boolean {
+    if (this.blocksPanel() === panelId) this.closeBlocksPanel(false);
+    if (this.paletteOpen()) this.closePalette(false);
+    this.resetGhost();
+    const sent = session.rerun(command, {
+      origin,
+      approval: { decision, actor, at },
+    });
+    if (!sent) {
+      session.clearStagedCommand();
+      this.bumpInputRevision();
+      this.scheduleRefocus(panelId);
+      return false;
+    }
+    this.bumpInputRevision();
+    this.scheduleRefocus(panelId);
+    return true;
+  }
+
+  /** Persists an AI explanation on the block and appends an audit event. */
+  recordAiExplain(
+    panelId: string,
+    blockId: number,
+    provider: AiProviderKind,
+    model: string,
+    text: string,
+    local: boolean,
+  ) {
+    if (this.disposed) return;
+    const session = this.sessionFor(panelId);
+    if (session === undefined) return;
+    const explanation: BlockAiExplain = {
+      provider,
+      model,
+      text,
+      createdAt: Date.now(),
+      local,
+    };
+    if (!session.updateBlock(blockId, { aiExplain: explanation })) return;
+    const label = `${aiProviderName(provider)}${local ? " (local)" : ""}`;
+    this.recordAudit({
+      kind: "ai",
+      blockId,
+      detail: label,
+      at: explanation.createdAt,
+    });
+  }
+
+  /** Opens the trust rules push view (closes other overlays). */
+  openTrustRules() {
+    if (this.disposed) return;
+    if (this.approvalRequest() !== null || this.pasteConfirmPanel() !== "") {
+      return;
+    }
+    if (this.trustRulesOpen()) return;
+    if (this.paletteOpen()) this.closePalette(false);
+    if (this.searchPanel() !== "") this.closeSearch(false);
+    if (this.blocksPanel() !== "") this.closeBlocksPanel(false);
+    this.blockDetail.set(null);
+    this.resetGhost();
+    this.trustRulesOpen.set(true);
+  }
+
+  closeTrustRules(returnFocus = true) {
+    if (!this.trustRulesOpen()) return;
+    this.trustRulesOpen.set(false);
+    if (returnFocus && !this.disposed) {
+      this.scheduleRefocus(this.focusedPanel());
+    }
+  }
+
+  /** Opens the block detail push view for one captured block. */
+  openBlockDetail(panelId: string, blockId: number): boolean {
+    if (this.disposed) return false;
+    if (
+      this.approvalRequest() !== null ||
+      this.pasteConfirmPanel() !== "" ||
+      this.trustRulesOpen()
+    ) {
+      return false;
+    }
+    const session = this.sessionFor(panelId);
+    if (session === undefined || session.blockById(blockId) === null) {
+      return false;
+    }
+    if (this.paletteOpen()) this.closePalette(false);
+    if (this.searchPanel() !== "") this.closeSearch(false);
+    this.resetGhost();
+    this.blockDetail.set({ panelId, blockId });
+    return true;
+  }
+
+  closeBlockDetail(returnFocus = true) {
+    const target = this.blockDetail();
+    if (target === null) return;
+    this.blockDetail.set(null);
+    if (returnFocus && !this.disposed) {
+      this.scheduleRefocus(target.panelId);
+    }
+  }
+
+  /** Toggles the star flag on a captured block (detail object menu). */
+  toggleBlockStar(panelId: string, blockId: number): boolean {
+    if (this.disposed) return false;
+    const session = this.sessionFor(panelId);
+    const block = session?.blockById(blockId) ?? null;
+    if (session === undefined || block === null) return false;
+    return session.updateBlock(blockId, { starred: !block.starred });
+  }
+
+  /** Deletes a finished captured block; closes detail when it showed it. */
+  deleteBlock(panelId: string, blockId: number): boolean {
+    if (this.disposed) return false;
+    const session = this.sessionFor(panelId);
+    if (session === undefined) return false;
+    if (!session.removeBlock(blockId)) return false;
+    const detail = this.blockDetail();
+    if (detail !== null && detail.panelId === panelId && detail.blockId === blockId) {
+      this.blockDetail.set(null);
+      this.scheduleRefocus(panelId);
+    }
+    return true;
+  }
+
+  dismissTrustToast() {
+    this.clearTrustToast();
+  }
+
+  private showTrustToast(toast: TrustToast) {
+    this.trustToast.set(toast);
+    if (this.trustToastTimer !== null) clearTimeout(this.trustToastTimer);
+    this.trustToastTimer = setTimeout(() => {
+      this.trustToastTimer = null;
+      if (!this.disposed) this.trustToast.set(null);
+    }, TRUST_TOAST_MS);
+  }
+
+  private clearTrustToast() {
+    if (this.trustToastTimer !== null) {
+      clearTimeout(this.trustToastTimer);
+      this.trustToastTimer = null;
+    }
+    if (this.trustToast() !== null) this.trustToast.set(null);
+  }
+
+  private clearApproval() {
+    if (this.approvalRequest() !== null) this.approvalRequest.set(null);
+  }
+
+  private closePushViews() {
+    if (this.trustRulesOpen()) this.trustRulesOpen.set(false);
+    if (this.blockDetail() !== null) this.blockDetail.set(null);
   }
 
   /**
@@ -510,8 +1231,11 @@ export class TerminalWorkspace {
   rerunBlock(panelId: string, command: string): boolean {
     if (
       this.disposed ||
+      this.approvalRequest() !== null ||
       this.pasteConfirmPanel() !== "" ||
-      this.searchPanel() !== ""
+      this.searchPanel() !== "" ||
+      this.trustRulesOpen() ||
+      this.blockDetail() !== null
     ) {
       return false;
     }
@@ -546,6 +1270,8 @@ export class TerminalWorkspace {
     if (this.searchPanel() !== "") return;
     if (this.pasteConfirmPanel() !== "") return;
     if (this.paletteOpen()) return;
+    if (this.approvalRequest() !== null) return;
+    if (this.trustRulesOpen() || this.blockDetail() !== null) return;
     let text = "";
     try {
       text = await Clipboard.readText();
@@ -560,6 +1286,8 @@ export class TerminalWorkspace {
     if (this.searchPanel() !== "") return;
     if (this.pasteConfirmPanel() !== "") return;
     if (this.paletteOpen()) return;
+    if (this.approvalRequest() !== null) return;
+    if (this.trustRulesOpen() || this.blockDetail() !== null) return;
     if (this.focusedPanel() !== panel) return;
     if (!this.panelSessions.has(panel)) return;
     const session = this.sessionFor(panel);
@@ -625,12 +1353,14 @@ export class TerminalWorkspace {
   openPalette() {
     if (this.disposed) return;
     if (this.pasteConfirmPanel() !== "") return;
+    if (this.approvalRequest() !== null) return;
     if (this.paletteOpen()) {
       this.paletteFocusTick.update((tick) => tick + 1);
       return;
     }
     if (this.searchPanel() !== "") this.closeSearch(false);
     if (this.blocksPanel() !== "") this.closeBlocksPanel(false);
+    this.closePushViews();
     this.resetGhost();
     this.paletteOpen.set(true);
     this.paletteFocusTick.update((tick) => tick + 1);
@@ -656,8 +1386,11 @@ export class TerminalWorkspace {
   requestAiCommand(panelId: string, command: string): boolean {
     if (
       this.disposed ||
+      this.approvalRequest() !== null ||
       this.pasteConfirmPanel() !== "" ||
-      this.searchPanel() !== ""
+      this.searchPanel() !== "" ||
+      this.trustRulesOpen() ||
+      this.blockDetail() !== null
     ) {
       return false;
     }
@@ -704,6 +1437,7 @@ export class TerminalWorkspace {
   injectCommand(panelId: string, command: string): boolean {
     if (
       this.disposed ||
+      this.approvalRequest() !== null ||
       this.pasteConfirmPanel() !== "" ||
       this.searchPanel() !== ""
     ) {
@@ -849,6 +1583,9 @@ export class TerminalWorkspace {
       if (this.pasteConfirmPanel() !== "") return;
       if (this.searchPanel() === panel) return;
       if (this.paletteOpen()) return;
+      if (this.approvalRequest() !== null) return;
+      if (this.trustRulesOpen()) return;
+      if (this.blockDetail() !== null) return;
       this.sessionFor(panel)?.focus(panel);
     }, 0);
   }
@@ -984,6 +1721,7 @@ export class TerminalWorkspace {
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
+    this.flushTrust();
     this.clearSearchTimer();
     this.searchSeq += 1;
     this.searchPanel.set("");
@@ -991,6 +1729,10 @@ export class TerminalWorkspace {
     this.clearSearchResults();
     this.blocksPanel.set("");
     this.paletteOpen.set(false);
+    this.clearApproval();
+    this.trustRulesOpen.set(false);
+    this.blockDetail.set(null);
+    this.clearTrustToast();
     this.resetGhost();
     this.clearPasteConfirm();
     for (const session of this.sessions.values()) session.dispose();
@@ -1004,7 +1746,10 @@ export class TerminalWorkspace {
       !this.paletteOpen() &&
       this.searchPanel() === "" &&
       this.pasteConfirmPanel() === "" &&
-      this.blocksPanel() === ""
+      this.blocksPanel() === "" &&
+      this.approvalRequest() === null &&
+      !this.trustRulesOpen() &&
+      this.blockDetail() === null
     );
   }
 
@@ -1192,6 +1937,8 @@ export class TerminalWorkspace {
     if (this.searchPanel() === panelId) this.closeSearch(false);
     if (this.blocksPanel() === panelId) this.closeBlocksPanel(false);
     if (this.pasteConfirmPanel() === panelId) this.cancelPaste(false);
+    if (this.approvalRequest()?.panelId === panelId) this.clearApproval();
+    if (this.blockDetail()?.panelId === panelId) this.blockDetail.set(null);
     if (this.ghostPanel() === panelId) this.resetGhost();
     const sessionId = this.panelSessions.get(panelId);
     this.panelSessions.delete(panelId);

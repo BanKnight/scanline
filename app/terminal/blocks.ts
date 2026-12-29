@@ -11,6 +11,24 @@
 // user-triggered AI context; they are never authoritative evidence for
 // approval, audit or execution decisions.
 
+import type { ApprovalDecision, BlockOrigin } from "./trust";
+
+/** Approval recorded for a block created through the trust gate. */
+export interface BlockApproval {
+  decision: ApprovalDecision;
+  actor: string;
+  at: number;
+}
+
+/** AI explanation persisted on a block (M4 block detail / audit replay). */
+export interface BlockAiExplain {
+  provider: string;
+  model: string;
+  text: string;
+  createdAt: number;
+  local?: boolean;
+}
+
 export type Osc133Kind = "A" | "B" | "C" | "D";
 
 export interface Osc133Event {
@@ -226,12 +244,24 @@ export interface CommandBlock {
   state: BlockState;
   /** Epoch milliseconds when OSC 133 `A` was seen. */
   startedAt: number;
+  /** Epoch milliseconds when OSC 133 `C` (execution start) was seen. */
+  executedAt: number | null;
   /** Epoch milliseconds when OSC 133 `D` was seen. */
   endedAt: number | null;
   /** Output text hit the per-block capture limit. */
   outputTruncated: boolean;
+  /** Who originated the command; user typing unless sent through the trust gate. */
+  origin: BlockOrigin;
+  /** Trust decision attached to a gated command; null for direct user input. */
+  approval: BlockApproval | null;
+  /** Persisted explanation (local model or remote provider). */
+  aiExplain: BlockAiExplain | null;
+  /** User starred the block in the detail view. */
+  starred: boolean;
 }
 
+/** Stored cap for a persisted AI explanation (matches the display cap). */
+export const MAX_AI_EXPLAIN_CHARS = 6000;
 export const DEFAULT_MAX_BLOCKS = 1000;
 export const DEFAULT_MAX_BLOCK_TEXT = 256 * 1024;
 /**
@@ -241,6 +271,12 @@ export const DEFAULT_MAX_BLOCK_TEXT = 256 * 1024;
  * `maxTextChars * 3` so one full block always fits.
  */
 export const DEFAULT_MAX_TOTAL_CHARS = 4 * 1024 * 1024;
+/**
+ * A staged command whose OSC 133 `A` never arrives must not leak its
+ * origin/approval onto a much later block (for example after the shell died
+ * or dropped the input); it expires after this many milliseconds.
+ */
+export const STAGED_COMMAND_TTL_MS = 10_000;
 
 export interface BlockStoreOptions {
   maxBlocks?: number;
@@ -344,8 +380,13 @@ interface BlockSlot {
   exitCode: number | null;
   state: BlockState;
   startedAt: number;
+  executedAt: number | null;
   endedAt: number | null;
   outputTruncated: boolean;
+  origin: BlockOrigin;
+  approval: BlockApproval | null;
+  aiExplain: BlockAiExplain | null;
+  starred: boolean;
   /** Cached materialized view; cleared whenever this slot changes. */
   cache: CommandBlock | null;
 }
@@ -354,7 +395,12 @@ const FIELD_MERGE_CHARS = 8 * 1024;
 const FIELD_MAX_PARTS = 64;
 
 function slotChars(slot: BlockSlot): number {
-  return slot.prompt.length + slot.command.length + slot.output.length;
+  return (
+    slot.prompt.length +
+    slot.command.length +
+    slot.output.length +
+    (slot.aiExplain === null ? 0 : slot.aiExplain.text.length)
+  );
 }
 
 function invalidateSlot(slot: BlockSlot): void {
@@ -371,8 +417,13 @@ function materialize(slot: BlockSlot): CommandBlock {
     exitCode: slot.exitCode,
     state: slot.state,
     startedAt: slot.startedAt,
+    executedAt: slot.executedAt,
     endedAt: slot.endedAt,
     outputTruncated: slot.outputTruncated,
+    origin: slot.origin,
+    approval: slot.approval,
+    aiExplain: slot.aiExplain,
+    starred: slot.starred,
   };
   return slot.cache;
 }
@@ -392,6 +443,13 @@ export class BlockStore {
   private current: BlockSlot | null = null;
   private phase: "prompt" | "command" | "output" = "prompt";
   private totalChars = 0;
+  private pendingOrigin: BlockOrigin | null = null;
+  private pendingApproval: BlockApproval | null = null;
+  private pendingAt = 0;
+  /** Prompt slot that received staged metadata, so a refused send restores it. */
+  private stagedSlot: BlockSlot | null = null;
+  private stagedOrigin: BlockOrigin = "user";
+  private stagedApproval: BlockApproval | null = null;
   private slots: BlockSlot[] = [];
   private head = 0;
   private cachedBlocks: CommandBlock[] | null = null;
@@ -488,10 +546,125 @@ export class BlockStore {
     return this.blocks.map((block) => ({ ...block }));
   }
 
+  /** The captured block with `id`, or null when it is gone. */
+  blockById(id: number): CommandBlock | null {
+    for (let index = this.slots.length - 1; index >= this.head; index -= 1) {
+      const slot = this.slots[index]!;
+      if (slot.id === id) return materialize(slot);
+    }
+    return null;
+  }
+
+  /**
+   * Records the origin/approval for the command about to be sent by the
+   * trust gate. It attaches to the active prompt block when one is waiting
+   * for input, otherwise to the next block created by OSC 133 `A`.
+   * Returns the attached block id, or null when it is staged for a future A.
+   */
+  stageCommand(meta: {
+    origin: BlockOrigin;
+    approval: BlockApproval | null;
+  }): number | null {
+    this.stagedSlot = null;
+    this.clearPendingCommand();
+    const current = this.current;
+    if (current !== null && current.state === "prompt") {
+      this.stagedSlot = current;
+      this.stagedOrigin = current.origin;
+      this.stagedApproval = current.approval;
+      current.origin = meta.origin;
+      current.approval = meta.approval;
+      invalidateSlot(current);
+      this.invalidate();
+      return current.id;
+    }
+    this.pendingOrigin = meta.origin;
+    this.pendingApproval = meta.approval;
+    this.pendingAt = this.now();
+    this.stagedSlot = null;
+    return null;
+  }
+
+  /** Clears a staged command meta when the send was refused (restores a prompt slot). */
+  clearStagedCommand() {
+    if (this.stagedSlot !== null) {
+      this.stagedSlot.origin = this.stagedOrigin;
+      this.stagedSlot.approval = this.stagedApproval;
+      invalidateSlot(this.stagedSlot);
+      this.stagedSlot = null;
+      this.invalidate();
+    }
+    this.pendingOrigin = null;
+    this.pendingApproval = null;
+  }
+
+  /** Drops only metadata waiting for a future `A` (user input / command ran). */
+  clearPendingCommand() {
+    this.pendingOrigin = null;
+    this.pendingApproval = null;
+  }
+
+  /** Updates user-owned metadata (star, persisted AI explanation). */
+  updateBlock(
+    id: number,
+    patch: Partial<Pick<CommandBlock, "aiExplain" | "starred">>,
+  ): boolean {
+    for (let index = this.slots.length - 1; index >= this.head; index -= 1) {
+      const slot = this.slots[index]!;
+      if (slot.id !== id) continue;
+      if (patch.aiExplain !== undefined && patch.aiExplain !== null) {
+        const next = patch.aiExplain;
+        const previous = slot.aiExplain === null ? 0 : slot.aiExplain.text.length;
+        const text =
+          next.text.length > MAX_AI_EXPLAIN_CHARS
+            ? next.text.slice(0, MAX_AI_EXPLAIN_CHARS)
+            : next.text;
+        slot.aiExplain = { ...next, text };
+        this.totalChars += text.length - previous;
+        this.enforceBudget();
+        // The added text can push the store over budget and evict this very
+        // block when it is the oldest non-active one; report that honestly.
+        if (this.slotById(id) === null) {
+          if (this.stagedSlot === slot) this.stagedSlot = null;
+          return false;
+        }
+      }
+      if (patch.starred !== undefined) slot.starred = patch.starred;
+      invalidateSlot(slot);
+      this.invalidate();
+      return true;
+    }
+    return false;
+  }
+
+  private slotById(id: number): BlockSlot | null {
+    for (let index = this.slots.length - 1; index >= this.head; index -= 1) {
+      const slot = this.slots[index]!;
+      if (slot.id === id) return slot;
+    }
+    return null;
+  }
+
+  /** Removes a captured block (block detail object menu); false when not found. */
+  removeBlock(id: number): boolean {
+    for (let index = this.head; index < this.slots.length; index += 1) {
+      const slot = this.slots[index]!;
+      if (slot.id !== id) continue;
+      if (slot === this.current) return false;
+      if (slot === this.stagedSlot) this.stagedSlot = null;
+      this.slots.splice(index, 1);
+      this.totalChars -= slotChars(slot);
+      this.invalidate();
+      return true;
+    }
+    return false;
+  }
+
   private dropOldest(): boolean {
     if (this.head >= this.slots.length) return false;
     const oldest = this.slots[this.head]!;
     if (oldest === this.current) return false;
+    if (oldest === this.stagedSlot) this.stagedSlot = null;
     this.head += 1;
     // Compact the backing array once the dropped prefix grows large so the
     // store does not retain evicted slots or shift on every block.
@@ -540,6 +713,12 @@ export class BlockStore {
   private applyEvent(event: Osc133Event) {
     if (event.kind === "A") {
       if (this.current !== null) this.finish(null);
+      if (
+        this.pendingOrigin !== null &&
+        this.now() - this.pendingAt > STAGED_COMMAND_TTL_MS
+      ) {
+        this.clearPendingCommand();
+      }
       const block: BlockSlot = {
         id: this.nextId,
         prompt: new TextField(),
@@ -548,10 +727,17 @@ export class BlockStore {
         exitCode: null,
         state: "prompt",
         startedAt: this.now(),
+        executedAt: null,
         endedAt: null,
         outputTruncated: false,
+        origin: this.pendingOrigin ?? "user",
+        approval: this.pendingApproval,
+        aiExplain: null,
+        starred: false,
         cache: null,
       };
+      this.pendingOrigin = null;
+      this.pendingApproval = null;
       this.nextId += 1;
       this.slots.push(block);
       while (this.count > this.maxBlocks && this.dropOldest()) {
@@ -565,6 +751,10 @@ export class BlockStore {
     const block = this.current;
     if (block === null) return;
     if (event.kind === "B") {
+      // A new prompt's command input has started: a staged meta from before
+      // this prompt no longer describes the command being typed.
+      this.clearPendingCommand();
+      this.stagedSlot = null;
       if (this.phase === "prompt") {
         this.finalizeField(block, "prompt");
         block.state = "command";
@@ -573,10 +763,13 @@ export class BlockStore {
         this.invalidate();
       }
     } else if (event.kind === "C") {
+      this.stagedSlot = null;
+      this.clearPendingCommand();
       if (block.state === "running") return;
       this.finalizeField(block, "prompt");
       this.finalizeField(block, "command");
       block.state = "running";
+      block.executedAt = this.now();
       this.phase = "output";
       invalidateSlot(block);
       this.invalidate();

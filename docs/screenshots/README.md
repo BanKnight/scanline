@@ -2,7 +2,7 @@
 
 本目录始终保存最新版本的真实渲染截图。UI 改动后必须刷新、查看并随改动同步（约定见 `AGENTS.md`「关键约定」）。
 
-> 采集环境：Linux 无头 GTK 开发宿主（`xvfb-run` + `nsh test --target linux --headless`），最后刷新 2026-12-29（共 13 张）。
+> 采集环境：Linux 无头 GTK 开发宿主（`xvfb-run` + `nsh test --target linux --headless`），最后刷新 2026-12-29（共 16 张）。
 > 截图只证明 Linux GTK 开发宿主的渲染，不能替代 Windows 真机验收（见 `docs/gtd/waiting.md`）。
 > 采集脚本会先在终端执行清洁命令（`PS1='scanline$ '`、清空 `PROMPT_COMMAND`、OSC 标题设为 `Scanline`、`clear`），
 > 因此仓库里的截图不含构建机的用户名/主机名提示符或窗口标题。
@@ -22,6 +22,9 @@
 | `current-palette.png` | 默认桌面尺寸，light，en-US；`Ctrl+K` 命令面板：`w-[640px]`、`r-btn` 圆角卡片，AI 生成行置顶并默认选中（`bg-tint`、无品牌描边），其后 Commands / Snippets 分组（示例片段 `Greet`、`Tail app logs`、`Show files`），footer 显示 `↑↓ select · Enter run · Esc close` 与 `Ollama` 本地状态 |
 | `current-ghost.png` | 默认桌面尺寸，light，en-US；历史 ghost 补全：`echo scan` 后终端底部 `terminal-surface` 条显示完整候选 `echo scanline-completion`（`font-mono`，前缀 `term-ink` + 后缀 `term-ink-2`）与 `Tab to accept · Esc to ignore`，状态条 chip 为 `Completion: local history` |
 | `current-ai-explain.png` | 默认桌面尺寸，light，en-US；清屏（隐藏 OSC 133 脚手架）后命令块抽屉内展开第 5 个失败块（`cargo test`，exit 101）的 AI 解释：恒深终端面 `term-brand-tint`/`term-brand` 头部（`sparkles` + `AI explanation` + `term-ghost` close）、来源行 `Only this block · Ollama (local)`、本地 mock 返回的解释正文、Copy explanation / Regenerate / Generate fix 动作 |
+| `current-trust-approval.png` | 默认桌面尺寸，light，en-US；执行审批浮层（`ApprovalApp.tsx`）：`w-[560px]` 卡片 + `term` 0.45 遮罩，红头 `warning` + `Execution approval`，来源行 `agent plugin · terminal · push local 3 commits`，`git push --force origin main` 命令框，`Impact preview` 警示框（force push / cannot be undone），Allow once / Add to allowlist / Deny 三选，状态条 `Approval pending — output stays visible`，终端保持 `scanline$` 可见 |
+| `current-trust-rules.png` | 默认桌面尺寸，light，en-US；信任规则 push 视图（`TrustRulesApp.tsx`）：44px 头（`‹ Back` / `Trust rules` / `⋯`）、brand 35% 引导条、4 条规则（`^git status$`、`^cargo (test|check)$` 全局；`^docker logs .*$` 终端会话；`.*` 宽匹配警示 + Warning chip）、Add rule 行、状态条 `Trust rules` |
+| `current-block-detail.png` | 默认桌面尺寸，light，en-US；块详情 push 视图（`M3App.tsx` 第 4 块 `docker logs scanline-dev`）：44px 头（`‹ Back` / `Block details · docker logs` / `⋯`）、`Failed · exit code 1` 等元数据 chips、命令框、输出全文（`Error response from daemon…`）、AI explanation（`Only this block · Ollama local` + Regenerate）、审计轨迹时间轴（Block created / Local execution / Exit code 1 / AI explanation generated） |
 
 ## 刷新
 
@@ -33,4 +36,4 @@ cd app
 xvfb-run -a nsh test .visual/Capture.test.tsx --target linux --headless
 ```
 
-运行后十三张图覆盖写入本目录。请先确认 `nsh check && nsh build && nsh test` 通过，再刷新并打开截图核对。
+运行后十六张图覆盖写入本目录。请先确认 `nsh check && nsh build && nsh test` 通过，再刷新并打开截图核对。

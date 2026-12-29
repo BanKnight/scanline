@@ -3,7 +3,12 @@ import type { TerminalRef } from "nsh/base";
 import { Pty } from "scanline-native";
 
 import type { SessionStatus } from "../ui/StatusBar";
-import type { BlockState, CommandBlock } from "./blocks";
+import type {
+  BlockApproval,
+  BlockState,
+  CommandBlock,
+} from "./blocks";
+import type { BlockOrigin } from "./trust";
 import { INPUT_LINE_MAX_CHARS, InputLineTracker, type InputUpdate } from "./inputLine";
 import { encodePaste } from "./paste";
 import { OutputPipeline } from "./pump";
@@ -78,6 +83,7 @@ export class TerminalSession {
    * tracker so stale/unknown lines never gate injection.
    */
   private needsPromptRecovery = false;
+  private lastStagedBlockId: number | null = null;
   private blockRevisionTimer: ReturnType<typeof setTimeout> | null = null;
   private pendingSend = "";
   private sendTimer: ReturnType<typeof setTimeout> | null = null;
@@ -365,6 +371,45 @@ export class TerminalSession {
     return this.pipeline.blocks.recentBlocks(limit);
   }
 
+  /** One captured block by id (block detail), or null when evicted/removed. */
+  blockById(id: number): CommandBlock | null {
+    return this.pipeline.blocks.blockById(id);
+  }
+
+  /** Updates user-owned block metadata and bumps the throttled revision. */
+  updateBlock(
+    id: number,
+    patch: Partial<Pick<CommandBlock, "aiExplain" | "starred">>,
+  ): boolean {
+    if (!this.pipeline.blocks.updateBlock(id, patch)) return false;
+    this.bumpBlocksRevision();
+    return true;
+  }
+
+  /** Removes a finished captured block; false for missing/active blocks. */
+  removeBlock(id: number): boolean {
+    if (!this.pipeline.blocks.removeBlock(id)) return false;
+    this.bumpBlocksRevision();
+    return true;
+  }
+
+  /** Id of the active prompt block waiting for input, if any. */
+  activePromptBlockId(): number | null {
+    const active = this.pipeline.blocks.active;
+    return active !== null && active.state === "prompt" ? active.id : null;
+  }
+
+  /** Clears staged trust metadata when a gated send was refused. */
+  clearStagedCommand() {
+    this.pipeline.blocks.clearStagedCommand();
+    this.lastStagedBlockId = null;
+  }
+
+  /** Block that received the last staged trust metadata, if any. */
+  stagedBlockId(): number | null {
+    return this.lastStagedBlockId;
+  }
+
   /** Count of captured running/done blocks (including beyond the UI cap). */
   visibleBlockCount(): number {
     return this.pipeline.blocks.visibleCount;
@@ -401,7 +446,10 @@ export class TerminalSession {
    * multi-line or control/bidi/zero-width commands are rejected, and the
    * prompt must be known empty so the executed line equals the preview.
    */
-  rerun(command: string): boolean {
+  rerun(
+    command: string,
+    meta?: { origin: BlockOrigin; approval: BlockApproval | null },
+  ): boolean {
     if (
       !isRerunAllowed(command) ||
       !this.canRerun() ||
@@ -411,6 +459,11 @@ export class TerminalSession {
     }
     const trimmed = command.trim();
     const bracketed = this.pipeline.pasteMode.active;
+    if (meta !== undefined) {
+      this.lastStagedBlockId = this.pipeline.blocks.stageCommand(meta);
+    } else {
+      this.lastStagedBlockId = null;
+    }
     // A trailing Enter runs it; with bracketed paste the wrapper closes first.
     this.send(encodePaste(trimmed, bracketed) + "\r");
     this.inputLine.clearLine();

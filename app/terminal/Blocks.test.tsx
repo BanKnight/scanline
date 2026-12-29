@@ -163,6 +163,11 @@ test("builds explicit AI context with current block first and clipped output", (
     startedAt: 0,
     endedAt: null,
     outputTruncated: false,
+    executedAt: null,
+    origin: "user",
+    approval: null,
+    aiExplain: null,
+    starred: false,
   });
   const blocks = [
     block(1, "one", "a".repeat(20), "done"),
@@ -253,4 +258,49 @@ test("revision tracks changes and recentBlocks returns only the newest N", () =>
   expect(store.recentBlocks(0)).toEqual([]);
   expect(store.recentBlocks(100).length).toBe(4);
   expect(store.activeState).toBeNull();
+});
+
+test("staged command metadata expires, clears on refusal and never leaks", () => {
+  let now = 1000;
+  const store = new BlockStore({ now: () => now });
+  // Staged with no prompt block: attaches to the next A.
+  expect(
+    store.stageCommand({ origin: "agent", approval: { decision: "allow", actor: "a", at: 1 } }),
+  ).toBeNull();
+  store.feed(`${ESC}]133;A${BEL}$ ${ESC}]133;B${BEL}echo one${ESC}]133;C${BEL}${ESC}]133;D;0${BEL}`);
+  expect(store.blocks[0].origin).toBe("agent");
+  expect(store.blocks[0].approval?.decision).toBe("allow");
+
+  // Staged on an active prompt block: clearStagedCommand restores it.
+  store.feed(`${ESC}]133;A${BEL}$ `);
+  expect(
+    store.stageCommand({ origin: "nl_confirmed", approval: { decision: "allow", actor: "b", at: 2 } }),
+  ).toBe(2);
+  expect(store.blockById(2)?.origin).toBe("nl_confirmed");
+  store.clearStagedCommand();
+  expect(store.blockById(2)?.origin).toBe("user");
+  expect(store.blockById(2)?.approval).toBeNull();
+
+  // Pending meta expires after the TTL when no prompt block is active.
+  store.feed(`${ESC}]133;B${BEL}done${ESC}]133;C${BEL}${ESC}]133;D;0${BEL}`);
+  expect(store.activeState).toBeNull();
+  now = 5000;
+  store.stageCommand({ origin: "agent", approval: { decision: "allow", actor: "c", at: 3 } });
+  now = 5000 + 10_001;
+  store.feed(`${ESC}]133;A${BEL}$ ${ESC}]133;B${BEL}x${ESC}]133;C${BEL}${ESC}]133;D;0${BEL}`);
+  expect(store.blocks[1].origin).toBe("user");
+  expect(store.blocks[1].approval).toBeNull();
+});
+
+test("updateBlock reports false when the budget evicts the updated block", () => {
+  const store = new BlockStore({ maxBlocks: 10, maxTextChars: 8, maxTotalChars: 24 });
+  store.feed(`${ESC}]133;A${BEL}$${ESC}]133;B${BEL}cmd${ESC}]133;C${BEL}abc${ESC}]133;D;0${BEL}`);
+  store.feed(`${ESC}]133;A${BEL}$${ESC}]133;B${BEL}cmd${ESC}]133;C${BEL}abc${ESC}]133;D;0${BEL}`);
+  // Block 1 is the oldest; adding a large explanation evicts it.
+  expect(
+    store.updateBlock(1, {
+      aiExplain: { provider: "ollama", model: "m", text: "x".repeat(30), createdAt: 1 },
+    }),
+  ).toBe(false);
+  expect(store.blockById(1)).toBeNull();
 });

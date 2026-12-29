@@ -34,6 +34,11 @@ function block(overrides: Partial<CommandBlock> = {}): CommandBlock {
     startedAt: 1000,
     endedAt: 1500,
     outputTruncated: false,
+    executedAt: null,
+    origin: "user",
+    approval: null,
+    aiExplain: null,
+    starred: false,
     ...overrides,
   };
 }

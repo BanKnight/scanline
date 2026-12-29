@@ -16,7 +16,7 @@ import {
   buildFixMessages,
   extractCommandCandidate,
 } from "../ai/prompts";
-import type { AppConfig } from "../settings/config";
+import type { AiProviderKind, AppConfig } from "../settings/config";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { IconButton } from "../ui/IconButton";
@@ -47,6 +47,13 @@ export interface BlockAiExplainProps {
   onClose: () => void;
   /** Called when the expanded panel lays out; lets the drawer keep it visible. */
   onLayout?: () => void;
+  /** Called once a fresh explanation succeeds so it can persist on the block. */
+  onExplained?: (result: {
+    text: string;
+    provider: AiProviderKind;
+    model: string;
+    local: boolean;
+  }) => void;
 }
 
 /**
@@ -114,8 +121,17 @@ export function BlockAiExplain(props: BlockAiExplainProps) {
     })
       .then((result) => {
         if (explained(gen, controller)) return;
-        explanation.set(sanitizeMultilineText(result.text));
+        const text = sanitizeMultilineText(result.text);
+        explanation.set(text);
         phase.set("done");
+        // Always record a fresh explanation: regenerating after a config or
+        // prompt change must update the persisted text and its audit event.
+        props.onExplained?.({
+          text,
+          provider: result.provider,
+          model: result.model,
+          local: isLocalAiConfig(config),
+        });
       })
       .catch((cause) => {
         if (explained(gen, controller)) return;
