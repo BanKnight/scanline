@@ -402,6 +402,8 @@ export class TerminalWorkspace {
     this.plugins = new PluginHost(undefined, undefined, undefined, {
       listSessions: () => this.hostSessionSummaries(),
       readBlocks: (sessionId, limit) => this.hostSessionBlocks(sessionId, limit),
+      listTrustRules: () => this.trustRules(),
+      readTrustAudit: (limit) => this.auditEvents().slice(-limit).reverse(),
     });
     this.plugins.syncOwners([{ id: "core", trusted: true }]);
     this.unsubscribePluginUi = this.plugins.kernel.subscribe(() =>

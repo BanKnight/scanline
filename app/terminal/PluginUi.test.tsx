@@ -160,3 +160,57 @@ test("workspace wires authorized session and block namespaces to live sessions",
     workspace.dispose();
   }
 });
+
+test("workspace wires trust rules and audit namespaces to live trust state", () => {
+  const workspace = new TerminalWorkspace({
+    trustPersistence: null,
+    historyPersistence: null,
+  });
+  try {
+    workspace.plugins.kernel.syncOwners([
+      { id: "core", trusted: true },
+      { id: "demo" },
+    ]);
+    expect(codeOf(() => workspace.plugins.api.trust.rules("demo"))).toBe(
+      "ERR_KERNEL_DENIED",
+    );
+    expect(codeOf(() => workspace.plugins.api.audit.recent("demo"))).toBe(
+      "ERR_KERNEL_DENIED",
+    );
+    workspace.plugins.authorization.allow("demo", "trust.rules");
+    workspace.plugins.authorization.allow("demo", "audit.read");
+    expect(workspace.plugins.api.trust.rules("demo")).toEqual([]);
+    expect(workspace.plugins.api.audit.recent("demo")).toEqual([]);
+
+    const globalRule = workspace.addTrustRule("echo hi", "global", "approval");
+    expect(globalRule.ok).toBe(true);
+    expect(workspace.addTrustRule("ls", "terminal").ok).toBe(true);
+    const rules = workspace.plugins.api.trust.rules("demo");
+    expect(rules.map((rule) => rule.pattern)).toEqual(["echo hi", "ls"]);
+    expect(rules[0]).toMatchObject({
+      pattern: "echo hi",
+      scope: "global",
+      origin: "approval",
+    });
+    expect(typeof rules[1]?.workspaceId).toBe("string");
+    expect(workspace.plugins.api.audit.recent("demo")).toEqual([]);
+
+    const audit = workspace.plugins.authorization.audit("demo");
+    expect(
+      audit.some(
+        (event) =>
+          event.capability === "trust.rules" &&
+          event.decision === "deny",
+      ),
+    ).toBe(true);
+    expect(
+      audit.some(
+        (event) =>
+          event.capability === "audit.read" &&
+          event.decision === "allow",
+      ),
+    ).toBe(true);
+  } finally {
+    workspace.dispose();
+  }
+});

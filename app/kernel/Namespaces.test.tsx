@@ -176,3 +176,195 @@ test("namespace bounds, provider failures and empty provider stay safe", () => {
   expect(empty.api.sessions.list("demo")).toEqual([]);
   expect(empty.api.blocks.recent("demo", "s1")).toEqual([]);
 });
+
+test("trust rules and audit namespaces authorize, sanitize and bound host data", () => {
+  const provider: HostNamespaceProvider = {
+    listSessions: () => [],
+    readBlocks: () => undefined,
+    listTrustRules: () => [
+      {
+        id: "rule-1",
+        pattern: "echo\u0007  hi\nworld",
+        scope: "global",
+        origin: "approval",
+        createdAt: 100,
+        lastHitAt: 250,
+        hits: 3,
+        workspaceId: "ws​1",
+      },
+      {
+        id: "rule-2",
+        pattern: "ls",
+        scope: "terminal",
+        origin: "manual",
+        createdAt: 50,
+        lastHitAt: null,
+        hits: -5,
+        workspaceId: "",
+      },
+      {
+        id: "rule-3",
+        pattern: "skip",
+        scope: "bogus",
+        origin: "manual",
+        createdAt: 0,
+        lastHitAt: null,
+        hits: 0,
+      },
+      {
+        id: "rule-1",
+        pattern: "duplicate",
+        scope: "global",
+        origin: "manual",
+        createdAt: 0,
+        lastHitAt: null,
+        hits: 0,
+      },
+    ],
+    readTrustAudit: (limit) => {
+      const events = [
+        {
+          id: "a3",
+          at: 300,
+          kind: "rule-hit",
+          blockId: 7,
+          command: "echo\u0007 hi",
+          decision: "allowlist",
+          source: "plugin",
+          actor: "demo",
+          ruleId: "rule-1",
+          rulePattern: "echo\u0007  hi\nworld",
+          detail: "task\u200b detail",
+          channel: "in-band",
+        },
+        {
+          id: "a2",
+          at: 200,
+          kind: "bogus",
+          blockId: 6,
+          command: "skip",
+        },
+        {
+          id: "a1",
+          at: 100,
+          kind: "deny",
+          blockId: null,
+          command: "x".repeat(700),
+          decision: "deny",
+          source: "agent",
+          actor: "a".repeat(300),
+          detail: "d".repeat(300),
+        },
+      ];
+      return events.slice(0, limit);
+    },
+  };
+  const host = new PluginHost(undefined, undefined, undefined, provider);
+  host.kernel.syncOwners([{ id: "demo" }]);
+
+  expect(codeOf(() => host.api.trust.rules("demo"))).toBe("ERR_KERNEL_DENIED");
+  expect(host.authorization.audit("demo").at(-1)).toMatchObject({
+    capability: "trust.rules",
+    decision: "deny",
+  });
+  expect(codeOf(() => host.api.audit.recent("demo"))).toBe("ERR_KERNEL_DENIED");
+  expect(host.authorization.audit("demo").at(-1)).toMatchObject({
+    capability: "audit.read",
+    decision: "deny",
+  });
+  expect(codeOf(() => host.api.trust.rules("ghost"))).toBe(
+    "ERR_KERNEL_UNKNOWN_OWNER",
+  );
+
+  host.authorization.allow("demo", "trust.rules");
+  host.authorization.allow("demo", "audit.read");
+  expect(host.api.trust.rules("demo")).toEqual([
+    {
+      id: "rule-1",
+      pattern: "echo  hi world",
+      scope: "global",
+      origin: "approval",
+      createdAt: 100,
+      lastHitAt: 250,
+      hits: 3,
+      workspaceId: "ws1",
+    },
+    {
+      id: "rule-2",
+      pattern: "ls",
+      scope: "terminal",
+      origin: "manual",
+      createdAt: 50,
+      lastHitAt: null,
+      hits: 0,
+    },
+  ]);
+
+  const audit = host.api.audit.recent("demo", 10);
+  expect(audit.map((event) => event.id)).toEqual(["a3", "a1"]);
+  expect(audit[0]).toEqual({
+    id: "a3",
+    at: 300,
+    kind: "rule-hit",
+    blockId: 7,
+    command: "echo hi",
+    decision: "allowlist",
+    source: "plugin",
+    actor: "demo",
+    ruleId: "rule-1",
+    rulePattern: "echo  hi world",
+    detail: "task detail",
+    channel: "in-band",
+  });
+  expect(audit[1].command?.length).toBe(NAMESPACE_LIMITS.auditCommandChars);
+  expect(audit[1].actor?.length).toBe(NAMESPACE_LIMITS.detailChars);
+  expect(audit[1].detail?.length).toBe(NAMESPACE_LIMITS.detailChars);
+  expect(audit[1].blockId).toBe(null);
+  expect(host.api.audit.recent("demo", 1).map((event) => event.id)).toEqual(["a3"]);
+  expect(
+    host.authorization
+      .audit("demo")
+      .some(
+        (event) =>
+          event.capability === "audit.read" &&
+          event.decision === "allow",
+      ),
+  ).toBe(true);
+  host.dispose();
+
+  const hostile = new PluginHost(undefined, undefined, undefined, {
+    listSessions: () => [],
+    readBlocks: () => undefined,
+    listTrustRules: () => [
+      null as never,
+      { id: "", pattern: "x", scope: "global", origin: "manual" } as never,
+      {
+        id: "r",
+        pattern: 5 as never,
+        scope: "global",
+        origin: "manual",
+        createdAt: NaN,
+        lastHitAt: NaN,
+        hits: NaN,
+      } as never,
+    ],
+    readTrustAudit: () => [
+      null as never,
+      { id: "x", kind: "approval", blockId: NaN, at: NaN },
+    ],
+  });
+  hostile.kernel.syncOwners([{ id: "demo" }]);
+  hostile.authorization.allow("demo", "trust.rules");
+  hostile.authorization.allow("demo", "audit.read");
+  expect(hostile.api.trust.rules("demo")).toEqual([]);
+  expect(hostile.api.audit.recent("demo")).toEqual([
+    { id: "x", at: 0, kind: "approval", blockId: null },
+  ]);
+
+  const empty = new PluginHost();
+  empty.kernel.syncOwners([{ id: "demo" }]);
+  empty.authorization.allow("demo", "trust.rules");
+  empty.authorization.allow("demo", "audit.read");
+  expect(empty.api.trust.rules("demo")).toEqual([]);
+  expect(empty.api.audit.recent("demo")).toEqual([]);
+});

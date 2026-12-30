@@ -3,6 +3,19 @@
 > 项目变更 / 交付 / 规则进化的**唯一流水账**（倒序追加）。
 > 当前状态快照见 [STATUS.md](STATUS.md)；待办见 [gtd/next-actions.md](gtd/next-actions.md)；会话交接见 [handoff/current.md](handoff/current.md)。
 
+## 2026-12-30 — 🛡️ M4 特性 29 第七批：信任规则与审计命名空间（trust / audit）
+
+- **范围**：在 sessions/blocks 之后把 `trust.rules` 与 `audit.recent` 两个只读业务命名空间接入授权检查与审计，返回净化有界副本；不新增写能力或审批 UI。
+- **`app/kernel/namespaces.ts`**：
+  - 新增 `HostTrustRule`、`HostAuditEvent`，`HostNamespaceProvider` 增加可选 `listTrustRules?()` / `readTrustAudit?(limit)`（空 provider 返回空数组），保持已有 provider/夹具兼容。
+  - `trustRules(owner)`：`authorization.check(owner, "trust.rules")` 默认拒绝并审计；provider 异常安全回退 `[]`；规则最多 200、id 去重净化 64、pattern 200 单行化且仅去控制/不可见字符（保留空格与正则转义）、scope `global/terminal` 与 origin `approval/manual` 白名单、`createdAt/lastHitAt` 非负安全整数、`hits` 0..1e9、`workspaceId` 净化 64。
+  - `auditRecent(owner, limit=50)`：`authorization.check(owner, "audit.read")`；`limit` 夹取 1..200、最新优先；id 去重净化 64、kind 白名单、`blockId` 安全整数或 `null`、`command` 512 单行、decision/source 白名单、actor/detail 160、ruleId 64、rulePattern 200、仅保留 `in-band` 渠道标记；非法条目跳过。
+- **`app/kernel/hostApi.ts`**：`ExtensionApi` 增加冻结 `trust.{rules(owner)}` 与 `audit.{recent(owner, limit?)}`，先 `requireLoadedOwner`（未知 owner `ERR_KERNEL_UNKNOWN_OWNER`）。
+- **`app/terminal/workspace.ts`**：provider 增加 `listTrustRules: () => this.trustRules()` 与 `readTrustAudit: (limit) => this.auditEvents().slice(-limit).reverse()`。
+- **测试**：`app/kernel/Namespaces.test.tsx` 新增第 3 项（trust/audit 默认拒绝与授权审计、未知 owner、规则/事件净化与白名单、最新优先与 limit、恶意/空 provider 安全）；`app/terminal/PluginUi.test.tsx` 新增第 4 项（workspace 默认拒绝、允许后读取实时规则与 workspaceId、授权审计）。全量 `nsh check` 通过、`nsh build` 无 warning（641.6 KB js / 1.7 MB bytecode / 25 assets）、`nsh test` **264 项（263 通过 + 1 跳过 release 延迟基准）**。
+- **已知限制**：terminals/transports/ai 命名空间仍待接入；策略与审计仅存内存；未接入审批/信任审计写链路；GTK 截图仍因本机 rustc 1.101.0 SIGSEGV 未刷新（无渲染改动）。
+- **文档**：`app/README.md`、`docs/STATUS.md`、`docs/gtd/next-actions.md`、`docs/handoff/current.md`。
+
 ## 2026-12-30 — 🔐 M4 特性 29 第六批：业务命名空间授权接入（sessions / blocks）
 
 - **范围**：按 [ADR 0002 §1/§3](decisions/0002-plugin-host-contract.md) 将 `sessions` 与 `blocks` 两个业务命名空间的实际宿主数据接入授权检查与决策审计，返回净化有界副本；不改变热路径，不引入审批 UI、settings 消费或插件管理 UI。

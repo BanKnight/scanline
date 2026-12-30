@@ -30,9 +30,11 @@ import {
 } from "./authorization";
 import {
   NamespaceHost,
+  type HostAuditEvent,
   type HostBlockSnapshot,
   type HostNamespaceProvider,
   type HostSessionSummary,
+  type HostTrustRule,
 } from "./namespaces";
 
 export interface RegisterOptions {
@@ -111,6 +113,12 @@ export interface ExtensionApi {
   };
   readonly blocks: {
     recent(owner: string, sessionId: string, limit?: number): HostBlockSnapshot[];
+  };
+  readonly trust: {
+    rules(owner: string): HostTrustRule[];
+  };
+  readonly audit: {
+    recent(owner: string, limit?: number): HostAuditEvent[];
   };
 }
 
@@ -231,6 +239,18 @@ export function createExtensionApi(
       ): HostBlockSnapshot[] {
         requireLoadedOwner(kernel, owner);
         return namespaces.blocksRecent(owner, sessionId, limit);
+      },
+    }),
+    trust: Object.freeze({
+      rules(owner: string): HostTrustRule[] {
+        requireLoadedOwner(kernel, owner);
+        return namespaces.trustRules(owner);
+      },
+    }),
+    audit: Object.freeze({
+      recent(owner: string, limit?: number): HostAuditEvent[] {
+        requireLoadedOwner(kernel, owner);
+        return namespaces.auditRecent(owner, limit);
       },
     }),
   });
