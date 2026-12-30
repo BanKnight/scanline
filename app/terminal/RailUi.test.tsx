@@ -130,17 +130,40 @@ test("activity rail switches views while keeping the terminal session alive", as
   expect(texts(app)).toContain("Host library coming in v1.0");
   expect(app.texts("id:status-view").join("")).toBe("Hosts");
 
-  // Settings: live read-only summary of the current configuration.
+  // Settings: dual-column layout (200px group nav + live group content).
   await app.press("id:rail-settings");
   await app.waitUntil(() => app.shows("id:settings-view"), { timeout: 5000 });
   expect(app.texts("id:settings-title").join("")).toBe("Settings");
+  expect(texts(app)).toContain("scanline.toml");
+  expect(app.layout("id:settings-nav-col")?.width).toBe(200);
+  expect(app.layout("id:settings-nav-col")?.x).toBe(48);
+  expect(app.texts("id:settings-group-title").join("")).toBe("Appearance");
+  expect(app.accessibility("id:settings-nav-appearance")?.selected).toBe(true);
   expect(app.texts("id:settings-theme-value").join("")).toBe("Phosphor CRT");
   expect(app.texts("id:settings-scanlines-value").join("")).toBe("On");
+  expect(app.shows("id:settings-ai-provider")).toBe(false);
+  await app.press("id:settings-nav-terminal");
+  await app.waitUntil(() => app.shows("id:settings-group-terminal"), {
+    timeout: 5000,
+  });
+  expect(app.texts("id:settings-group-title").join("")).toBe("Terminal");
   expect(app.texts("id:settings-font-size-value").join("")).toBe("Default");
+  expect(app.accessibility("id:settings-nav-terminal")?.selected).toBe(true);
+  expect(app.accessibility("id:settings-nav-appearance")?.selected).toBe(false);
+  await app.press("id:settings-nav-ai");
+  await app.waitUntil(() => app.shows("id:settings-group-ai"), {
+    timeout: 5000,
+  });
+  expect(app.texts("id:settings-group-title").join("")).toBe("AI");
   expect(app.texts("id:settings-ai-provider-value").join("")).toBe(
     "Not configured",
   );
-  expect(texts(app)).toContain("scanline.toml");
+  await app.press("id:settings-nav-config");
+  await app.waitUntil(() => app.shows("id:settings-group-config"), {
+    timeout: 5000,
+  });
+  expect(app.texts("id:settings-group-title").join("")).toBe("Configuration");
+  expect(app.shows("id:settings-config-path")).toBe(true);
   expect(app.texts("id:status-view").join("")).toBe("Settings");
 
   // Esc returns to the terminal; the session and its output survived.
@@ -256,6 +279,9 @@ test("rail and destinations are localized in zh-CN", async () => {
   await app.press("id:rail-settings");
   await app.waitUntil(() => app.shows("id:settings-view"), { timeout: 5000 });
   expect(app.texts("id:settings-title").join("")).toBe("设置");
+  expect(app.texts("id:settings-group-title").join("")).toBe("外观");
+  expect(app.accessibility("id:settings-nav-ai")?.label).toBe("AI");
+  expect(app.accessibility("id:settings-nav-terminal")?.label).toBe("终端");
   expect(app.texts("id:settings-theme-value").join("")).toBe("Phosphor CRT");
   expect(app.texts("id:settings-scanlines-value").join("")).toBe("开");
 });

@@ -3,6 +3,14 @@
 > 项目变更 / 交付 / 规则进化的**唯一流水账**（倒序追加）。
 > 当前状态快照见 [STATUS.md](STATUS.md)；待办见 [gtd/next-actions.md](gtd/next-actions.md)；会话交接见 [handoff/current.md](handoff/current.md)。
 
+## 2026-12-30 — ⚙️ 活动栏后续：设置视图桌面双栏分组导航
+
+- **范围**：按设计规格 §3.1 与 `settings.html` 把桌面设置视图从单列滚动摘要改为双栏（左分组导航 200px | 右组内容），并把组内容抽成移动 push 详情与桌面共用的单一组件；字段仍为只读实时摘要（键位集写回沿用既有编辑器）。
+- **`app/terminal/SettingsView.tsx`**：新增 `DESKTOP_GROUPS`（外观/终端/AI/配置，图标 `sliders`/`terminal`/`sparkles`/`doc`，testID `settings-nav-*`）与本地 `selected` 信号（默认 `appearance`）；桌面布局 `settings-desktop`（`flex-row`）左列 `settings-nav-col`（`w-[200px]`、`bg-elevated`、`border-r border-sep`，页头 `settings-title` + `settings-note`，`Scroll` 列表行 `min-h-[36px]`、`selected` 可访问状态、选中 `bg-tint`/`text-primary`/semibold）；右列 `settings-body` 显示 `settings-group-title` 与当前组 `SettingGroup`。新增 `SettingsGroupDetail` 组件承载四组内容（外观：主题/扫描线；终端：字体/字号/行高/回滚 + 移动「键位集」入口或桌面只读键位集摘要；AI：provider/endpoint/model/ghost/解释/超时；配置：配置文件路径），移动端 `settings-mobile-detail` 复用同一组件。
+- **测试**：`app/terminal/RailUi.test.tsx` 更新首项为双栏断言（导航列宽 200 且 x=48、默认外观、点击终端/AI/配置切换内容与标题、`selected` 状态不变式）与 zh-CN 导航标签；`MobileLayout.test.tsx` 19 项保持通过（共享组件未改变移动行为）。全量 `nsh check` 通过、`nsh build` 输出 690.9 KB js / 1.9 MB bytecode / 25 assets、`nsh test` **281 项（280 通过 + 1 跳过 release 延迟基准）**。
+- **已知限制**：原型其余分组（插件/快捷键/同步/安全/关于）与其余字段页内编辑 UI 仍待后续；桌面端仅 4 组；GTK 截图仍因本机 rustc SIGSEGV 未刷新（仅 headless 布局/行为验证）。
+- **文档**：`app/README.md`、`app/DESIGN.md`（偏差与 Motion inventory）、`docs/STATUS.md`、`docs/gtd/next-actions.md`、`docs/handoff/current.md`。
+
 ## 2026-12-30 — 🛡️ M4 特性 29 后续：扩展执行命名空间接入审批与信任审计
 
 - **范围**：为插件宿主补上敏感执行请求通道——扩展请求在活会话中执行单行命令或重跑捕获块时，必须先过宿主授权策略，再进入现有信任闸（白名单 → 审批覆盖层 → 审计），归属 `source: "plugin"`、`actor: "plugin:<owner>"`；不直接写 PTY 字节、不新增第二条审批路径、不改热路径。

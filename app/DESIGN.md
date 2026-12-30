@@ -619,6 +619,7 @@ request still passes the feature-20 trust gate. The surfaces follow the design a
 | Block history search / filters | Query text, result cards, counts and empty/no-results states swap in place; filter chips and session menu selection update in place | instant bindings; chip hover `transition-colors duration-[120ms]`, `motion-reduce:transition-none`; `Menu` popup transition |
 | Block history card hover / press | Card body background wash on hover and active press | `transition-colors duration-[120ms]`; `motion-reduce:transition-none` |
 | Hosts / Settings views | Destinations mount in place; settings values update live on config reload; buttons share `Button` transitions | instant (`If`); no enter transition; reduced motion unaffected |
+| Desktop settings group nav | 200px left nav rows crossfade inactive (`text-ink-2`/`hover:bg-tint`) ↔ selected (`bg-tint`/`text-primary`/semibold); the right pane swaps group cards in place with the heading binding | `transition-colors duration-[120ms]` on nav rows; instant (`If`) group content; `motion-reduce:transition-none` |
 
 Verification: inspect the running shell in light and dark (plus amber/ice screenshots) with scanlines on and off, hover/press/focus
 controls, resize the window (regular and compact), switch locale (`zh-CN`), open/close/switch tabs, split
@@ -785,9 +786,11 @@ native `ShellIntegration` (no TSX `fs.write` capability).
 - Activity rail & destinations (design spec §3): inactive items use `ink-3` because the prototype's
   `ink-4` has no `theme.json` token. `HistoryView` searches command/output/session title rather than
   working directory (captured blocks carry no cwd field) and covers only blocks of sessions alive in the
-  current app run (blocks are in-memory; no persistence yet). `SettingsView` is an honest single-column
-  read-only live summary of `scanline.toml` (with a key set summary on desktop and a key set editor
-  entry on mobile); the spec's two-column group navigation and the remaining in-app editing UI are
+  current app run (blocks are in-memory; no persistence yet). `SettingsView` now follows the
+  spec's two-column shell on desktop: a 200px left group nav (`settings-nav-*`, appearance / terminal /
+  AI / config) beside the selected group's live read-only rows; the default group is appearance, and
+  the mobile group list + push detail share the same `SettingsGroupDetail` body. The prototype's other
+  groups (plugins / shortcuts / sync / security / about) and the remaining in-app editing UI are
   deferred, while key set writes use the `[keybar]` write-back path. `HostsView` is the v1.0 guidance state (the SSH
   host/key vault is feature 26).
 - Block drawer chrome: no prototype token exists for a translucent drawer over the terminal or a scrim;
