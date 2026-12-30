@@ -3,6 +3,20 @@
 > 项目变更 / 交付 / 规则进化的**唯一流水账**（倒序追加）。
 > 当前状态快照见 [STATUS.md](STATUS.md)；待办见 [gtd/next-actions.md](gtd/next-actions.md)；会话交接见 [handoff/current.md](handoff/current.md)。
 
+## 2026-12-30 — 🧩 M4 特性 29 第二批：组合内核（effects / services / inject / typed events）
+
+- **范围**：按 [ADR 0002 §5](decisions/0002-plugin-host-contract.md) 落地 Cordis 语义组合内核，与 `PluginHost` / `ExtensionApi` 共享同一 owner 生命周期；业务授权/审计命名空间、扩展加载与管理 UI、第一方迁移仍待后续批次。
+- **`app/kernel/composition.ts`（新）**：
+  - `CompositionKernel` / `CompositionScope`：`scope(owner)` 创建 owner 作用域（owner id 正则校验、`COMPOSITION_LIMITS.maxOwners = 32`、`ERR_KERNEL_LIMIT`）。
+  - `effect(fn)` 立即执行并登记清理；返回幂等 disposer；owner 回滚按注册逆序执行，cleanup 抛错隔离为 `ERR_KERNEL_CLEANUP_FAILED` 诊断且不阻断回滚；`fn` 抛错时撤销本次登记并重新抛出。
+  - `provide(name, value, { inject?, dispose? })` / `provideFactory(name, create, …)`：服务全局同名唯一（`ERR_KERNEL_CONFLICT`）；`inject` 依赖未全部 active 时保持 pending，满足后激活，`create(deps)` 收到冻结依赖表；依赖消失时 active 服务停用（调用 `dispose`）并传递级联，依赖恢复后自动重新激活；factory 抛错记 `ERR_KERNEL_SERVICE_FAILED`、回滚并抛错；限制每 owner 16 services、全局 64、每服务 ≤16 依赖。
+  - typed events `on`/`emit`：事件名/监听校验（`ERR_KERNEL_INVALID`）、每 owner 16 / 全局 64 listener、同步抛错与异步 reject 隔离为 `ERR_KERNEL_LISTENER_FAILED`；可选 `events` bridge 复用外部事件总线。
+  - `snapshot()`、`diagnostics()`（200 条有界、去控制字符、300 字符截断）、`disposeOwner()`、`dispose()`。
+- **Host 接入**（`app/kernel/hostApi.ts`）：`ExtensionApi` 增加冻结的 `services.{effect,provide,provideFactory,get}`（校验 kernel 已加载 owner，`ERR_KERNEL_UNKNOWN_OWNER`）；`PluginHost` 持有 `composition`，诊断转发到 kernel、`events` bridge 复用 `PluginKernel` observe-only 事件总线（避免第二套监听 ledger）；`activate(owner, (ctx) => …)` 自动创建并传入 owner scope；`uninstall` 顺序 cleanup → `composition.disposeOwner` → `kernel.disposeOwner`；激活失败、`dispose`、`syncOwners` 同步回滚组合层；`registry.ts` 增加 `ERR_KERNEL_SERVICE_FAILED` 错误码与 `hasOwner`。
+- **测试**：新增 `app/kernel/Composition.test.tsx` 10 项（effects 逆序/幂等/cleanup 异常隔离、owner 与 effect 上限、service 注入激活/移除级联/恢复、冲突/非法定义/factory 失败回滚、service 配额含 pending、typed events 与 listener 配额、snapshot 与诊断净化、host 共享生命周期与事件 bridge、激活失败/dispose/uninstall cleanup 失败回滚）。全量 `nsh check` 通过、`nsh build` 无 warning（615.2 KB js / 1.7 MB bytecode / 25 assets）、`nsh test` **245 项（244 通过 + 1 跳过 release 延迟基准）**。
+- **已知限制**：组合内核仅向扩展开放 services/effects 与事件桥接，尚无 sessions/terminals/transports/blocks/ai/trust/audit 业务命名空间与业务授权/审计事件；服务不支持 trusted owner 覆盖（同名一律冲突）；typed events 在 `PluginHost` 下复用 kernel 监听上限（每 owner 16 / 全局 64）。
+- **文档**：`app/README.md`、`docs/STATUS.md`、`docs/gtd/next-actions.md`、`docs/handoff/current.md`。
+
 ## 2026-12-30 — 🗂️ M4 活动栏后续：块历史持久化（跨重启快照）
 
 - **范围**：补齐活动栏块历史「仅内存、只覆盖存活会话」的已知限制，让已完成命令块经 NSH Storage 跨重启保留，并在历史视图/块详情中继续收藏、删除与记录 AI 解释；Web 远程会话仍待后续。

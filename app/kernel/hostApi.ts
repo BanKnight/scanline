@@ -17,6 +17,12 @@ import {
   type OwnerSpec,
   type UiContribution,
 } from "./registry";
+import {
+  CompositionKernel,
+  type CompositionContext,
+  type ServiceFactory,
+  type ServiceOptions,
+} from "./composition";
 
 export interface RegisterOptions {
   /** Trusted owners only; replaces the existing contribution (restored on dispose). */
@@ -49,9 +55,52 @@ export interface ExtensionApi {
   readonly diagnostics: {
     report(owner: string, message: string, level?: DiagnosticLevel): void;
   };
+  /**
+   * Composition layer (ADR 0002 §5): owner-scoped reversible effects and
+   * injectable services. Sharing the host lifecycle means uninstall / failed
+   * activation / dispose rolls these back together with the registry.
+   */
+  readonly services: {
+    effect(owner: string, fn: () => void | Disposer): Disposer;
+    provide<T>(
+      owner: string,
+      name: string,
+      value: T,
+      options?: ServiceOptions<T>,
+    ): Disposer;
+    provideFactory<T>(
+      owner: string,
+      name: string,
+      create: ServiceFactory<T>,
+      options?: ServiceOptions<T>,
+    ): Disposer;
+    get<T = unknown>(owner: string, name: string): T | undefined;
+  };
 }
 
-export function createExtensionApi(kernel: PluginKernel): ExtensionApi {
+function requireLoadedOwner(kernel: PluginKernel, owner: string): void {
+  if (!kernel.hasOwner(owner)) {
+    kernel.report(
+      owner,
+      "warn",
+      "service access from an unknown owner",
+      "ERR_KERNEL_UNKNOWN_OWNER",
+    );
+    throw new KernelError(
+      "ERR_KERNEL_UNKNOWN_OWNER",
+      `owner is not loaded: ${String(owner)}`,
+    );
+  }
+}
+
+function ensureScope(composition: CompositionKernel, owner: string): void {
+  if (!composition.hasScope(owner)) composition.scope(owner);
+}
+
+export function createExtensionApi(
+  kernel: PluginKernel,
+  composition: CompositionKernel = new CompositionKernel(),
+): ExtensionApi {
   return Object.freeze({
     version: KERNEL_API_VERSION,
     commands: Object.freeze({
@@ -87,6 +136,37 @@ export function createExtensionApi(kernel: PluginKernel): ExtensionApi {
         message: string,
         level: DiagnosticLevel = "info",
       ): void => kernel.report(owner, level, message),
+    }),
+    services: Object.freeze({
+      effect(owner: string, fn: () => void | Disposer): Disposer {
+        requireLoadedOwner(kernel, owner);
+        ensureScope(composition, owner);
+        return composition.effect(owner, fn);
+      },
+      provide<T>(
+        owner: string,
+        name: string,
+        value: T,
+        options?: ServiceOptions<T>,
+      ): Disposer {
+        requireLoadedOwner(kernel, owner);
+        ensureScope(composition, owner);
+        return composition.provide(owner, name, value, options);
+      },
+      provideFactory<T>(
+        owner: string,
+        name: string,
+        create: ServiceFactory<T>,
+        options?: ServiceOptions<T>,
+      ): Disposer {
+        requireLoadedOwner(kernel, owner);
+        ensureScope(composition, owner);
+        return composition.provideFactory(owner, name, create, options);
+      },
+      get<T = unknown>(owner: string, name: string): T | undefined {
+        requireLoadedOwner(kernel, owner);
+        return composition.get<T>(name);
+      },
     }),
   });
 }
@@ -143,13 +223,24 @@ interface LoadedExtension {
  */
 export class PluginHost {
   readonly kernel: PluginKernel;
+  readonly composition: CompositionKernel;
   readonly api: ExtensionApi;
   readonly lifecycle: LifecycleGate;
   private readonly loaded = new Map<string, LoadedExtension>();
 
-  constructor(kernel: PluginKernel = new PluginKernel()) {
+  constructor(kernel: PluginKernel = new PluginKernel(), composition?: CompositionKernel) {
     this.kernel = kernel;
-    this.api = createExtensionApi(kernel);
+    this.composition =
+      composition ??
+      new CompositionKernel({
+        report: (owner, level, message, code) =>
+          this.kernel.report(owner, level, message, code),
+        events: {
+          on: (owner, event, listener) => this.kernel.on(owner, event, listener),
+          emit: (event, payload) => this.kernel.emit(event, payload),
+        },
+      });
+    this.api = createExtensionApi(kernel, this.composition);
     this.lifecycle = new LifecycleGate();
   }
 
@@ -162,15 +253,21 @@ export class PluginHost {
     for (const owner of [...this.loaded.keys()]) {
       if (!next.has(owner)) this.loaded.delete(owner);
     }
-    return this.kernel.syncOwners(owners);
+    const removed = this.kernel.syncOwners(owners);
+    for (const owner of removed) this.composition.disposeOwner(owner);
+    return removed;
   }
 
   /**
-   * Activates one extension inside the serialized lifecycle gate. On failure
-   * the owner's residual registrations are rolled back, the failure is
-   * reported to diagnostics, and `false` is returned (never throws).
+   * Activates one extension inside the serialized lifecycle gate. The
+   * callback receives the owner's composition scope; on failure both the
+   * composition effects/services and the registry's residual registrations
+   * are rolled back, the failure is reported, and `false` is returned.
    */
-  async activate(owner: OwnerSpec, activate: () => ActivateResult): Promise<boolean> {
+  async activate(
+    owner: OwnerSpec,
+    activate: (ctx: CompositionContext) => ActivateResult,
+  ): Promise<boolean> {
     return this.lifecycle.run(async () => {
       if (this.loaded.has(owner.id)) {
         this.kernel.report(
@@ -183,14 +280,31 @@ export class PluginHost {
       }
       const owners = this.kernel.owners().filter((entry) => entry.id !== owner.id);
       this.kernel.syncOwners([...owners, owner]);
+      let ctx: CompositionContext;
       try {
-        const result = await activate();
+        ctx = this.composition.scope(owner.id);
+      } catch (cause) {
+        this.kernel.syncOwners(
+          this.kernel.owners().filter((entry) => entry.id !== owner.id),
+        );
+        this.kernel.report(
+          owner.id,
+          "error",
+          `activation failed: ${cause instanceof Error ? cause.message : String(cause)}`,
+          "ERR_KERNEL_ACTIVATE_FAILED",
+        );
+        return false;
+      }
+      try {
+        const result = await activate(ctx);
         const cleanup = typeof result === "function" ? result : undefined;
         this.loaded.set(owner.id, { id: owner.id, cleanup });
         return true;
       } catch (cause) {
-        // Activation failure: clear residual registrations and forget owner.
+        // Activation failure: clear residual composition/service state and
+        // registry registrations, then forget the owner.
         this.loaded.delete(owner.id);
+        this.composition.disposeOwner(owner.id);
         this.kernel.disposeOwner(owner.id);
         this.kernel.syncOwners(
           this.kernel.owners().filter((entry) => entry.id !== owner.id),
@@ -208,8 +322,8 @@ export class PluginHost {
 
   /**
    * Runs the extension's cleanup disposer (if any), then rolls back every
-   * registration and clears its settings. Cleanup errors are reported and
-   * never prevent the host rollback.
+   * composition effect/service and registry registration and clears its
+   * settings. Cleanup errors are reported and never prevent host rollback.
    */
   async uninstall(owner: string): Promise<boolean> {
     return this.lifecycle.run(async () => {
@@ -228,6 +342,7 @@ export class PluginHost {
           );
         }
       }
+      this.composition.disposeOwner(owner);
       this.kernel.disposeOwner(owner);
       this.kernel.syncOwners(
         this.kernel.owners().filter((item) => item.id !== owner),
@@ -241,13 +356,13 @@ export class PluginHost {
     return [...this.loaded.keys()];
   }
 
-  /** Best-effort cleanup of active extensions, then roll back the kernel. */
+  /** Best-effort cleanup of active extensions, then roll back both ledgers. */
   dispose(): void {
     for (const entry of this.loaded.values()) {
       if (entry.cleanup === undefined) continue;
       try {
         const result = entry.cleanup();
-        if (result !== undefined && typeof (result as PromiseLike<void>).then === "function") {
+        if (result !== undefined && typeof (result as PromiseLike<unknown>).then === "function") {
           void Promise.resolve(result).then(undefined, (cause: unknown) => {
             this.kernel.report(
               entry.id,
@@ -267,6 +382,7 @@ export class PluginHost {
       }
     }
     this.loaded.clear();
+    this.composition.dispose();
     this.kernel.dispose();
   }
 }

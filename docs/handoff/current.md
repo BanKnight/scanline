@@ -1,34 +1,32 @@
 # 当前状态（current.md — 滚动更新）
 
-> 最后更新：2026-12-30（M4 活动栏后续：块历史持久化；`nsh check`/`nsh build`/`nsh test` 235 项通过，提交推送 `main`；GTK 截图仍因本机 rustc SIGSEGV 未刷新）
+> 最后更新：2026-12-30（M4 特性 29 第二批：组合内核；`nsh check`/`nsh build`/`nsh test` 245 项通过，提交推送 `main`；GTK 截图仍因本机 rustc SIGSEGV 未刷新）
 
 ## 一句话状态
 
-M1、M2 Alpha B、M3 Alpha C、M4 Beta 特性 20/21/23、48px 活动栏与三目标视图、平台铺开首批、Android §7.6 容器与 `[keybar]` 配置、移动命令面板底部 sheet + Web 信任/审计持久化、特性 29 首批插件宿主内核与命令面板接入，以及本批 **块历史持久化（跨重启快照）** 已落地 `main`：
+M1、M2 Alpha B、M3 Alpha C、M4 Beta 特性 20/21/23、48px 活动栏与三目标视图、平台铺开首批、Android §7.6 容器与 `[keybar]` 配置、移动命令面板底部 sheet + Web 信任/审计持久化、特性 29 首批插件宿主内核/命令面板接入、块历史持久化，以及本批 **组合内核（Cordis 语义 effects/services/inject/typed events，与 Host API 共享生命周期）** 已落地 `main`：
 
-- **块历史持久化**：`app/terminal/historyStore.ts` 新增持久化记录模型（100 条 / output 4096 / command 1024 / title 160 / AI 解释 6000 / 512 KiB 上限，不可信 JSON 严格校验与去重）；`session.ts` 增加 `onBlocksChanged`；`workspace.ts` 每会话 `historyKey`、300ms debounce 快照与 dispose/关闭前 flush、异步合并、实时+持久化合并展示、`blockDetailEntry` 统一查询、收藏/删除/AI 解释支持持久化记录与失败警示；`BlockDetail`/`HistoryView` 接入；headless（无 `dataDir`）默认禁用持久化避免测试串扰。
-- **测试**：全量 `nsh test` **235 项（234 通过 + 1 跳过 release 延迟基准）**；`nsh build` 597.0 KB js / 1.6 MB bytecode / 25 assets。
+- **组合内核**：`app/kernel/composition.ts` 的 `CompositionKernel`/`CompositionScope` 提供 owner 作用域、幂等逆序 effects、带 `inject` 依赖的 services（pending→active、依赖丢失级联停用、恢复重新激活、factory 失败回滚）、typed events（错误隔离）、限额与有界诊断；`hostApi.ts` 的 `ExtensionApi` 增加 `services.{effect,provide,provideFactory,get}`，`PluginHost` 持有 `composition`、诊断与事件桥接复用 kernel 总线，`activate(owner, (ctx) => …)` 自动创建 scope，`uninstall`/激活失败/`dispose`/`syncOwners` 同步回滚组合层与 registry。
+- **测试**：全量 `nsh test` **245 项（244 通过 + 1 跳过 release 延迟基准）**；`nsh build` 615.2 KB js / 1.7 MB bytecode / 25 assets。
 
 ## 本 session 焦点
 
-- 块历史持久化（存储模型/不可信输入校验、workspace 生命周期与读回、BlockDetail/HistoryView、6 项单元测试 + 1 项真实 shell 重启 UI 测试）；全量门禁；文档同步；提交推送 `main`。（同 session 前两批：`[keybar]` TOML 配置 `f201515`、插件命令接入命令面板 `f616a7a`。）
+- 特性 29 第二批组合内核（`composition.ts`、Host API services 命名空间、PluginHost 生命周期整合、10 项新测试）；全量门禁；文档同步；提交推送 `main`。（同 session 前几批：块历史持久化 `9efd363`、插件命令接入命令面板 `f616a7a`、`[keybar]` TOML 配置 `f201515`。）
 
 ## 关键决策 / 限制
 
-- 历史持久化仅快照已完成（`done`）块，运行中块不落盘；持久化 output 截断 4096 字符并标记 `outputTruncated`；`block.id` 使用负数合成 id，面板 id 为 `history-<historyKey>`，不会与 live 面板/审计块 id 冲突。
-- 默认持久化：web（NSH Storage）与有 `dataDir` 的原生宿主启用；headless 测试 `process.dataDir === null` 时禁用，防止测试间串扰（探针确认测试环境 `dataDir` 为 null）。
-- 异步读在启动期快照已产生时合并：按 `historyKey + sourceBlockId` 去重，id 冲突重编号；实时会话存在时历史视图不展示其持久化副本。
-- 存储 JSON 视为不可信：校验版本/数组、负数 id、`historyKey` 正则、正整数 sourceBlockId、origin/decision 枚举、有限时间戳、字段类型；非法/重复丢弃；超量超字节丢最旧。
-- 读写失败只置 `historyStorageFailed` 并显示 `history-storage-warning`，内存历史与操作继续可用。
-- Web 块历史存 localStorage 明文（按源、5 MB 配额、512 KiB 上限），无 0600 文件保护。
-- 仍未做：物理键盘自动隐藏键位栏、键位集编辑器 push 页与写回 TOML（需 `nsh.json` `fs.write` 与安全写回）、双击 Tab 返回/长按/边缘滑返手势；Web 远程会话（WebSocket/SSH）；设置页双栏编辑；主机库/密钥库（特性 26）；iOS §7.0。
-- **GTK 截图阻塞**：本机 rustc 1.101.0 对非平凡程序确定性 SIGSEGV；`nsh check`/`nsh build`/`nsh test` 不受影响，但 GTK Xvfb 宿主重编失败；`docs/screenshots/` 保留上一批 20 GTK + 1 Web 截图。本批 HistoryView 仅增加失败警示条件分支（失败时可见），默认渲染未变，未刷新截图。未擅自重装工具链。
+- 组合内核与 registry 共用一套 owner 生命周期：`PluginHost` 在 `activate` 中创建 scope 并把 `ctx` 传给激活回调；`uninstall` 先跑扩展 cleanup，再 `composition.disposeOwner`，再 `kernel.disposeOwner`；激活失败/dispose/syncOwners 同理。
+- `PluginHost` 下组合内核不维护第二套事件总线：`ctx.on`/`ctx.emit` 经 events bridge 走 `PluginKernel` 的 observe-only 事件（监听上限仍为 kernel 的每 owner 16 / 全局 64）；独立 `CompositionKernel` 使用自己的 listener ledger（每 owner 16 / 全局 64）。
+- 服务同名全局唯一，不支持 trusted owner 覆盖；依赖缺失时 pending 并占用配额，依赖恢复后自动重新激活；`create(deps)` 收到冻结的依赖表；服务 `dispose` 在依赖丢失停用或 owner 回滚时调用。
+- 组合内核尚未暴露 sessions/terminals/transports/blocks/ai/trust/audit 业务命名空间与业务授权/审计事件；owner 仍只是归属/诊断标签（同 VM 可伪造）。
+- 仍未做：物理键盘自动隐藏键位栏、键位集编辑器 push 页与写回 TOML、触控手势；Web 远程会话（WebSocket/SSH）；设置页双栏编辑；主机库/密钥库（特性 26）；iOS §7.0；扩展加载/禁用/重载 UI 与安全模式、`nshpkg` 安装与第一方迁移。
+- **GTK 截图阻塞**：本机 rustc 1.101.0 对非平凡程序确定性 SIGSEGV；`nsh check`/`nsh build`/`nsh test` 不受影响，但 GTK Xvfb 宿主重编失败；`docs/screenshots/` 保留上一批 20 GTK + 1 Web 截图。本批为纯内核/API 改动，无界面变化，无需刷新截图。未擅自重装工具链。
 
 ## 进度
 
-- **已完成**：块历史持久化（提交推送 `main`）；此前插件命令接入命令面板（`f616a7a`）、`[keybar]` TOML 配置（`f201515`）；全量门禁；文档同步。
+- **已完成**：特性 29 组合内核（提交推送 `main`）；此前块历史持久化（`9efd363`）、插件命令接入命令面板（`f616a7a`）、`[keybar]` TOML 配置（`f201515`）；全量门禁；文档同步。
 - **进行中**：无。
-- **待办**：见 `docs/gtd/next-actions.md`（平台铺开收尾：macOS/zsh、Android APK/真机与未映射细节、Web 远程会话；特性 29 后续批次；活动栏后续：设置编辑/配置写能力、主机库/密钥库特性 26）。
+- **待办**：见 `docs/gtd/next-actions.md`（平台铺开收尾：macOS/zsh、Android APK/真机与未映射细节、Web 远程会话；特性 29 后续批次：业务授权/审计、扩展加载与管理 UI、UI slot/events/settings 接入、第一方迁移；活动栏后续：设置编辑/配置写能力、主机库/密钥库特性 26）。
 
 ## 阻塞 / 风险 / 环境坑
 
@@ -41,19 +39,19 @@ M1、M2 Alpha B、M3 Alpha C、M4 Beta 特性 20/21/23、48px 活动栏与三目
 
 ## 易丢的关键上下文
 
-- 本批修改 `app/terminal/session.ts`、`app/terminal/workspace.ts`、`app/terminal/BlockDetail.tsx`、`app/terminal/HistoryView.tsx`、`app/locales/app.yml`；新增 `app/terminal/historyStore.ts`、`app/terminal/HistoryStorage.test.tsx`、`app/terminal/HistoryPersistFixture.tsx`、`app/terminal/HistoryUi.test.tsx`；文档 README/STATUS/GTD/changelog。
-- 测试夹具模式：`HistoryPersistFixture.tsx` 模块级内存 `HistoryPersistence`，第一次 workspace 捕获真实 shell 块后 `fixture-restart` dispose 并创建新 workspace 读回；`HistoryUi.test.tsx` 通过 `"Open block details: echo PERSISTED"` 按可访问名打开持久化块详情。
-- 关键 API：`workspace.historyEntries()`、`workspace.blockDetailEntry(panelId, blockId)`、`workspace.historyStorageFailed`；`historyPanelId(key)` / `historyKeyFromPanelId(panelId)`；`defaultHistoryPersistence()` 在 headless 返回 `null`。
+- 本批新增 `app/kernel/composition.ts`、`app/kernel/Composition.test.tsx`；修改 `app/kernel/hostApi.ts`（`ExtensionApi.services`、`PluginHost.composition`、activate ctx、回滚顺序）、`app/kernel/registry.ts`（`ERR_KERNEL_SERVICE_FAILED`、`hasOwner`）；文档 README/STATUS/GTD/changelog/handoff。
+- 关键 API：`new CompositionKernel({ report?, events? })`、`composition.scope(owner)`、`ctx.effect(fn)`、`ctx.provide(name, value, { inject?, dispose? })`、`ctx.provideFactory(name, create, { inject?, dispose? })`、`ctx.get(name)`、`ctx.on/emit`、`composition.snapshot()/diagnostics()/disposeOwner()/dispose()`；`ExtensionApi.services`；`PluginHost.composition`。
+- 测试重点：`Composition.test.tsx` 覆盖 effects、依赖级联、factory 回滚、配额、事件隔离、host 生命周期（cleanup → composition → kernel）与事件 bridge。
 
 ## 下一步
 
 1. 环境修复后重跑 GTK 截图 `.visual/Capture.test.tsx` 并打开查看/同步 `docs/screenshots/`。
 2. 按 `docs/gtd/next-actions.md`「M4 第二步 · 平台铺开收尾」：macOS/zsh、Android APK/真机与未映射细节（物理键盘隐藏键位栏、键位集编辑器 push 页/写回 TOML、触控手势）、Web 远程会话（SSH/WebSocket）。
-3. 特性 29 后续批次：组合内核 Cordis、业务授权/审计命名空间、扩展加载与管理 UI、UI slot/events/settings 接入视图、第一方迁移。
+3. 特性 29 后续批次：业务授权/审计命名空间（sessions/terminals/transports/blocks/ai/trust/audit）、扩展加载与禁用/重载/安全模式/插件管理 UI、`nshpkg`、UI slot/events/settings 接入视图、第一方迁移。
 4. 活动栏后续：设置页页内编辑（配置写能力）、主机库/密钥库（特性 26）。
 5. 发布前再议：Windows 真机验收与打包、app id 定案。
 
-_最后更新：2026-12-30 · 触发原因：阶段收尾（块历史持久化完成，/handoff save）_
+_最后更新：2026-12-30 · 触发原因：阶段收尾（特性 29 组合内核完成，/handoff save）_
 
 ## 提醒
 - 守 AGENTS.md 全局底线；开干前看 docs/gtd/next-actions.md，现状看 docs/STATUS.md。

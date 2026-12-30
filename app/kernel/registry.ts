@@ -37,7 +37,8 @@ export type KernelErrorCode =
   | "ERR_KERNEL_CONFLICT"
   | "ERR_KERNEL_UNTRUSTED_REPLACE"
   | "ERR_KERNEL_LIMIT"
-  | "ERR_KERNEL_REENTRANT";
+  | "ERR_KERNEL_REENTRANT"
+  | "ERR_KERNEL_SERVICE_FAILED";
 
 export class KernelError extends Error {
   readonly code: KernelErrorCode;
@@ -228,6 +229,11 @@ export class PluginKernel {
   /** Whether an owner may replace another owner's contribution. */
   isTrusted(owner: string): boolean {
     return this.knownOwners.get(owner) === true;
+  }
+
+  /** Whether an owner is currently loaded. */
+  hasOwner(owner: string): boolean {
+    return this.knownOwners.has(owner);
   }
 
   /**
