@@ -3,6 +3,19 @@
 > 项目变更 / 交付 / 规则进化的**唯一流水账**（倒序追加）。
 > 当前状态快照见 [STATUS.md](STATUS.md)；待办见 [gtd/next-actions.md](gtd/next-actions.md)；会话交接见 [handoff/current.md](handoff/current.md)。
 
+## 2026-12-30 — 🛡️ M4 特性 29 第三批：业务授权与审计原语
+
+- **范围**：按 [ADR 0002 §3](decisions/0002-plugin-host-contract.md) 补齐「敏感调用按 owner + 操作 + 资源检查并记录审计」的 TSX 宿主层原语；实际业务命名空间（sessions/terminals/… 的宿主操作）与审批/信任审计链路接入仍待后续批次。
+- **`app/kernel/authorization.ts`（新）**：
+  - 命名空间 `sessions`/`terminals`/`transports`/`blocks`/`ai`/`trust`/`audit`/`plugins`，能力名 `namespace.action`；owner 沿用 64 字符正则；资源非空 ≤160 且禁止控制/不可见字符；上下文 `session`/`block` 净化截断。
+  - 策略按 `owner + capability + resource`（省略资源表示通配）存显式 `allow`/`deny`，每 owner 32 / 全局 128，更新已有键不占配额；`allow`/`deny`/`setPolicy`/`clearPolicy`/`clearOwner`/`policiesList` 仅宿主/用户侧可用。
+  - `check(owner, capability, resource?, context?)` 永不抛错，返回 `{allowed, decision, reason}`：非法输入 `invalid`、未加载 owner `unknown-owner`（可注入 `ownerExists`）、精确/通配中存在 deny 即 `policy-deny`（deny 优先于 allow）、否则存在 allow 为 `policy-allow`、否则默认拒绝 `default-deny`。
+  - 每次决策写入 200 条有界审计环：`{id, at, owner, capability, resource?, decision, reason, session?, block?}`（去除控制/不可见字符并截断）；`audit(owner?)` 返回副本，`clearAudit(owner?)` 可清理；策略变更经可选 `report` 写诊断（`ERR_KERNEL_AUTHORIZATION_POLICY`）。
+- **Host 接入**（`app/kernel/hostApi.ts`）：`ExtensionApi` 增加冻结 `authorization.check(owner, capability, resource?, context?)`（先校验 owner 已加载，否则 `ERR_KERNEL_UNKNOWN_OWNER`）；`PluginHost` 持有 `authorization`（`ownerExists` 指向 `kernel.hasOwner`），`uninstall` 与 `syncOwners` 移除 owner 时 `clearOwner`（审计保留），`dispose` 清理策略与审计。
+- **测试**：新增 `app/kernel/Authorization.test.tsx` 4 项（策略输入校验与每 owner/全局配额、默认拒绝/显式允许/deny 优先级/清除策略与决策审计、资源精确与通配匹配/未知 owner/非法检查/净化与有界审计、host 暴露检查/审计与生命周期清理）。全量 `nsh check` 通过、`nsh build` 无 warning（624.1 KB js / 1.7 MB bytecode / 25 assets）、`nsh test` **249 项（248 通过 + 1 跳过 release 延迟基准）**。
+- **已知限制**：策略与审计仅存内存（未持久化）；尚无敏感业务命名空间的实际宿主操作调用 `check`，也未接入 workspace 信任审计/审批链路；owner 仍是自报归属标签（同 VM 可伪造）。
+- **文档**：`app/README.md`、`docs/STATUS.md`、`docs/gtd/next-actions.md`、`docs/handoff/current.md`。
+
 ## 2026-12-30 — 🧩 M4 特性 29 第二批：组合内核（effects / services / inject / typed events）
 
 - **范围**：按 [ADR 0002 §5](decisions/0002-plugin-host-contract.md) 落地 Cordis 语义组合内核，与 `PluginHost` / `ExtensionApi` 共享同一 owner 生命周期；业务授权/审计命名空间、扩展加载与管理 UI、第一方迁移仍待后续批次。

@@ -23,6 +23,11 @@ import {
   type ServiceFactory,
   type ServiceOptions,
 } from "./composition";
+import {
+  AuthorizationKernel,
+  type AuthorizationContext,
+  type AuthorizationResult,
+} from "./authorization";
 
 export interface RegisterOptions {
   /** Trusted owners only; replaces the existing contribution (restored on dispose). */
@@ -76,6 +81,20 @@ export interface ExtensionApi {
     ): Disposer;
     get<T = unknown>(owner: string, name: string): T | undefined;
   };
+  /**
+   * Business authorization check (ADR 0002 §3). Default deny; every decision
+   * is recorded in the host authorization audit ring. Host operations must
+   * call this before touching sensitive resources — the check itself does not
+   * grant anything.
+   */
+  readonly authorization: {
+    check(
+      owner: string,
+      capability: string,
+      resource?: string,
+      context?: AuthorizationContext,
+    ): AuthorizationResult;
+  };
 }
 
 function requireLoadedOwner(kernel: PluginKernel, owner: string): void {
@@ -100,6 +119,7 @@ function ensureScope(composition: CompositionKernel, owner: string): void {
 export function createExtensionApi(
   kernel: PluginKernel,
   composition: CompositionKernel = new CompositionKernel(),
+  authorization: AuthorizationKernel = new AuthorizationKernel(),
 ): ExtensionApi {
   return Object.freeze({
     version: KERNEL_API_VERSION,
@@ -168,6 +188,17 @@ export function createExtensionApi(
         return composition.get<T>(name);
       },
     }),
+    authorization: Object.freeze({
+      check(
+        owner: string,
+        capability: string,
+        resource?: string,
+        context?: AuthorizationContext,
+      ): AuthorizationResult {
+        requireLoadedOwner(kernel, owner);
+        return authorization.check(owner, capability, resource, context);
+      },
+    }),
   });
 }
 
@@ -224,11 +255,16 @@ interface LoadedExtension {
 export class PluginHost {
   readonly kernel: PluginKernel;
   readonly composition: CompositionKernel;
+  readonly authorization: AuthorizationKernel;
   readonly api: ExtensionApi;
   readonly lifecycle: LifecycleGate;
   private readonly loaded = new Map<string, LoadedExtension>();
 
-  constructor(kernel: PluginKernel = new PluginKernel(), composition?: CompositionKernel) {
+  constructor(
+    kernel: PluginKernel = new PluginKernel(),
+    composition?: CompositionKernel,
+    authorization?: AuthorizationKernel,
+  ) {
     this.kernel = kernel;
     this.composition =
       composition ??
@@ -240,7 +276,12 @@ export class PluginHost {
           emit: (event, payload) => this.kernel.emit(event, payload),
         },
       });
-    this.api = createExtensionApi(kernel, this.composition);
+    this.authorization =
+      authorization ??
+      new AuthorizationKernel({
+        ownerExists: (owner) => this.kernel.hasOwner(owner),
+      });
+    this.api = createExtensionApi(kernel, this.composition, this.authorization);
     this.lifecycle = new LifecycleGate();
   }
 
@@ -254,7 +295,10 @@ export class PluginHost {
       if (!next.has(owner)) this.loaded.delete(owner);
     }
     const removed = this.kernel.syncOwners(owners);
-    for (const owner of removed) this.composition.disposeOwner(owner);
+    for (const owner of removed) {
+      this.composition.disposeOwner(owner);
+      this.authorization.clearOwner(owner);
+    }
     return removed;
   }
 
@@ -344,6 +388,7 @@ export class PluginHost {
       }
       this.composition.disposeOwner(owner);
       this.kernel.disposeOwner(owner);
+      this.authorization.clearOwner(owner);
       this.kernel.syncOwners(
         this.kernel.owners().filter((item) => item.id !== owner),
       );
@@ -383,6 +428,7 @@ export class PluginHost {
     }
     this.loaded.clear();
     this.composition.dispose();
+    this.authorization.dispose();
     this.kernel.dispose();
   }
 }
