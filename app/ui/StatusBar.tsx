@@ -1,7 +1,14 @@
-import { computed, horizontalSizeClass, Text, View } from "nsh";
+import {
+  computed,
+  horizontalSizeClass,
+  Text,
+  View,
+  type Accessor,
+} from "nsh";
 import { t, type TranslationKey } from "nsh/i18n";
 
 import { aiProviderName } from "../ai/client";
+import type { PluginStatusItem, StatusSlotTone } from "../kernel/uiSlots";
 import type { CrtTheme } from "../settings/config";
 
 export type SessionStatus = "starting" | "running" | "exited" | "failed";
@@ -66,6 +73,12 @@ export interface StatusBarProps {
   agent?: AgentStatus | null;
   /** Opens the Agent activity radar. */
   onAgentPress?: () => void;
+  /** Plugin status-strip contributions from the `status.left` slot. */
+  pluginLeft?: PluginStatusItem[];
+  /** Plugin status-strip contributions from the `status.right` slot. */
+  pluginRight?: PluginStatusItem[];
+  /** Runs the command behind a clickable plugin status item. */
+  onPluginItemPress?: (item: PluginStatusItem) => void;
 }
 
 const STATUS: Record<SessionStatus, { dot: string; labelKey: TranslationKey }> = {
@@ -83,8 +96,51 @@ const THEME_LABEL: Record<CrtTheme, TranslationKey> = {
 
 const isRegular = () => horizontalSizeClass() === "regular";
 
+const PLUGIN_TONE_CLASS: Record<StatusSlotTone, string> = {
+  default: "text-ink-2",
+  accent: "text-primary",
+  warning: "text-warning-text",
+  danger: "text-danger-text",
+};
+
+function PluginStatusPill(props: {
+  item: Accessor<PluginStatusItem>;
+  onPress?: (item: PluginStatusItem) => void;
+}) {
+  const clickable = computed(() => props.item().commandId !== undefined);
+  const toneClass = computed(() => PLUGIN_TONE_CLASS[props.item().tone]);
+  const tooltip = computed(() => props.item().tooltip ?? props.item().label);
+  return (
+    <View
+      role={clickable() ? "button" : undefined}
+      accessibilityLabel={tooltip()}
+      testID={`status-plugin-${props.item().id}`}
+      onPress={
+        clickable() ? () => props.onPress?.(props.item()) : undefined
+      }
+      class={`shrink-0 flex-row items-center rounded-(--r-seg) ${clickable() ? "px-1.5 py-0.5 hover:bg-tint active:bg-fill-search transition-colors duration-[120ms] motion-reduce:transition-none" : ""}`}
+      style={{ minWidth: 0 }}
+    >
+      <Text
+        class={`truncate text-(length:--text-caption) ${toneClass()}`}
+        style={{ minWidth: 0 }}
+      >
+        {props.item().label}
+      </Text>
+    </View>
+  );
+}
+
 /** Bottom status strip: session state at the left, PTY size at the right. */
 export function StatusBar(props: StatusBarProps) {
+  const pluginLeft = computed(() => {
+    const items = props.pluginLeft ?? [];
+    return isRegular() ? items : items.slice(0, 1);
+  });
+  const pluginRight = computed(() => {
+    const items = props.pluginRight ?? [];
+    return isRegular() ? items : items.slice(0, 1);
+  });
   const completionLabel = computed(() => {
     const completion = props.completion;
     if (completion === null || completion === undefined) return "";
@@ -236,6 +292,11 @@ export function StatusBar(props: StatusBarProps) {
             </Text>
           </View>
         </If>
+        <Each of={pluginLeft()} key={(item) => item.id}>
+          {(item) => (
+            <PluginStatusPill item={item} onPress={props.onPluginItemPress} />
+          )}
+        </Each>
         <If when={completionLabel().length > 0}>
           <Text
             class="truncate text-(length:--text-caption) text-ink-2"
@@ -248,6 +309,11 @@ export function StatusBar(props: StatusBarProps) {
         </If>
       </View>
       <View class="shrink-0 flex-row items-center gap-3">
+        <Each of={pluginRight()} key={(item) => item.id}>
+          {(item) => (
+            <PluginStatusPill item={item} onPress={props.onPluginItemPress} />
+          )}
+        </Each>
         <If when={(props.viewLabel ?? "").length === 0 && isRegular() && aiLabel().length > 0}>
           <Text
             class="text-(length:--text-caption) text-ink-2"

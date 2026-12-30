@@ -59,6 +59,11 @@ import {
 } from "./search";
 import { TerminalSession } from "./session";
 import { PluginHost } from "../kernel/hostApi";
+import {
+  readStatusSlots,
+  runStatusItem,
+  type PluginStatusItem,
+} from "../kernel/uiSlots";
 import { defaultTrustPersistence } from "./trustStorage";
 import {
   allowlistPatternForCommand,
@@ -226,6 +231,30 @@ function isPromiseLike<T>(value: T | Promise<T>): value is Promise<T> {
   );
 }
 
+function sameStatusItems(
+  a: readonly PluginStatusItem[],
+  b: readonly PluginStatusItem[],
+): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    const left = a[i]!;
+    const right = b[i]!;
+    if (
+      left.slot !== right.slot ||
+      left.id !== right.id ||
+      left.owner !== right.owner ||
+      left.order !== right.order ||
+      left.label !== right.label ||
+      left.tone !== right.tone ||
+      left.commandId !== right.commandId ||
+      left.tooltip !== right.tooltip
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export interface TerminalWorkspaceOptions {
   /** Overrides the native TrustStore (tests); `null` disables persistence. */
   trustPersistence?: TrustPersistence | null;
@@ -320,6 +349,10 @@ export class TerminalWorkspace {
   private readonly workspaceId = `ws${++workspaceSeq}`;
   /** Host-owned plugin kernel (M4 feature 29); the built-in core owner is preloaded. */
   readonly plugins = new PluginHost();
+  /** Declarative status-strip contributions read from the plugin registry. */
+  readonly pluginStatusLeft = signal<PluginStatusItem[]>([]);
+  readonly pluginStatusRight = signal<PluginStatusItem[]>([]);
+  private unsubscribePluginUi: (() => void) | null = null;
   private readonly trustPersistence: TrustPersistence | null;
   private readonly historyPersistence: HistoryPersistence | null;
   private readonly sessionHistoryKeys = new Map<string, string>();
@@ -366,6 +399,10 @@ export class TerminalWorkspace {
 
   constructor(options: TerminalWorkspaceOptions = {}) {
     this.plugins.syncOwners([{ id: "core", trusted: true }]);
+    this.unsubscribePluginUi = this.plugins.kernel.subscribe(() =>
+      this.refreshPluginStatus(),
+    );
+    this.refreshPluginStatus();
     this.trustPersistence =
       options.trustPersistence === undefined
         ? defaultTrustPersistence()
@@ -2561,10 +2598,17 @@ export class TerminalWorkspace {
     this.clearTrustToast();
     this.resetGhost();
     this.clearPasteConfirm();
-    for (const session of this.sessions.values()) session.dispose();
+    for (const session of this.sessions.values()) {
+      this.plugins.kernel.emit("session.disconnect", { session: session.id });
+      session.dispose();
+    }
     this.sessions.clear();
     this.panelSessions.clear();
     this.sessionHistoryKeys.clear();
+    if (this.unsubscribePluginUi !== null) {
+      this.unsubscribePluginUi();
+      this.unsubscribePluginUi = null;
+    }
     this.plugins.dispose();
     this.inputGateKeys.clear();
   }
@@ -2694,6 +2738,48 @@ export class TerminalWorkspace {
     this.dismissedGhostLine = "";
   }
 
+  private refreshPluginStatus() {
+    if (this.disposed) return;
+    const next = readStatusSlots(this.plugins.kernel);
+    if (!sameStatusItems(this.pluginStatusLeft(), next.left)) {
+      this.pluginStatusLeft.set(next.left);
+    }
+    if (!sameStatusItems(this.pluginStatusRight(), next.right)) {
+      this.pluginStatusRight.set(next.right);
+    }
+  }
+
+  /** Runs the command behind a status-strip contribution. */
+  async runPluginStatusItem(item: PluginStatusItem): Promise<boolean> {
+    if (this.disposed) return false;
+    return runStatusItem(this.plugins.kernel, item);
+  }
+
+  /**
+   * Observe-only block event (ADR 0002 §5): emitted after the session's
+   * throttled block revision, with only identity/state metadata — never
+   * output, command text or per-byte/per-frame data.
+   */
+  private emitTerminalBlock(sessionId: string) {
+    if (this.disposed) return;
+    const session = this.sessions.get(sessionId);
+    if (session === undefined) return;
+    const recent = session.recentBlocks(4);
+    for (let index = recent.length - 1; index >= 0; index -= 1) {
+      const block = recent[index]!;
+      if (block.state !== "running" && block.state !== "done") continue;
+      this.plugins.kernel.emit("terminal.block", {
+        session: sessionId,
+        block: {
+          id: block.id,
+          state: block.state,
+          exitCode: block.exitCode,
+        },
+      });
+      return;
+    }
+  }
+
   private createSession(): string {
     this.sessionSeq += 1;
     const id = `s${this.sessionSeq}`;
@@ -2704,9 +2790,13 @@ export class TerminalWorkspace {
         onAgentAsk: (sessionId, command, inBand) =>
           this.handleAgentAsk(sessionId, command, inBand),
         onTokens: (count) => this.addAgentTokens(count),
-        onBlocksChanged: () => this.scheduleHistoryPersist(),
+        onBlocksChanged: (sessionId) => {
+          this.scheduleHistoryPersist();
+          this.emitTerminalBlock(sessionId);
+        },
       }),
     );
+    this.plugins.kernel.emit("session.connect", { session: id });
     return id;
   }
 
@@ -2797,6 +2887,7 @@ export class TerminalWorkspace {
     this.sessions.delete(sessionId);
     this.sessionHistoryKeys.delete(sessionId);
     session?.dispose();
+    this.plugins.kernel.emit("session.disconnect", { session: sessionId });
     this.scheduleHistoryPersist();
   }
 

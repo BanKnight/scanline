@@ -368,6 +368,8 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
     if (ai.provider === null) return null;
     return { provider: ai.provider, local: isLocalAiConfig(ai) };
   });
+  const pluginStatusLeft = computed(() => workspace.pluginStatusLeft());
+  const pluginStatusRight = computed(() => workspace.pluginStatusRight());
   const completionStatus = computed<CompletionStatus | null>(() => {
     if (
       workspace.ghostPanel() !== workspace.focusedPanel() ||
@@ -511,6 +513,11 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
         viewLabel={viewLabel()}
         agent={agentStatus()}
         onAgentPress={() => workspace.toggleAgentRadar()}
+        pluginLeft={pluginStatusLeft()}
+        pluginRight={pluginStatusRight()}
+        onPluginItemPress={(item) => {
+          void workspace.runPluginStatusItem(item);
+        }}
       />
       <If when={mobile}>
         <MobileTabBar workspace={workspace} />

@@ -176,8 +176,27 @@ export class PluginKernel {
   private readonly listeners = new Map<string, ListenerEntry[]>();
   private readonly settings = new Map<string, string>();
   private readonly diagnosticsList: Diagnostic[] = [];
+  private readonly changeListeners = new Set<() => void>();
   private uiSeq = 0;
   private listenerSeq = 0;
+
+  /**
+   * Subscribes to registry mutations (UI slots, commands, settings, owner
+   * disposal) so host views can re-read declarative contributions. Internal
+   * host hook; listener errors are isolated and never break the registry.
+   */
+  subscribe(listener: () => void): Disposer {
+    if (typeof listener !== "function") {
+      throw new KernelError("ERR_KERNEL_INVALID", "change listener is not callable");
+    }
+    this.changeListeners.add(listener);
+    let done = false;
+    return () => {
+      if (done) return;
+      done = true;
+      this.changeListeners.delete(listener);
+    };
+  }
 
   /**
    * Reconciles the loaded owner set (ADR 0002 §1/§2). Owners no longer in
@@ -215,6 +234,7 @@ export class PluginKernel {
     for (const id of removed) this.disposeOwner(id);
     this.knownOwners.clear();
     for (const [id, trusted] of next) this.knownOwners.set(id, trusted);
+    this.notifyChange();
     return removed;
   }
 
@@ -321,6 +341,7 @@ export class PluginKernel {
       registration,
     };
     this.commands.set(def.id, entry);
+    this.notifyChange();
     return this.makeDisposer(registration);
   }
 
@@ -419,6 +440,7 @@ export class PluginKernel {
       seq: ++this.uiSeq,
       registration,
     });
+    this.notifyChange();
     return this.makeDisposer(registration);
   }
 
@@ -457,6 +479,7 @@ export class PluginKernel {
       this.listeners.set(event, list);
     }
     list.push({ owner, listener, registration });
+    this.notifyChange();
     return this.makeDisposer(registration);
   }
 
@@ -528,6 +551,7 @@ export class PluginKernel {
       this.newRegistration(owner, "setting", key);
     }
     this.settings.set(mapKey, value);
+    this.notifyChange();
   }
 
   removeSetting(owner: string, key: string): boolean {
@@ -543,6 +567,7 @@ export class PluginKernel {
       this.disposeRegistration(registration);
     } else {
       this.settings.delete(mapKey);
+      this.notifyChange();
     }
     return true;
   }
@@ -605,6 +630,16 @@ export class PluginKernel {
   }
 
   // ---- Internals ----
+
+  private notifyChange(): void {
+    for (const listener of [...this.changeListeners]) {
+      try {
+        listener();
+      } catch {
+        // Registry observers must never break registration or rollback.
+      }
+    }
+  }
 
   private requireOwner(owner: string): void {
     if (typeof owner !== "string" || !OWNER_ID.test(owner)) {
@@ -707,6 +742,7 @@ export class PluginKernel {
       if (next.length === 0) this.ledger.delete(owner);
       else this.ledger.set(owner, next);
     }
+    this.notifyChange();
   }
 
   private clearSettings(owner: string): void {
@@ -723,6 +759,7 @@ export class PluginKernel {
     }
     if (remaining.length === 0) this.ledger.delete(owner);
     else this.ledger.set(owner, remaining);
+    this.notifyChange();
   }
 
   private checkOwnerLimit(

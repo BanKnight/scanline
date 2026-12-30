@@ -3,6 +3,17 @@
 > 项目变更 / 交付 / 规则进化的**唯一流水账**（倒序追加）。
 > 当前状态快照见 [STATUS.md](STATUS.md)；待办见 [gtd/next-actions.md](gtd/next-actions.md)；会话交接见 [handoff/current.md](handoff/current.md)。
 
+## 2026-12-30 — 🧩 M4 特性 29 第五批：UI slot 与 observe-only 事件接入视图
+
+- **范围**：让插件贡献的 `status.left` / `status.right` UI slot 由真实状态栏渲染，并让宿主会话/块生命周期以最小元数据事件通知订阅扩展；不改变逐字节/逐帧热路径，不引入 settings 消费或插件管理 UI。
+- **`app/kernel/registry.ts`**：新增 `subscribe(listener)`（返回幂等取消函数；注册 command/UI/listener、settings 变更、释放注册、owner 对账后通知宿主视图；listener 抛错隔离，不影响注册/回滚）。
+- **`app/kernel/uiSlots.ts`（新）**：`STATUS_SLOTS`、`UI_SLOT_LIMITS`（每 slot 4 项、label 48、tooltip 96）、`StatusSlotTone`、`PluginStatusItem`、`readStatusSlot(s)` 与 `runStatusItem(kernel, item)`。声明式 `data` 契约 `{ label, tone?, commandId?, tooltip? }`：去除控制/不可见字符、压缩空白、截断；未知/非法数据项跳过；tone 仅 `default`/`accent`/`warning`/`danger`；`commandId` 仅在其 command 当前存在于内核时保留。
+- **`app/terminal/workspace.ts`**：构造时订阅内核维护 `pluginStatusLeft` / `pluginStatusRight` 响应式信号（值相等时避免重复 set），提供 `runPluginStatusItem(item)`；`createSession`/`forgetPanel`/`dispose` 发 `session.connect` / `session.disconnect`（`{ session }`）；会话 80ms 节流块 revision 后发 `terminal.block`（`{ session, block: { id, state, exitCode } }`，仅 running/done，不含 command 文本与 output）。事件只在粗粒度生命周期/块 revision 触发，不进逐字节/逐帧路径；listener 错误由内核隔离记诊断。
+- **`app/ui/StatusBar.tsx` / `app/terminal/TerminalScreen.tsx`**：状态栏渲染左右插件 pill（语义 token tone、无命令时为 `role="status"`/有命令时为 `role="button"`、点按执行 `runPluginStatusItem`、tooltip 进 accessibilityLabel、compact 每 slot 最多 1 项、testID `status-plugin-<id>`）；贡献移除/禁用后随内核通知自动消失。
+- **测试**：`app/kernel/UiSlots.test.tsx` 2 项（声明式数据净化/排序/上限/现存命令校验/执行、变更订阅通知与异常隔离）、`app/terminal/PluginUi.test.tsx` 2 项（workspace 响应式状态栏贡献与命令、会话生命周期事件）、`app/terminal/PluginSlotFixture.tsx` + `app/terminal/PluginSlotUi.test.tsx` 1 项（状态栏渲染/点击运行/移除隐藏、terminal.block 仅元数据）。全量 `nsh check` 通过、`nsh build` 无 warning（631.8 KB js / 1.7 MB bytecode / 25 assets）、`nsh test` **259 项（258 通过 + 1 跳过 release 延迟基准）**。
+- **已知限制**：仅 left/right 状态栏 slot；事件为最小元数据（块内容读取需后续授权命名空间）；settings 尚未在设置页消费；无插件管理 UI；GTK 截图仍因本机 rustc 1.101.0 SIGSEGV 未刷新（UI 改动仅 headless/UI 测试验证）。
+- **文档**：`app/README.md`、`docs/STATUS.md`、`docs/gtd/next-actions.md`、`docs/handoff/current.md`。
+
 ## 2026-12-30 — 🧰 M4 特性 29 第四批：扩展管理（enable / disable / reload / 安全模式）
 
 - **范围**：补齐宿主侧扩展目录与生命周期状态机，支持启用/禁用/重载/卸载与安全模式（ADR 0002 §2/§6）；NSH `Extensions` 磁盘加载、`nshpkg` 安装与插件管理 UI 仍待后续批次。
