@@ -6,16 +6,23 @@
 //! in the native module instead of TSX so the app needs no `fs.write`
 //! capability.
 
+#[cfg(not(target_arch = "wasm32"))]
 use std::fs::{self, OpenOptions};
+#[cfg(not(target_arch = "wasm32"))]
 use std::io::{self, ErrorKind, Read};
+#[cfg(not(target_arch = "wasm32"))]
 use std::path::{Path, PathBuf};
 
 use nsh_core::prelude::*;
 
+#[cfg(not(target_arch = "wasm32"))]
 use crate::fs_private::{atomic_write_in, ensure_private_dir};
 
+#[cfg(not(target_arch = "wasm32"))]
 const TRUST_DIR: &str = "trust";
+#[cfg(not(target_arch = "wasm32"))]
 const MAX_FILE_BYTES: usize = 512 * 1024;
+#[cfg(not(target_arch = "wasm32"))]
 const MAX_NAME_LEN: usize = 64;
 
 /// Native helper for the trust rules and audit files.
@@ -26,29 +33,49 @@ pub struct TrustStore;
 impl TrustStore {
     /// Reads `<dataDir>/trust/<name>` and returns its UTF-8 text, or `null` when the host has no data directory or the file does not exist. Throws when the name or path is unsafe or the file is too large.
     pub fn read(name: String) -> Result<Option<String>, String> {
-        let Some(data_dir) = nsh_core::data_dir() else {
-            return Ok(None);
-        };
-        read_in(&data_dir, &name).map_err(|error| format!("trust store read: {error}"))
+        #[cfg(target_arch = "wasm32")]
+        {
+            // Browser builds keep trust rules in memory until a persistent
+            // web store is wired (OPFS has no synchronous read).
+            let _ = name;
+            Ok(None)
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let Some(data_dir) = nsh_core::data_dir() else {
+                return Ok(None);
+            };
+            read_in(&data_dir, &name).map_err(|error| format!("trust store read: {error}"))
+        }
     }
 
     /// Writes `content` to `<dataDir>/trust/<name>` atomically with owner-only permissions and returns its path, or `null` when the host has no data directory. Throws when the name, content size or path is unsafe. Runs on a blocking thread so fsync never stalls the engine thread.
     pub async fn write(name: String, content: String) -> Result<Option<String>, String> {
-        let Some(data_dir) = nsh_core::data_dir() else {
-            return Ok(None);
-        };
-        let written = blocking(move || {
-            write_in(&data_dir, &name, &content)
-                .map_err(|error| format!("trust store write: {error}"))
-        })
-        .await
-        .map_err(|error| format!("trust store write task: {error}"))?;
-        written.map(|path| Some(path.to_string_lossy().into_owned()))
+        #[cfg(target_arch = "wasm32")]
+        {
+            // Browser builds keep trust rules in memory (see `read`).
+            let _ = (name, content);
+            Ok(None)
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let Some(data_dir) = nsh_core::data_dir() else {
+                return Ok(None);
+            };
+            let written = blocking(move || {
+                write_in(&data_dir, &name, &content)
+                    .map_err(|error| format!("trust store write: {error}"))
+            })
+            .await
+            .map_err(|error| format!("trust store write task: {error}"))?;
+            written.map(|path| Some(path.to_string_lossy().into_owned()))
+        }
     }
 }
 
 /// Only `<stem>.json` with an ASCII alphanumeric/`-`/`_` stem is allowed, so
 /// a caller can never escape the trust directory or pick a hidden file.
+#[cfg(not(target_arch = "wasm32"))]
 fn validate_name(name: &str) -> io::Result<()> {
     let Some(stem) = name.strip_suffix(".json") else {
         return Err(io::Error::new(
@@ -70,6 +97,7 @@ fn validate_name(name: &str) -> io::Result<()> {
     Ok(())
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn check_existing_dir(path: &Path) -> io::Result<bool> {
     match fs::symlink_metadata(path) {
         Ok(meta) => {
@@ -101,6 +129,7 @@ fn check_existing_dir(path: &Path) -> io::Result<bool> {
 /// Reads a trust file without creating any directory; a missing directory or
 /// file is `Ok(None)`, and non-UTF-8 content is treated as absent so the
 /// caller falls back to defaults and the next write replaces it.
+#[cfg(not(target_arch = "wasm32"))]
 fn read_in(data_dir: &Path, name: &str) -> io::Result<Option<String>> {
     validate_name(name)?;
     if !check_existing_dir(data_dir)? {
@@ -163,6 +192,7 @@ fn read_in(data_dir: &Path, name: &str) -> io::Result<Option<String>> {
     Ok(String::from_utf8(bytes).ok())
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn write_in(data_dir: &Path, name: &str, content: &str) -> io::Result<PathBuf> {
     validate_name(name)?;
     if content.len() > MAX_FILE_BYTES {
@@ -179,7 +209,7 @@ fn write_in(data_dir: &Path, name: &str, content: &str) -> io::Result<PathBuf> {
     Ok(path)
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicU64, Ordering};

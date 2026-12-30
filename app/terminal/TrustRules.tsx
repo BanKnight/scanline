@@ -2,6 +2,7 @@ import {
   computed,
   horizontalSizeClass,
   keymap,
+  platform,
   Scroll,
   signal,
   Text,
@@ -12,6 +13,7 @@ import { t } from "nsh/i18n";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { IconButton } from "../ui/IconButton";
+import { chromeInsets } from "../ui/platform";
 import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../ui/Menu";
 import { TextField } from "../ui/TextField";
 import { clockTime, isWideMatchPattern, relativeHitLabel, type TrustScope } from "./trust";
@@ -177,8 +179,8 @@ export function TrustRules(props: TrustRulesProps) {
 
   return (
     <View
-      class="absolute left-(--rail-w) right-0 top-(--captionbar-h) bottom-(--statusbar-h) flex-col bg-base"
-      style={{ zIndex: 15 }}
+      class="absolute right-0 flex-col bg-base"
+      style={{ zIndex: 15, ...chromeInsets() }}
       testID="trust-rules-view"
     >
       <View class="h-[44px] shrink-0 flex-row items-center gap-2.5 border-b border-sep px-4">
@@ -242,6 +244,17 @@ export function TrustRules(props: TrustRulesProps) {
             {t("rules.guide")}
           </Text>
         </View>
+
+        <If when={platform.os === "web"}>
+          <View
+            class="mt-2 rounded-(--r-input) border border-warning/35 bg-warning/10 px-3.5 py-2.5"
+            testID="trust-rules-web-note"
+          >
+            <Text class="text-(length:--text-footnote) text-warning-text">
+              {t("rules.webMemoryNote")}
+            </Text>
+          </View>
+        </If>
 
         <If when={draft()}>
           {(current) => (

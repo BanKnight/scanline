@@ -24,6 +24,7 @@ import { isLocalAiConfig } from "../ai/client";
 import type { AppConfig, CrtTheme } from "../settings/config";
 import { appConfig, startSettings } from "../settings/runtime";
 import { Icon } from "../ui/Icon";
+import { isMobilePlatform } from "../ui/platform";
 import { IconButton } from "../ui/IconButton";
 import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../ui/Menu";
 import {
@@ -36,7 +37,7 @@ import {
 import { Surface } from "../ui/Surface";
 import { TitleBar } from "../ui/TitleBar";
 import { agentLabel, type BlockProgress, type ProgramStatus } from "./agent";
-import { ActivityRail } from "./ActivityRail";
+import { ActivityRail, MobileTabBar } from "./ActivityRail";
 import { AgentPane } from "./AgentPane";
 import { AgentRadar } from "./AgentRadar";
 import type { PaneDirection } from "./layout";
@@ -95,6 +96,9 @@ export interface TerminalScreenProps {
 /** The terminal shell: caption bar, tab/pane workspace, status strip. */
 export function TerminalScreen(props: TerminalScreenProps = {}) {
   const workspace = props.workspace ?? new TerminalWorkspace();
+  // Mobile containers (Android/iOS) swap the 48px rail for the bottom Tab Bar
+  // (design spec §7.6). Desktop and web keep the rail.
+  const mobile = isMobilePlatform();
   const config = computed(() => (props.config ?? appConfig)());
   const fontSize = computed(() => config().fontSize ?? token("term-font-size"));
   const lineHeight = computed(() => {
@@ -382,7 +386,9 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
     <View class="relative flex-1 flex-col bg-base text-ink-1">
       <TitleBar title="Scanline" subtitle={session()?.title() ?? ""} />
       <View class="relative flex-1 min-h-0 flex-row">
-        <ActivityRail workspace={workspace} />
+        <If when={!mobile}>
+          <ActivityRail workspace={workspace} />
+        </If>
         <View class="relative flex-1 min-w-0 min-h-0">
           <View
             class="absolute inset-0 flex-row"
@@ -462,6 +468,9 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
         agent={agentStatus()}
         onAgentPress={() => workspace.toggleAgentRadar()}
       />
+      <If when={mobile}>
+        <MobileTabBar workspace={workspace} />
+      </If>
       <If when={workspace.paletteOpen()}>
         <Palette
           workspace={workspace}

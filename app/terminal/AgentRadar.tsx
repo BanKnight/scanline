@@ -9,6 +9,7 @@ import {
 import { t } from "nsh/i18n";
 
 import { Icon } from "../ui/Icon";
+import { chromeInsets } from "../ui/platform";
 import { agentStatusKey, formatTokens, type ProgramStatus } from "./agent";
 import { sanitizeInlineText } from "./safeText";
 import type { AgentSummary, TerminalWorkspace } from "./workspace";
@@ -66,9 +67,10 @@ export function AgentRadar(props: AgentRadarProps) {
 
   return (
     <View
-      class={`absolute ${compact() ? "left-3 right-3" : "right-3.5 w-[340px]"} bottom-10 flex-col rounded-(--r-input) border border-brand/40 bg-elevated px-3.5 py-2.5`}
+      class={`absolute ${compact() ? "left-3 right-3" : "right-3.5 w-[340px]"} flex-col rounded-(--r-input) border border-brand/40 bg-elevated px-3.5 py-2.5`}
       style={{
         zIndex: 18,
+        bottom: chromeInsets().bottom + 40,
         boxShadow: "0 12px 40px rgba(0, 0, 0, 0.45)",
       }}
       testID="agent-radar"

@@ -2,7 +2,8 @@
 
 Source of truth: `scanline-uiux/src/design_spec.md` (v1.10), `scanline-uiux/src/tokens.json`,
 `scanline-uiux/assets/components.js` (icon registry) and `scanline-uiux/assets/components.css`.
-Every value in `app/theme.json` maps to those tokens; presentation code uses semantic tokens only.
+Every value in `app/theme.json` maps to those tokens (or, for `appbar-h`/`tabbar-h`, to the prototype
+`components.css` until `tokens.json` gains them); presentation code uses semantic tokens only.
 
 ## Targets
 
@@ -37,13 +38,37 @@ Every value in `app/theme.json` maps to those tokens; presentation code uses sem
   transient terminal overlays and is refused while a global approval or paste confirmation owns the
   screen; pressing the active non-terminal rail item pops its push view (block detail/trust rules) back to
   the view root; Esc returns to the terminal from a view root when no push view or approval is open. Push
-  overlays (`BlockDetail`, `TrustRules`) start after the rail (`left-(--rail-w)`).
+  overlays (`BlockDetail`, `TrustRules`) and floating overlays (`TrustToast`, `AgentRadar`) position
+  through `chromeInsets()`: after the rail, below the caption bar and above the status bar on desktop;
+  below the app bar and above the status bar + Tab Bar on Android.
 - Responsive: layout follows `horizontalSizeClass()`. Regular (window width ≥ 600pt) shows the caption
   subtitle, status PID and theme label; compact hides the subtitle, PID and theme label while keeping
   session state, detail and PTY size. Long subtitles and error details clamp to one line with an ellipsis.
   Rows use logical flex direction so an RTL locale mirrors them. Below 600pt `DockArea` shows one pane
   group at a time (the focused pane's group) and switches on focus; widening restores the full split.
   On the compact shell the terminal keeps full width and the PTY size still follows the layout.
+- Platform containers (M4 step 2): Linux is the current headless GTK verification host; macOS
+  (AppKit + `/bin/zsh -l`) and iOS (its §7.0 style layer) cannot be built or verified here. The
+  **web** target keeps the desktop container (`platform.os === "web"`; browsers have no local PTY, so
+  `terminal/transport.ts` selects `WebTerminalTransport`, which throws the localized
+  `terminal.webUnavailable` message and leaves the session failed with that message in the status
+  bar; rail, history, settings and hosts views still work). On the web, `ShellIntegration` and
+  `TrustStore` file I/O return `null` (`Ok(None)`): trust rules and the audit log live in memory for
+  the session only and reset on reload; `TrustRules` shows a warning-styled banner
+  (`trust-rules-web-note`, `rules.webMemoryNote`) stating this. The **Android mobile
+  container** (design spec §7.6, chrome skeleton) switches when `platform.os === "android"`
+  (`ui/platform.ts` `isMobilePlatform()`): `TitleBar` renders the 56px app bar (session name as
+  title, no window drag/caption controls) and `TerminalScreen` swaps the 48px rail for a 64px bottom
+  Tab Bar (`MobileTabBar`, same `RAIL_ITEMS` source, 22px icon + 11px/600 label, `bg-elevated`,
+  bottom safe-area padding); the terminal workspace stays mounted across views. The desktop status
+  bar stays above the Tab Bar (it is not part of the mobile prototypes). Push views (`BlockDetail`,
+  `TrustRules`), the trust toast and the agent radar use `chromeInsets()` so they sit below the app
+  bar and stop above the status bar + Tab Bar, keeping the Tab Bar visible and reachable (`push 保留
+  Tab Bar`). Tokens `appbar-h` (56) and `tabbar-h` (64) mirror the prototype `.appbar` / `.tabbar`
+  heights. Not yet mapped for mobile (see follow-ups): the desktop tab strip and pane toolbar still
+  render inside the workspace, the app bar has no leading/actions (session drawer/⋯/split), there is
+  no FAB and no 34px touch key bar, `SettingsView`/`HistoryView` stay their desktop single-column
+  layouts, and iOS keeps the desktop container until its §7.0 style layer lands.
 - Language: every user-visible string comes from `locales/app.yml` through `nsh/i18n` `t()`; currently
   `en` and `zh-CN`, following the user's preferred languages (`setLocale` overrides). Brand names
   (`Scanline`, `Phosphor CRT` / `Amber CRT` / `Ice CRT`) and OS/PTY error text stay as returned.
@@ -68,7 +93,7 @@ Every value in `app/theme.json` maps to those tokens; presentation code uses sem
   and prototype shadows.
 - Radii: `r-card`, `r-btn`, `r-input`, `r-block`, `r-seg`, `r-chip`, `r-pill`, `r-capsule`, `r-glyph`.
   `r-glyph` (5px) comes from the caption bar glyph in `components.css`; `r-card` (16px) from `tokens.json`.
-- Components: `captionbar-h` 36, `tabstrip-h` 38, `statusbar-h` 28, `rail-w` 48, `sidebar-w` 220,
+- Components: `captionbar-h` 36, `appbar-h` 56, `tabstrip-h` 38, `tabbar-h` 64, `statusbar-h` 28, `rail-w` 48, `sidebar-w` 220,
   `input-h` 40, `stage-w` 1240, `stage-h` 710 (from `tokens.json` `stagewin`), `caption-glyph` 18,
   `control-sm` 24, `control-md` 32, `control-lg` 36 (from `components.css` `.sbtn` 32 and `.actbar` item 36).
 - Type: `text-large-title` 30/42 through `text-micro` 10.5/15, `text-tab-label` 11/15, `font-sans`,
@@ -484,8 +509,8 @@ request still passes the feature-20 trust gate. The surfaces follow the design a
   third-party CLI holding the foreground PTY cannot inject asks until the shell prompt is idle; see
   README/GTD).
 - **Deviations / mapping (documented)**: compact cover overlays the whole `DockArea` including the tab strip
-  (the app has no mobile bottom Tab Bar; "Tab Bar stays" maps to preserving session/pane state + one-step
-  back); radar and inline card shadow values come from the prototype rgba (no shadow token); agent state
+  (on Android the bottom Tab Bar is outside the cover, so "Tab Bar stays" maps to preserving session/pane
+  state + one-step back); radar and inline card shadow values come from the prototype rgba (no shadow token); agent state
   and today's token counter are in-memory per workspace (not persisted), and radar scope is current
   workspace sessions; the design's mobile OS notification is deferred; in-band `status`/`agent`/`step`/`tokens`
   share display state with the trusted host hook, so terminal output can spoof those hints (asks still
@@ -555,7 +580,9 @@ request still passes the feature-20 trust gate. The surfaces follow the design a
 | Block drawer status filter | Filter menu opens from the header; selecting a state filters cards and swaps the empty state/label in place | `Menu` popup transition; instant list binding |
 | Agent pane compact back | `‹ Close` or Esc returns to the terminal in one step; header and cover unmount | instant (`If`); `min-h-[44px]` compact target |
 | Activity rail item hover / selection / press | Background and opacity crossfade between inactive (transparent/`ink-3`) and active (`bg-tint`/primary); press scales the 36px target to 0.95 | `transition-[background-color,opacity] duration-[120ms]`, NSH default `ease-between`, `active:scale-95`; `motion-reduce:transition-none motion-reduce:active:scale-100` |
-| Activity rail view switch | Whole view mounts/unmounts in place over the always-mounted terminal workspace (terminal hidden via `visibility: hidden`); status bar title swaps; focus moves to the view on open and back to the terminal on Esc/rail | instant (`If` mount/unmount); reduced motion unaffected; push views (`BlockDetail`/`TrustRules`) stay offset by `--rail-w` |
+| Activity rail view switch | Whole view mounts/unmounts in place over the always-mounted terminal workspace (terminal hidden via `visibility: hidden`); status bar title swaps; focus moves to the view on open and back to the terminal on Esc/rail | instant (`If` mount/unmount); reduced motion unaffected; push views (`BlockDetail`/`TrustRules`) and floating overlays follow `chromeInsets()` (rail/caption/status on desktop; app bar + status bar + Tab Bar on Android) |
+| Mobile app bar | 56px app bar replaces the caption bar on Android; session title updates in place; no drag or caption controls | instant (`If` platform branch); no transition |
+| Mobile Tab Bar item hover / selection / press | Same destinations as the rail (shared `RAIL_ITEMS`); icon and 11px/600 label crossfade inactive (`ink-3`) ↔ active (`primary`); press scales the 64px item to 0.95 | `transition-[color,opacity] duration-[120ms]`, NSH default `ease-between`, `active:scale-95`; `motion-reduce:transition-none motion-reduce:active:scale-100` |
 | Block history search / filters | Query text, result cards, counts and empty/no-results states swap in place; filter chips and session menu selection update in place | instant bindings; chip hover `transition-colors duration-[120ms]`, `motion-reduce:transition-none`; `Menu` popup transition |
 | Block history card hover / press | Card body background wash on hover and active press | `transition-colors duration-[120ms]`; `motion-reduce:transition-none` |
 | Hosts / Settings views | Destinations mount in place; settings values update live on config reload; buttons share `Button` transitions | instant (`If`); no enter transition; reduced motion unaffected |
@@ -700,6 +727,14 @@ native `ShellIntegration` (no TSX `fs.write` capability).
   using the prototype's `.block`/`.blk-*` anatomy and `--term-*` tokens instead. Block history
   (`HistoryView.tsx`) and block detail (`BlockDetail.tsx`) are implemented as app-level rail view / push
   view; the inline block stream itself still awaits NSH grid capabilities.
+- Mobile container tokens (design spec §7.6): `appbar-h` 56 and `tabbar-h` 64 come from `components.css`
+  `.appbar`/`.tabbar`; `tokens.json` `component` has no such entries (its `tabbar-capsule: "64px @ bottom
+  12"` describes a floating capsule, while the app follows the prototype's full-width bottom bar). The
+  Tab Bar follows the prototype `.tabbar` `bg-elevated` rather than `bg-tabbar` (described as capsule
+  78% + blur), uses `text-tab-label` 11px/600 and the prototype's 22px icon (`tokens.json`
+  `icon.size-tab` is 24 and the prototype `.tbb` text is 10px/400), and `ink-3` for inactive items (no
+  `ink-4`). Web trust rules/audit are in-memory only (surfaced by the `TrustRules` memory banner); the Android
+  container is a chrome skeleton (see Targets for unmapped §7.6 items); iOS style layer is pending.
 - Activity rail & destinations (design spec §3): inactive items use `ink-3` because the prototype's
   `ink-4` has no `theme.json` token. `HistoryView` searches command/output/session title rather than
   working directory (captured blocks carry no cwd field) and covers only blocks of sessions alive in the

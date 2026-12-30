@@ -2,8 +2,8 @@
 
 本目录始终保存最新版本的真实渲染截图。UI 改动后必须刷新、查看并随改动同步（约定见 `AGENTS.md`「关键约定」）。
 
-> 采集环境：Linux 无头 GTK 开发宿主（`xvfb-run` + `nsh test --target linux --headless`），最后刷新 2026-12-30（共 20 张；终端面默认带 CRT 扫描线叠层 `scanlines`，特性 23；左侧为 48px 活动栏）。
-> 截图只证明 Linux GTK 开发宿主的渲染，不能替代 Windows 真机验收（见 `docs/gtd/waiting.md`）。
+> 采集环境：Linux 无头 GTK 开发宿主（`xvfb-run` + `nsh test --target linux --headless`，20 张）与 Chromium Web 目标（`chrome-headless-shell`，`current-web.png` 1 张），最后刷新 2026-12-30（共 21 张；终端面默认带 CRT 扫描线叠层 `scanlines`，特性 23；左侧为 48px 活动栏）。
+> 截图只证明 Linux GTK 开发宿主与 Chromium Web 目标的渲染，不能替代 Windows 真机验收（见 `docs/gtd/waiting.md`）。
 > 采集脚本会先在终端执行清洁命令（`PS1='scanline$ '`、清空 `PROMPT_COMMAND`、OSC 标题设为 `Scanline`、`clear`），
 > 因此仓库里的截图不含构建机的用户名/主机名提示符或窗口标题。
 
@@ -28,7 +28,8 @@
 | `current-history.png` | 默认桌面尺寸，light，en-US；活动栏「块历史」视图：`3 blocks · 1 sessions`、搜索框、会话筛选 chip、结果筛选 chips、3 张块卡（`git pull --ff-only` ok、`cargo test --release` exit 101、`git status` ok，含命令/输出预览/Copy/Details），左侧 48px 活动栏高亮第三项 |
 | `current-settings.png` | 默认桌面尺寸，light，en-US；活动栏「设置」视图：只读实时摘要（Appearance：Phosphor CRT / Scanlines On；Terminal：字体/字号/行高/回滚；AI：Not configured 等；Configuration：`scanline.toml` 路径），顶部说明编辑文件即热重载 |
 | `current-agent-pane.png` | 默认桌面尺寸，light，en-US；agent 窗格（`AgentPaneApp.tsx`）：右侧 380px split（`sparkles` + `agent · Claude Code` + `⋯`/`✕`）、两条 done 步骤、待审批行、inline 审批卡（`cargo bench --bench latency`，Allow/Deny）、底部输入 `Tell the agent…`，状态条 `Agent 1 waiting for approval` 与标签下缘进度/等待角标 |
-| `current-agent-radar.png` | 默认桌面尺寸，light，en-US；Agent 活动板（`AgentRadarApp.tsx`）：两个会话（`dev` / `ssh home`），`2 sessions · 2 agents`，行（Claude Code · dev，Waiting on you；Codex CLI · ssh home，Finished）与五态 chip，`Today 41.2k tokens` + `Manage rules ›`，状态条 Agent 段 |
+| `current-agent-radar.png` | 默认桌面尺寸，light，en-US；Agent 活动板（`AgentRadarApp.tsx`）：两个会话（`dev` / `ssh home`），`2 sessions · 2 agents`，行（Claude Code · dev，Waiting on you；Codex CLI · ssh home，Finished）与五态 chip，`Today 41.2k tokens` + `Manage rules ›`，状态条 Agent 段；`chromeInsets()` 定位在状态条上方 40px |
+| `current-web.png` | Web 目标（Chromium headless shell，1240×710 内容区）：桌面活动栏与终端网格正常渲染，本地 PTY 降级为状态条 `Failed · Local terminals are not available in the browser yet; remote sessions arrive in a later milestone.`；无窗口控制按钮 |
 
 ## 刷新
 
@@ -40,4 +41,14 @@ cd app
 xvfb-run -a nsh test .visual/Capture.test.tsx --target linux --headless
 ```
 
-运行后二十张图覆盖写入本目录。请先确认 `nsh check && nsh build && nsh test` 通过，再刷新并打开截图核对。
+运行后二十张 GTK 图覆盖写入本目录。请先确认 `nsh check && nsh build && nsh test` 通过，再刷新并打开截图核对。
+
+Web 目标截图（`current-web.png`）由 `.visual/WebCapture.test.tsx` 生成：
+
+```sh
+cd app
+. "$HOME/.cargo/env"
+nsh test --target web .visual/WebCapture.test.tsx --browser /path/to/chrome-headless-shell
+```
+
+> 本开发机上的 Playwright `chromium-1223/chrome-linux64/chrome`（完整 Chrome 148）在容器内 headless 启动后渲染页会 SEGV；改用同目录下的 `chromium_headless_shell-1223/chrome-headless-shell-linux64/chrome-headless-shell` 可正常运行。

@@ -4,9 +4,17 @@ titlebar.label:
   en: Window title bar
   zh-CN: 窗口标题栏
 
+appbar.label:
+  en: App bar
+  zh-CN: 应用栏
+
 terminal.label:
   en: Terminal
   zh-CN: 终端
+
+terminal.webUnavailable:
+  en: Local terminals are not available in the browser yet; remote sessions arrive in a later milestone.
+  zh-CN: 浏览器端暂不支持本地终端；远程会话将在后续里程碑提供。
 
 status.starting:
   en: Starting
@@ -624,6 +632,10 @@ rules.guide:
   en: "Allowlists no longer only grow: rules can be deleted or edited — deleting one makes matching commands ask for approval again. Every hit is written to the audit trail and linked with its rule."
   zh-CN: "白名单「只进不出」到此为止：规则可删可改——删除后命中该命令恢复审批；每次命中都写入审计轨迹，与规则互链。"
 
+rules.webMemoryNote:
+  en: Rules and audit history stay in memory in the browser and reset when the page reloads.
+  zh-CN: 浏览器端的规则与审计记录仅保存在内存中，刷新页面后会重置。
+
 rules.section:
   en: Allowlist rules
   zh-CN: 免审规则
@@ -1063,6 +1075,10 @@ blocks.emptyFilter:
 rail.label:
   en: Activity
   zh-CN: 活动栏
+
+tabbar.label:
+  en: Tab bar
+  zh-CN: 底部标签栏
 
 rail.terminal:
   en: Terminal

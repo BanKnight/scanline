@@ -2,7 +2,12 @@
 //! `App.tsx` imports from `scanline-native`. Their TypeScript declarations are
 //! generated from these types into `.nsh/types/scanline-native.d.ts`.
 
+#[cfg(not(target_arch = "wasm32"))]
 mod fs_private;
+#[cfg(not(target_arch = "wasm32"))]
+mod pty;
+#[cfg(target_arch = "wasm32")]
+#[path = "pty_web.rs"]
 mod pty;
 mod shell;
 mod trust;

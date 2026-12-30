@@ -10,13 +10,13 @@ App.tsx                 入口（隐藏系统标题栏的 Window + TerminalScree
 theme.json              Scanline 语义 token（light/dark、ANSI 16 色、字号/圆角/动效）
 locales/app.yml         翻译（rust-i18n `_version: 2`，当前 en / zh-CN）
 DESIGN.md               应用侧设计标准、组件表、motion inventory 与收尾清单
-ui/                     ui 层：Icon / Button / IconButton / Menu / TextField / Surface / TitleBar / StatusBar
+ui/                     ui 层：Icon / Button / IconButton / Menu / TextField / Surface / TitleBar（桌面标题栏 / Android 56px 应用栏）/ StatusBar / platform.ts（Android 移动容器判定与 chromeInsets）
 settings/               scanline.toml：解析校验（config.ts）、轮询热重载（watcher.ts）与运行时（runtime.ts）
-terminal/               TerminalScreen（真实 shell/PTY/粘贴与复制/CRT 主题、活动栏/视图切换、agent pane/radar/tab 进度集成）、ActivityRail.tsx（48px 应用级活动栏）、HistoryView.tsx（跨会话块历史视图）、HostsView.tsx（主机库引导态）、SettingsView.tsx（设置只读摘要）、layout.ts（DockArea 纯函数布局）、session.ts（单 PTY 多视图会话）、workspace.ts（标签/分屏/焦点模型、搜索状态、块抽屉/粘贴/重跑确认状态、ghost 与命令面板状态、审批/白名单/审计/信任视图状态、agent 状态/inline 审批/radar 状态、应用视图与历史条目）、search.ts（回滚搜索纯逻辑）、SearchOverlay.tsx（搜索浮层）、paste.ts、safeText.ts（不可信文本净化与重跑校验）、pump.ts、blocks.ts、blockView.ts（块卡纯函数）、BlocksPanel.tsx（命令块抽屉，含五态筛选与运行块进度）、BlockAiExplain.tsx（块内 AI 解释与修复入口）、BlockDetail.tsx（块详情与审计时间线）、ApprovalOverlay.tsx（执行审批浮层）、TrustRules.tsx（信任规则 push 视图）、TrustToast.tsx（信任操作 toast）、trust.ts（规则校验/匹配/影响分析/审计序列化纯逻辑）、trustText.ts（信任 UI 文案辅助）、agent.ts（五态协议与 OSC 9;4 / 1337;Scanline 解析、agent 状态辅助纯逻辑）、AgentPane.tsx（agent 分屏窗格）、AgentRadar.tsx（Agent 活动板浮层）、PasteConfirm.tsx（多行粘贴与重跑确认）、Palette.tsx / commands.ts（Ctrl+K 命令面板与内置命令）、inputLine.ts（提示符输入行/历史跟踪）、aiErrorText.ts、shell.ts、crt.ts（CRT 主题覆盖与光标规格）、AiFixture.tsx（M3 UI 测试夹具）、TrustFixture.tsx（M4 特性 20 UI 测试夹具）、AgentFixture.tsx（M4 特性 21 UI 测试夹具）、Crt.test.tsx 与测试夹具
+terminal/               TerminalScreen（真实 shell/PTY/粘贴与复制/CRT 主题、活动栏或移动 Tab Bar/视图切换、agent pane/radar/tab 进度集成）、ActivityRail.tsx（48px 应用级活动栏 + 共用同一导航单源的移动底部 Tab Bar）、transport.ts（TerminalTransport 接缝：原生 PtyTransport / Web 降级 WebTerminalTransport）、HistoryView.tsx（跨会话块历史视图）、HostsView.tsx（主机库引导态）、SettingsView.tsx（设置只读摘要）、layout.ts（DockArea 纯函数布局）、session.ts（单 PTY 多视图会话）、workspace.ts（标签/分屏/焦点模型、搜索状态、块抽屉/粘贴/重跑确认状态、ghost 与命令面板状态、审批/白名单/审计/信任视图状态、agent 状态/inline 审批/radar 状态、应用视图与历史条目）、search.ts（回滚搜索纯逻辑）、SearchOverlay.tsx（搜索浮层）、paste.ts、safeText.ts（不可信文本净化与重跑校验）、pump.ts、blocks.ts、blockView.ts（块卡纯函数）、BlocksPanel.tsx（命令块抽屉，含五态筛选与运行块进度）、BlockAiExplain.tsx（块内 AI 解释与修复入口）、BlockDetail.tsx（块详情与审计时间线）、ApprovalOverlay.tsx（执行审批浮层）、TrustRules.tsx（信任规则 push 视图）、TrustToast.tsx（信任操作 toast）、trust.ts（规则校验/匹配/影响分析/审计序列化纯逻辑）、trustText.ts（信任 UI 文案辅助）、agent.ts（五态协议与 OSC 9;4 / 1337;Scanline 解析、agent 状态辅助纯逻辑）、AgentPane.tsx（agent 分屏窗格）、AgentRadar.tsx（Agent 活动板浮层）、PasteConfirm.tsx（多行粘贴与重跑确认）、Palette.tsx / commands.ts（Ctrl+K 命令面板与内置命令）、inputLine.ts（提示符输入行/历史跟踪）、aiErrorText.ts、shell.ts、crt.ts（CRT 主题覆盖与光标规格）、AiFixture.tsx（M3 UI 测试夹具）、TrustFixture.tsx（M4 特性 20 UI 测试夹具）、AgentFixture.tsx（M4 特性 21 UI 测试夹具）、Crt.test.tsx 与测试夹具
 ai/                     BYOK AI 客户端：client.ts（provider 解析、端点/密钥校验、请求构建、有界流式响应与错误映射）、prompts.ts（解释/修复/ghost/自然语言提示与命令提取）
 assets/icons/           SVG 图标（经 ui/Icon 以语义 tone 着色）
-ext/scanline-native/    Rust nshm：Pty（spawn / nextOutput / waitExit / write / resize / close / shellInForeground）、ShellIntegration（安全写 bash rc）、TrustStore（异步原子持久化信任规则与审计，fs_private 共享私有文件辅助）与延迟基准
-.visual/Capture.test.tsx  docs/screenshots/ 当前截图的采集脚本（隐藏目录，默认 nsh test 不发现）；.visual/M3App.tsx 为命令面板/ghost/AI 解释/块详情截图入口，ApprovalApp.tsx / TrustRulesApp.tsx 为审批/规则截图入口，AgentPaneApp.tsx / AgentRadarApp.tsx 为 agent 窗格/活动板截图入口
+ext/scanline-native/    Rust nshm：Pty（spawn / nextOutput / waitExit / write / resize / close / shellInForeground；wasm32 构建切到等 API 的 pty_web.rs 降级桩）、ShellIntegration（安全写 bash rc；wasm 无文件系统返回 null）、TrustStore（异步原子持久化信任规则与审计；wasm 内存态返回 null）、fs_private 共享私有文件辅助与延迟基准
+.visual/Capture.test.tsx  docs/screenshots/ 当前截图的采集脚本（隐藏目录，默认 nsh test 不发现）；.visual/M3App.tsx 为命令面板/ghost/AI 解释/块详情截图入口，ApprovalApp.tsx / TrustRulesApp.tsx 为审批/规则截图入口，AgentPaneApp.tsx / AgentRadarApp.tsx 为 agent 窗格/活动板截图入口；.visual/WebCapture.test.tsx 为 Web 目标截图入口
 ```
 
 `nsh.json` 通过 `"dependencies": { "scanline-native": { "path": "ext/scanline-native" } }` 引入本地 crate，
@@ -31,7 +31,7 @@ ext/scanline-native/    Rust nshm：Pty（spawn / nextOutput / waitExit / write 
 . "$HOME/.cargo/env"
 nsh check                    # cargo check + TypeScript 类型检查（唯一类型门）
 nsh build                    # 打包 App.tsx；unknown class / 未文档化导出会告警
-nsh test                     # Rust 单测 + *.test.tsx（headless）；当前 187 项（186 通过 + 1 跳过基准）
+nsh test                     # Rust 单测 + *.test.tsx（headless）；当前 191 项（190 通过 + 1 跳过基准）
 xvfb-run -a nsh test --target linux --headless   # Linux 无头 GTK 截图/交互验证
 nsh run                      # 本机桌面后端；--target linux / macos / windows
 nsh package --target windows # 或 linux / macos（发布前按平台处理）
@@ -221,6 +221,19 @@ name = "alice"
 - 测试：`terminal/RailUi.test.tsx` 4 项（活动栏布局/可访问状态与视图切换、块历史搜索/筛选/详情 push/返回、
   会话筛选 Menu、终端会话跨视图保持、设置只读摘要、compact 布局、zh-CN 文案）；`App.test.tsx` 等原终端测试改用
   `id:terminal` 选择器避免与活动栏可访问名称冲突。
+
+## 平台铺开（M4 第二步）
+
+- **Linux（当前开发宿主）**：`nsh check` / `nsh build` / `nsh test` 与 `.visual/Capture.test.tsx`（GTK Xvfb 真实渲染）构成 Linux 证据；无头 Linux 不证明 Windows ConPTY/DirectWrite 或 macOS AppKit 行为。
+- **Web 目标**：`terminal/transport.ts` 抽出 `TerminalTransport` 接缝；`platform.os === "web"` 时 `createTerminalTransport()` 返回 `WebTerminalTransport`（`spawn`/`write` 抛本地化 `terminal.webUnavailable`，`nextOutput` 返回空、`waitExit` 为 `null`、`shellInForeground` 为 false），`TerminalSession.start` 捕获后进入 failed 并在状态条显示说明；`TerminalPane` 的终端网格仍渲染但无本地 shell。活动栏、块历史、设置只读摘要与主机库引导态在浏览器中可用。Rust 侧 `cfg(target_arch = "wasm32")` 以等 API 的 `pty_web.rs` 替换 `portable-pty`，`fs_private`、`ShellIntegration` 与 `TrustStore` 的文件 I/O 在 wasm 下返回 `null`/`Ok(None)`（规则与审计仅内存，不落盘）；`TrustRules` 显示 `rules.webMemoryNote` 提示（`trust-rules-web-note`）。远程会话（WebSocket/SSH）与 Web 持久化仍待后续里程碑。
+- **Android 移动容器（设计规格 §7.6，当前为 chrome 骨架）**：`ui/platform.ts` 的 `isMobilePlatform()` 在 `platform.os === "android"` 时切换移动 chrome（iOS 待 §7.0 风格层后铺开，目前保持桌面容器）——`TitleBar` 渲染 56px 应用栏（会话名为标题、无桌面窗口拖拽/控制按钮），`TerminalScreen` 以底部 64px Tab Bar（`MobileTabBar`，与桌面活动栏共用 `RAIL_ITEMS` 单源，22px 图标 + 11px/600 文字，`bg-elevated`，底部安全区 padding/总高随安全区增加）替换 48px 活动栏；状态条保留在 Tab Bar 上方；视图切换仍保持终端工作区挂载。`BlockDetail`/`TrustRules` push 视图、`TrustToast` 与 `AgentRadar` 统一用 `chromeInsets()` 定位，移动端位于应用栏之下、状态条与 Tab Bar 之上，保持 Tab Bar 可见可点。headless 可以用 `open(..., { platform: "android" })` 验证布局与交互（`terminal/MobileLayout.test.tsx` 2 项，含 push 视图保留 Tab Bar 与 zh-CN 断言；`terminal/Transport.test.tsx` 2 项）。未映射项（已记 `app/DESIGN.md`）：桌面会话标签条与窗格工具条仍渲染、应用栏无 leading/actions（会话抽屉/⋯/分屏）、无 FAB 与 34px 触控键位栏、设置/历史仍为桌面单列布局。APK 构建与真机运行需要 Android SDK/JDK/NDK（当前开发机未安装），因此未产出 Android 安装包或 Android 截图。
+- **macOS**：与 Linux 共用同一代码库；当前无 macOS/Xcode 宿主，无法构建、截图或运行真机验证。默认 shell 为 `/bin/zsh -l`，zsh 的 OSC 133 集成尚未实现（当前仅 bash 集成已接）；AppKit 标题栏/窗口拖拽与 zsh 集成需在 macOS 宿主复核。
+- **Web 验证命令**（需要 `wasm32-unknown-unknown`、clang、llvm-ar 与 Chromium 可执行文件；当前无浏览器在 PATH，用 `--browser` 指定。本开发机容器内完整 Chrome 148 headless 启动后渲染页会 SEGV，改用 Playwright 的 `chromium_headless_shell-1223/chrome-headless-shell-linux64/chrome-headless-shell`）：
+
+```sh
+nsh test --target web terminal/Transport.test.tsx ui/Controls.test.tsx --browser /path/to/chrome-headless-shell
+nsh test --target web .visual/WebCapture.test.tsx --browser /path/to/chrome-headless-shell
+```
 
 ## 回滚搜索（`Ctrl+F`）
 
@@ -556,8 +569,8 @@ Agent 分屏只**承载**第三方 CLI（Claude Code / Codex CLI），不做自�
   要求该面板 `commandGate(panelId) === "ok"`（shell 前台、提示符已知空、无运行中块）；第三方 agent 若
   直接占用前台 PTY，其 ask/指令会被拒绝并回退 idle/记录拒绝——在 agent 通过主机 hook 通道报告且
   shell 提示符空闲时工作正常，真正占用 PTY 的 agent 会话需后续 agent-session 宿主集成（见
-  `docs/gtd/`）。compact cover 覆盖整个 DockArea（含标签条），本应用尚无移动端底部 Tab Bar，设计中的
-  「Tab Bar 保留」映射为覆盖层保留会话/窗格状态并一步返回；radar 与审批遮挡在窄窗由 `left-3 right-3`
+  `docs/gtd/`）。compact cover 覆盖整个 DockArea（含标签条；Android 上底部 Tab Bar 在覆盖层之外，
+  设计中的「Tab Bar 保留」映射为覆盖层保留会话/窗格状态并一步返回）；radar 与审批遮挡在窄窗由 `left-3 right-3`
   适配；带内 `status`/`agent`/`step`/`tokens` 与 host hook 共用显示状态，终端输出可伪造这些不可信显示
   提示（ask/审批不受影响，tokens 日累计上限 1e9）；agent 状态与今日 tokens 仅保存在内存（会话关闭/重启
   不保留），跨会话范围是当前 workspace 的标签/窗格（不跨窗口）。

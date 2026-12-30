@@ -27,6 +27,7 @@ test("activity rail switches views while keeping the terminal session alive", as
   expect(rail!.width).toBe(48);
   expect(rail!.y).toBe(36);
   expect(rail!.height).toBe(710 - 36 - 28);
+  expect(app.shows("id:mobile-tab-bar")).toBe(false);
   expect(app.accessibility("id:rail-terminal")?.label).toBe("Terminal");
   expect(app.accessibility("id:rail-terminal")?.selected).toBe(true);
   expect(app.accessibility("id:rail-hosts")?.label).toBe("Hosts");

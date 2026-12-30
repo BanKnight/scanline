@@ -3,6 +3,28 @@
 > 项目变更 / 交付 / 规则进化的**唯一流水账**（倒序追加）。
 > 当前状态快照见 [STATUS.md](STATUS.md)；待办见 [gtd/next-actions.md](gtd/next-actions.md)；会话交接见 [handoff/current.md](handoff/current.md)。
 
+## 2026-12-30 — 🧱 M4 第二步 平台铺开首批：Web target 降级、Android 移动容器 chrome 骨架与 `chromeInsets()`
+
+- **范围**：接管并行会话 `scanline-f7` 的 Web target WIP 并补齐平台铺开首批——Linux 开发宿主（用户 2026-12-30 确认开发期以 Linux 为 target）、Web target 可编译与本地 PTY 降级、Android 移动容器（设计规格 §7.6，chrome 骨架）。按用户「所有里程碑连续推进、验证后提交推送 `main`」授权直接开发。
+- **Web target 接缝**：
+  - `app/terminal/transport.ts`（新）：`TerminalTransport` 接口；`PtyTransport` 包装原生 `Pty`；`WebTerminalTransport`（`spawn`/`write` 抛本地化 `terminal.webUnavailable`，`nextOutput` 返回空、`waitExit` 为 `null`、`shellInForeground` 为 false，`resize`/`close`/`invalidateForegroundCache` 空操作）；`terminalTransportFor(os)` 按 `web` 选择，`createTerminalTransport()` 绑定当前 `platform.os`。`session.ts` 构造注入可选 transport，`start()` 捕获失败进入 failed（状态条显示说明）。
+  - `app/ext/scanline-native`：`portable-pty` 移到 `cfg(not(target_arch = "wasm32"))` 依赖；`src/pty_web.rs`（新）以等 API `#[class] Pty` 桩替换 `pty.rs`；`fs_private` 仅非 wasm 编译；`shell.rs` 与 `trust.rs` 文件 I/O 在 wasm 返回 `null`/`Ok(None)`（规则/审计仅内存，原生逻辑不变，单测 cfg 门控）。
+  - `app/terminal/TrustRules.tsx`：`platform.os === "web"` 时显示 `rules.webMemoryNote` 提示条（`trust-rules-web-note`，`border-warning/35 bg-warning/10`）。
+- **Android 移动容器（§7.6 chrome 骨架，iOS 待 §7.0）**：
+  - `app/ui/platform.ts`（新）：`isMobilePlatform()`（仅 `platform.os === "android"`）与 `chromeInsets()`（桌面 `rail-w`/`captionbar-h`/`statusbar-h`；移动 `0`/`appbar-h`/`statusbar-h + tabbar-h`）。
+  - `app/ui/TitleBar.tsx`：Android 渲染 56px `mobile-appbar`（品牌 glyph + 会话名为标题，无桌面拖拽/窗口控制，`appbar.label`）。
+  - `app/terminal/ActivityRail.tsx`：新增 `MobileTabBar`（64px 底部 Tab Bar，与桌面活动栏共用 `RAIL_ITEMS` 单源与 `rail-*` testID；`bg-elevated`、`border-t`、`safeArea().bottom` 内边距且总高随安全区增加；22px 图标、`text-tab-label` 11/15 + `font-semibold`；`tabbar.label`）。`TerminalScreen.tsx`：桌面显示 48px `ActivityRail`，Android 隐藏 rail 并在状态条之后渲染 `MobileTabBar`；终端工作区跨视图保持挂载不变。
+  - `BlockDetail.tsx`/`TrustRules.tsx` push 视图、`TrustToast.tsx` 与 `AgentRadar.tsx` 统一用 `chromeInsets()` 定位（桌面 push 视图对齐标题栏之下/状态条之上；Android 位于应用栏之下、状态条与 Tab Bar 之上，保留 Tab Bar 可见可点；桌面 toast/radar 随之上移 28px）。
+  - `app/theme.json`：新增 `appbar-h` 56、`tabbar-h` 64（取自原型 `components.css`，记 DESIGN 偏差）；`locales/app.yml` 新增 `appbar.label`/`tabbar.label`/`rules.webMemoryNote`（en/zh-CN）。
+- **测试**：`terminal/Transport.test.tsx` 2 项（Web 降级与本地化错误、web 目标选择 web transport）；`terminal/MobileLayout.test.tsx` 2 项（Android 390×844：无 activity-rail、56px appbar、64px Tab Bar 贴底、可访问名/selected/zh-CN、四视图切换、OSC 133 块详情 push 保留 Tab Bar 且布局为 x0/y56/w390/底边 = 844-28-64）；`RailUi.test.tsx` 补桌面不显示 `mobile-tab-bar`。
+- **门禁与证据**：
+  - Linux：`nsh check` 通过；`nsh build` 无 warning（520.2 KB js / 1.4 MB bytecode / 25 assets）；`nsh test` **191 项（190 通过 + 1 跳过 release 延迟基准）**；`.visual/Capture.test.tsx` 14 项通过，20 张 GTK 截图刷新并查看（block-detail/trust-rules push 视图对齐、agent-radar 上移）。
+  - Web：`nsh test --target web` 编译成功（1m 51s，wasm 共享缓存 905 MB）；`terminal/Transport.test.tsx` + `ui/Controls.test.tsx` 3 项通过；`.visual/WebCapture.test.tsx` 1 项通过并生成 `docs/screenshots/current-web.png`（活动栏/终端网格渲染，状态条显示本地 PTY 降级文案；已打开核对）。环境坑：本容器内完整 Chrome 148 headless 渲染页 SEGV，改用 Playwright `chromium_headless_shell-1223/chrome-headless-shell-linux64/chrome-headless-shell`。
+- **Reviewer**：design-reviewer 结论已全部处理（push 视图/浮层移动端定位错位 → `chromeInsets()`；Tab Bar 测试 y 断言与总高（64 含 border，安全区另加）；标签 `font-semibold`；补 `appbar.label`/`tabbar.label`；`bg-tabbar` → `bg-elevated`；Web 内存态补 UI 提示；移动容器范围/文档改为诚实的 Android chrome 骨架并删过时表述）。code-reviewer 子代理三次因 API `unexpected EOF` 未返回报告；已人工复核 diff（平台分支、wasm cfg、transport 生命周期、i18n/可访问性、测试断言）。
+- **已知限制**：Web 无本地 PTY（远程会话 WebSocket/SSH 与持久化待特性 22/26）；Android 仅 headless 行为验证的 chrome 骨架，未映射桌面标签条/窗格工具条、appbar leading/actions（会话抽屉/⋯/分屏）、FAB、34px 键位栏、设置/历史移动布局，当前无 Android SDK/JDK/NDK 未产出 APK 或真机截图；macOS 无宿主未构建/未验证，`/bin/zsh -l` 的 OSC 133 集成未做；`safeArea()` 在组件体内快照读取（运行期旋转/安全区变化不重算，重启/重挂后生效）；桌面 TrustToast/AgentRadar 因 `chromeInsets()` 上移。
+- **文档同步**：`app/README.md`、`app/DESIGN.md`、`docs/STATUS.md`、`docs/gtd/next-actions.md`、`docs/screenshots/README.md`、`docs/handoff/current.md`。
+- **未改动**：`.zcode/workflows/uiux-regression-qa.dwf.ts`、`scanline-uiux/`、官方 `.claude/skills/nsh/`。
+
 ## 2026-12-30 — 🧭 M4 设计补全：48px 活动栏与块历史/设置/主机库视图
 
 - **范围**：补齐设计规格 §3 的 48px 活动栏（终端 / 主机库 / 块历史 / 设置，与移动 Tab Bar 同名同图标同序）与三个应用级目标视图；终端工作区在视图切换中保持挂载，PTY 会话与输出不丢。按用户「所有里程碑连续推进、验证后提交推送 `main`」授权直接开发。

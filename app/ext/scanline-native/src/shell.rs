@@ -6,14 +6,19 @@
 //! symlinked or foreign-owned paths are refused. This runs in the native
 //! module instead of TSX so the app needs no `fs.write` capability.
 
+#[cfg(not(target_arch = "wasm32"))]
 use std::io;
+#[cfg(not(target_arch = "wasm32"))]
 use std::path::{Path, PathBuf};
 
 use nsh_core::prelude::*;
 
+#[cfg(not(target_arch = "wasm32"))]
 use crate::fs_private::{atomic_write_in, ensure_private_dir};
 
+#[cfg(not(target_arch = "wasm32"))]
 const SHELL_INTEGRATION_DIR: &str = "shell-integration";
+#[cfg(not(target_arch = "wasm32"))]
 const BASH_RC_NAME: &str = "bash.rc";
 
 /// Native helper for the shell integration rc file.
@@ -26,17 +31,27 @@ impl ShellIntegration {
     /// its path, or `null` when the host has no data directory (headless
     /// tests, web). Throws when the path cannot be written safely.
     pub fn write_bash_rc(script: String) -> Result<Option<String>, String> {
-        let Some(data_dir) = nsh_core::data_dir() else {
-            return Ok(None);
-        };
-        let path = write_bash_rc_in(&data_dir, &script)
-            .map_err(|error| format!("shell integration rc: {error}"))?;
-        Ok(Some(path.to_string_lossy().into_owned()))
+        #[cfg(target_arch = "wasm32")]
+        {
+            // The web target has no shell startup files to write.
+            let _ = script;
+            Ok(None)
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let Some(data_dir) = nsh_core::data_dir() else {
+                return Ok(None);
+            };
+            let path = write_bash_rc_in(&data_dir, &script)
+                .map_err(|error| format!("shell integration rc: {error}"))?;
+            Ok(Some(path.to_string_lossy().into_owned()))
+        }
     }
 }
 
 /// Writes the rc file under `data_dir`'s private `shell-integration` directory,
 /// replacing an existing file atomically. Exposed for unit tests.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn write_bash_rc_in(data_dir: &Path, script: &str) -> io::Result<PathBuf> {
     ensure_private_dir(data_dir)?;
     let dir = data_dir.join(SHELL_INTEGRATION_DIR);
@@ -48,7 +63,7 @@ pub fn write_bash_rc_in(data_dir: &Path, script: &str) -> io::Result<PathBuf> {
     Ok(path)
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
     use std::fs;

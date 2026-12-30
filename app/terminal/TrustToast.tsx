@@ -3,6 +3,7 @@ import { t } from "nsh/i18n";
 
 import { Button } from "../ui/Button";
 import { IconButton } from "../ui/IconButton";
+import { chromeInsets } from "../ui/platform";
 import type { TerminalWorkspace } from "./workspace";
 
 export interface TrustToastViewProps {
@@ -28,8 +29,8 @@ export function TrustToastView(props: TrustToastViewProps) {
 
   return (
     <View
-      class="absolute bottom-3 right-3 items-end"
-      style={{ zIndex: 30 }}
+      class="absolute right-3 items-end"
+      style={{ zIndex: 30, bottom: chromeInsets().bottom + 12 }}
       testID="trust-toast"
     >
       <View

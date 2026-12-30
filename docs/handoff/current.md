@@ -1,51 +1,55 @@
 # 当前状态（current.md — 滚动更新）
 
-> 最后更新：2026-12-30（M4 设计补全：48px 活动栏与块历史/设置/主机库视图实现、门禁、截图、文档与提交推送完成；下一步 M4 第二步平台铺开 macOS + Linux → Web → Android，由 `scanline-f7` 并行负责 Web target）
+> 最后更新：2026-12-30（M4 第二步平台铺开首批完成：Web target 降级与截图、Android 移动容器 chrome 骨架、`chromeInsets()`；门禁/截图/文档完成并提交推送 `main`；下一步平台铺开收尾：macOS/zsh、Android 完整 §7.6 容器、Web 远程会话/持久化，以及特性 29 微内核插件化）
 
 ## 一句话状态
 
-M1、M2 Alpha B、M3 Alpha C 与 M4 Beta 特性 20/21/23 已落地 `main`。本次补齐设计规格 §3 的 48px 应用级活动栏与目标视图并提交推送 `main`：
+M1、M2 Alpha B、M3 Alpha C、M4 Beta 特性 20/21/23、48px 活动栏与三目标视图、以及 M4 第二步平台铺开首批已落地 `main`：
 
-- `terminal/ActivityRail.tsx`：标题栏与状态栏之间的 48px 全高导航（`--rail-w`），四项与移动 Tab Bar 同名同图标同序（终端 / 主机库 / 块历史 / 设置；新增 `server`/`sliders` 图标）；`nsh/base` Button + 可访问名称 + `selected`；激活 `bg-tint` + 主色、未激活 `ink-3`（原型 `ink-4` 无 token）；悬停 `bg-tint`、焦点环、120ms 背景/透明度过渡与 `active:scale-95`（reduced motion 关闭）。
-- `terminal/workspace.ts`：`AppView`/`HistoryEntry`、`view` signal、`setView`（切走关闭临时浮层；全局审批或粘贴确认时拒绝切走；终端保持挂载 `visibility: hidden` 且 `readOnly`；激活的非终端项再点 pop push 视图；回终端重新聚焦）、`historyEntries(limit=100)`（每会话去重、`layout()`/`blocksRevision()` 驱动、按 `executedAt ?? startedAt` 倒序）、`scheduleRefocus` 仅在终端视图生效。
-- `terminal/HistoryView.tsx`：跨存活会话块历史（计数、搜索命令/输出/会话、会话筛选 Menu、全部/成功/失败/收藏 chips、块卡、空库/无结果两态与 CTA、复制、块详情 push）。
-- `terminal/HostsView.tsx`：主机库 v1.0 诚实引导态（打开终端 CTA）。
-- `terminal/SettingsView.tsx`：单列只读 `AppConfig` 实时摘要 + 配置路径（随 `scanline.toml` 热重载更新；双栏导航与页内编辑推迟）。
-- `terminal/TerminalScreen.tsx`：活动栏布局；非终端视图下应用级快捷键/ghost/粘贴/窗格标签导航/agent 窗格 Esc 全部停用；视图根 Esc 回终端；`BlockDetail`/`TrustRules` push 视图 `left-(--rail-w)`。
-- 测试：新增 `terminal/RailUi.test.tsx` 4 项（活动栏/视图切换/会话保持、块历史搜索/筛选/详情 push/返回、会话筛选 Menu、compact、zh-CN）；既有终端测试改用 `id:terminal` 选择器避开与活动栏可访问名冲突。
-- 门禁：`nsh check` 通过；`nsh build` 无 warning（513.2 KB js / 1.4 MB bytecode / 25 assets）；`nsh test` **187 项（186 通过 + 1 跳过）**；`.visual/Capture.test.tsx` 14 项，20 张 GTK 截图刷新并查看（新增 `current-history.png`、`current-settings.png`）。
+- **Web target**：`terminal/transport.ts` 的 `TerminalTransport` 接缝（`PtyTransport` / `WebTerminalTransport`、`terminalTransportFor(os)`）；`session.ts` 注入可选 transport，Web 上 `spawn`/`write` 抛本地化 `terminal.webUnavailable` 并进入 failed；Rust wasm32 桩（`pty_web.rs` 替换 `portable-pty`，`fs_private`/`shell.rs`/`trust.rs` 文件 I/O 返回 `null`/`Ok(None)`，信任/审计仅内存）；`TrustRules` 加 `rules.webMemoryNote` 提示（`trust-rules-web-note`）。Web runtime 构建成功（`nsh test --target web`，1m 51s），`Transport`+`Controls` 3 项、`.visual/WebCapture.test.tsx` 1 项通过，新增 `docs/screenshots/current-web.png`。
+- **Android 移动容器（§7.6 chrome 骨架）**：`ui/platform.ts` `isMobilePlatform()`（仅 `android`）与 `chromeInsets()`；`TitleBar` 56px `mobile-appbar`；`ActivityRail.tsx` 新增 64px `MobileTabBar`（与活动栏共用 `RAIL_ITEMS`/`rail-*` testID、22px 图标、11px/600 标签、`bg-elevated`、底部安全区、总高随安全区增加）；`TerminalScreen` 移动切换；`BlockDetail`/`TrustRules`/`TrustToast`/`AgentRadar` 改用 `chromeInsets()`（移动保留 Tab Bar；桌面 toast/radar 上移 28px）。`theme.json` 加 `appbar-h` 56 / `tabbar-h` 64；`locales/app.yml` 加 `appbar.label`/`tabbar.label`/`rules.webMemoryNote`。
+- **测试/门禁（Linux 开发宿主）**：`nsh check` 通过；`nsh build` 无 warning（520.2 KB js / 1.4 MB bytecode / 25 assets）；`nsh test` **191 项（190 通过 + 1 跳过 release 延迟基准）**；`.visual/Capture.test.tsx` 14 项通过，20 张 GTK 截图刷新并查看。新增 `terminal/Transport.test.tsx` 2 项、`terminal/MobileLayout.test.tsx` 2 项；`RailUi.test.tsx` 补桌面无移动栏断言。
 
-## 关键实现裁决 / 限制
+## 本 session 焦点
 
-- **活动栏与视图**：终端工作区始终挂载，切走以 `visibility: hidden` 隐藏（保留布局与 PTY 尺寸）；`scheduleRefocus` 加视图门控，避免在历史视图删除块后把焦点还给隐藏终端；非终端视图下 `Terminal` `readOnly`。
-- **块历史**：仅覆盖本次运行期间仍存活的会话块（块不落盘，内存）；按 `panelId:blockId` 作 key，上限 100 条；搜索命令/输出/会话标题，不按 cwd（块无 cwd 字段）；会话筛选按 `panelId`。
-- **设置视图**：只读实时摘要；编辑仍通过 `scanline.toml`（无配置写 capability），双栏分组导航与页内编辑留待后续。
-- **主机库**：特性 26（v1.0）前的引导态，不提供死控件。
-- **既有特性 20/21/23 限制**：仍见 `app/README.md`、`app/DESIGN.md` 与 `docs/STATUS.md`（agent 占用前台 PTY 的 ask 通道、agent 状态仅内存、扫描线在 amber/ice 共用黑色 `shadow-color` 等）。
+- 用户 2026-12-30 确认「开发期可以先用 Linux 作为 target」；Linux 门禁先行，随后验证 Web target 编译/测试与截图。
+- design-reviewer 已完成并修复其结论；code-reviewer 子代理三次因 API `unexpected EOF` 未返回报告，已人工复核 diff（详见 changelog）。
 
-## 验证与操作坑
+## 关键决策 / 限制
 
-- 日常行为验证用 `nsh test`（不要加 `--target linux --headless`，否则 GTK host 下 Terminal sink `app.type` 会被 covered）。
-- 测试选择器：活动栏按钮可访问名与终端窗格同为 `Terminal`/`终端`，用 `id:terminal`（及 `id:terminal-2`…）定位终端，避免 `label:Terminal` 歧义。
-- 截图：`cd app && . "$HOME/.cargo/env" && xvfb-run -a nsh test .visual/Capture.test.tsx --target linux --headless`（14 项、20 张 PNG；可用 `--filter` 单独重拍）。截图仅证明 Linux GTK 宿主渲染。
-- 共享工作树有另一会话 `scanline-f7` 在改 M4 Web/target（`ext/scanline-native/*`、`terminal/session.ts`、`terminal/transport.ts`）：本会话提交时只 `git add` 自己文件，未触碰对方改动；共享 cargo 构建锁（`/home/deploy/.cargo/targets/scanline-b2d7b5cc`）会在并发构建时互相阻塞，需先协调。
-- 当前 Linux 根分区余量有限，Rust 编译前检查磁盘；不得修改共享 cgroup 限制。
+- **Web 无本地 PTY**：只做本地化错误降级；远程会话（WebSocket/SSH，特性 22/26）与 Web 持久化（信任/审计/块历史）后续做。
+- **Android 是 chrome 骨架**：未映射桌面标签条/窗格工具条、appbar leading/actions（会话抽屉/⋯/分屏）、FAB、34px 键位栏、设置/历史移动布局；iOS 待 §7.0 风格层（`isMobilePlatform()` 仅 android）。无 Android SDK/JDK/NDK，未产出 APK 或 Android 截图，仅 headless `open(..., { platform: "android" })` 行为验证。
+- **macOS 无宿主**：未构建/未验证；默认 `/bin/zsh -l` 的 OSC 133 集成未做。
+- **安全区**：`safeArea()` 在组件体内快照读取；运行期旋转/安全区变化不重算（重挂后生效）。
+- **设计偏差**：`appbar-h`/`tabbar-h` 取自原型 CSS 而非 `tokens.json`；Tab Bar 用 `bg-elevated` 而非胶囊 `bg-tabbar`；标签 11px/600、图标 22px、未激活 `ink-3`；均记入 `app/DESIGN.md` / `docs/STATUS.md`。
 
-## 本 session 已完成（M4 设计补全：活动栏与视图）
+## 进度
 
-- 实现：上述文件；`app/locales/app.yml` 新增 `rail.*`/`history.*`/`hosts.*`/`settings.*`（en/zh-CN）。
-- 测试：`RailUi.test.tsx` 4 项；修复既有测试因可访问名冲突的 14 项失败（选择器改 `id:terminal` / pane 计数）。
-- 门禁：`nsh check`、`nsh build`（513.2 KB js / 1.4 MB bytecode / 25 assets）、`nsh test` 187 项（186 通过 + 1 跳过）。
-- 截图：20 张 GTK 截图刷新并查看（新增 `current-history.png`、`current-settings.png`）。
-- 文档：`app/README.md`、`app/DESIGN.md`、`docs/STATUS.md`、`docs/gtd/next-actions.md`、`docs/screenshots/README.md`、`docs/changelog.md`、本文件。
-- 已 commit/push `main`。
+- **已完成**：本批次实现、测试、Web 证据、GTK 截图、文档同步、commit/push `main`。
+- **进行中**：无。
+- **待办**：见 `docs/gtd/next-actions.md`（平台铺开收尾条目：macOS、Android 完整容器/APK、Web 远程会话/持久化、特性 29 插件化；活动栏后续：设置编辑/配置写能力、块历史持久化、主机库/密钥库特性 26）。
+
+## 阻塞 / 风险 / 环境坑
+
+- **Web 浏览器**：本容器内完整 Chrome 148（`/home/deploy/.cache/ms-playwright/chromium-1223/chrome-linux64/chrome`）headless 启动后渲染页 SEGV；必须用 `chromium_headless_shell-1223/chrome-headless-shell-linux64/chrome-headless-shell` 作为 `--browser`。Web 测试命令：
+  `nsh test --target web terminal/Transport.test.tsx ui/Controls.test.tsx --browser /home/deploy/.cache/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-linux64/chrome-headless-shell`
+  `nsh test --target web .visual/WebCapture.test.tsx --browser ...`
+- **Web 构建资源**：wasm 共享缓存约 905 MB；服务器重启后曾两次打断构建，本次在内存限制放宽后 1m 51s 完成。不可并发运行 `nsh check`/`nsh test` 与已启动的 web 构建（nsh 重写 `.nsh/rust`）。
+- **日常行为测试**：`nsh test` 不要加 `--target linux --headless`（GTK host 下 Terminal sink 的 `app.type` 会被 covered）；截图才用 `xvfb-run -a nsh test .visual/Capture.test.tsx --target linux --headless`。
+- **选择器**：活动栏/Tab Bar 可访问名与终端窗格同名，用 `id:terminal` / `id:mobile-tab-bar` 等 testID；块卡按钮 id 是 `history-open-terminal-1`（卡片容器 id 是 `history-card-terminal-1`）。
+- 不得修改共享 cgroup 限制；不得触碰其他项目/会话进程；root 分区余量约 9.3 GB，编译前检查。
+
+## 易丢的关键上下文
+
+- 工作树在本批次提交后应为干净；`docs/screenshots/` 21 张（20 GTK + `current-web.png`），`docs/handoff/snapshots/20261230-1647.md` 为上一份交接。
+- 并行会话 `scanline-f7` 不可达；其 Web WIP 已由本会话接管并随本批次提交。
+- 截图刷新见 `docs/screenshots/README.md`；`app/README.md` 记录结构、命令与平台限制；`app/DESIGN.md` 记录移动容器/Web 偏差与 motion inventory。
 
 ## 下一步
 
-1. 按路线图进入 M4 第二步「平台铺开」：macOS + Linux → Web → Android（`scanline-f7` 已负责 Web target 的 `scanline-native` wasm 桩与 `terminal/transport.ts` 接缝；本会话可协助验证、补文档/测试或推进下一项）。
-2. 活动栏后续（已记 `docs/gtd/next-actions.md`）：设置页双栏导航与页内编辑（配置写能力）、块历史持久化（块落盘）、主机库/密钥库（特性 26）。
-3. 发布前再议：Windows 真机验收与打包、app id、第三方 agent 占用前台 PTY 的 ask 通道方案。
+1. 按 `docs/gtd/next-actions.md`「M4 第二步 · 平台铺开收尾」：补 macOS/zsh 集成（需 macOS 宿主验证）、Android 完整 §7.6 容器与 APK（需 SDK/JDK/NDK）、Web 远程会话（SSH/WebSocket）与持久化。
+2. 特性 29 微内核 + 全插件化（ADR 0001/0002 已定，宿主扩展契约见 decisions）。
+3. 活动栏后续：设置页双栏与页内编辑（配置写能力）、块历史持久化、主机库/密钥库与快速连接（特性 26）。
+4. 发布前再议：Windows 真机验收与打包、app id 定案、第三方 agent 占用前台 PTY 的 ask 通道方案。
 
-## 提醒
-- 守 AGENTS.md 全局底线；开干前看 docs/gtd/next-actions.md，现状看 docs/STATUS.md。
-- 到达里程碑、阶段收尾或感知将 compact 时，主动 /handoff save；变更记 docs/changelog.md。
+_最后更新：2026-12-30 · 触发原因：阶段收尾（平台铺开首批完成，/handoff save）_

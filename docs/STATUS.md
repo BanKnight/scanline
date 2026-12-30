@@ -7,8 +7,8 @@
 
 - **设计阶段基本完成**：`scanline-uiux/src/` 已到设计规格 v1.10（54 个 HTML 轨页面原型 + `index.html` 图集 + `design_spec.md` + `tokens.json` + 组件层）；文档调研与路线图已就位。
 - **架构方向已定案**：NSH 官方能力优先（内置 `Terminal` 模拟器、`nsh/base` / `nsh/desktop`）+ 全插件化（[ADR 0001](decisions/0001-plugin-architecture.md)）。
-- **开发环境**：当前开发机为 Linux 无头环境；日常以 headless / GTK Xvfb / web 快反馈；Windows 真机实测（ConPTY、DirectWrite、性能、目标宿主行为）延后到发布前再议（2026-12-27 用户裁决，见 [gtd/waiting.md](gtd/waiting.md)），不阻塞当前开发（见 [dev-loop skill](../.claude/skills/dev-loop/SKILL.md)）。
-- **实现进度**：M1 终端壳层第一片、M2 Alpha B、M3 Alpha C「AI surfaces」（特性 13–17）与 M4 Beta 特性 20「信任基础设施」已合入 `main`（`35135e5`）；M4 Beta 特性 21「Agent 分屏（仅承载第三方 agent）」、特性 23「CRT 扫描线滤镜」与活动栏/块历史/设置/主机库视图已完成实现与全量门禁（提交推送 `main`）：
+- **开发环境**：当前开发机为 Linux 无头环境，开发期以 Linux 为 target（2026-12-30 用户确认）；日常以 headless / GTK Xvfb / web 快反馈；Windows 真机实测（ConPTY、DirectWrite、性能、目标宿主行为）延后到发布前再议（2026-12-27 用户裁决，见 [gtd/waiting.md](gtd/waiting.md)），不阻塞当前开发（见 [dev-loop skill](../.claude/skills/dev-loop/SKILL.md)）。
+- **实现进度**：M1 终端壳层第一片、M2 Alpha B、M3 Alpha C「AI surfaces」（特性 13–17）与 M4 Beta 特性 20「信任基础设施」已合入 `main`（`35135e5`）；M4 Beta 特性 21「Agent 分屏（仅承载第三方 agent）」、特性 23「CRT 扫描线滤镜」、活动栏/块历史/设置/主机库视图与 M4 第二步平台铺开（Web target 接缝与 Android 移动容器 chrome 骨架）已完成实现与全量门禁（提交推送 `main`）：
   - **信任规则与影响分析**（`terminal/trust.ts`）：规则校验（空/超长 200/不可见字符/非法正则/嵌套量词或重叠量化交替 ReDoS 结构）、正则 LRU 缓存（容量 ≥ `MAX_RULES`）、`matchTrustRule`（global + 当前 workspace 的 terminal 规则，按列表顺序；命令匹配上限 1024 字符）、`allowlistPatternForCommand`（锚定转义精确匹配）、`isWideMatchPattern` 宽匹配警示、`analyzeCommand` 11 类影响（force-push/recursive-delete/reset-hard/privilege/chmod-recursive/raw-disk/format/overwrite-file/pipe-shell/force-kill/generic）与不可逆判定、`parseRules/serializeRules`（只持久化 global）、`parseAudit/serializeAudit`/`boundAuditEvent`（审计字段按 512/160 字符截断，200 条最长事件 < 512 KiB）。
   - **审批门控与白名单**（`workspace.ts`）：`requestApproval` 命中白名单即执行并记 `rule-hit`，否则打开审批浮层阻塞执行（终端输出仍可见）；`resolveApproval` 三选（allow / allowlist / deny，Esc 记为 deny）均落审计；白名单可新增/编辑/删除/恢复默认/导出（仅全局规则），allowlist toast 可跳转规则视图；规则与审计经 `TrustPersistence` debounce 300ms 写入并在 `dispose` flush。
   - **原生持久化**（`ext/scanline-native/src/trust.rs`、`fs_private.rs`）：`TrustStore.read/write` 存 `<dataDir>/trust/<name>.json`；`write` 为 `async fn` + `blocking` 移出引擎线程；名称白名单、512 KiB 上限、0700/0600、`O_EXCL` 临时文件 + fsync + 原子 rename、拒绝符号链接/异主/非普通文件；读取错误回退默认，下次写入原子替换。
@@ -18,13 +18,14 @@
   - **Agent 信任门控（特性 21）**：`ApprovalRequest.surface: "global" | "inline"` + `agentSessionId`；inline 仅限非不可逆且该会话窗格在打开的面板，危险命令或窗格关闭/切换升级 global；allow/allowlist/deny 结算 `settleAgentAsk` 并写审计；`requestAgentInstruction` 与协议 `ask` 均走 `requestApproval`；带内协议 `ask` 标记 `channel: "in-band"`，永不自动命中白名单（必须审批）、inline/global UI 显示「终端输出自报（不可信）」警示且审计记录渠道（含 refused deny），host hook 通道仍可按白名单放行；`hasGlobalApproval` 门控终端输入/导航/浮层，`closeAgentPane` 在 global 审批/粘贴确认/信任规则/块详情打开时拒绝关闭。
   - **CRT 扫描线滤镜（特性 23）**：`app/theme.json` 补入 `tokens.json` 恒定语义 `shadow-color: #000000`；`terminal/crt.ts` `scanlineOverlayGradient()` 生成原型 `.scan` 渐变（`repeating-linear-gradient(0deg, transparent 0 2px, color-mix(in srgb, <shadow-color> 16%, transparent) 2px 3px)`）；`TerminalPane` 渲染 `absolute inset-0` + `pointerEvents: "none"` 叠层（`scanlines-<panel>`），在终端表面之上、焦点描边/ghost/搜索/抽屉/审批之下；`scanline.toml` `scanlines`（扁平或 `[appearance]`，默认 `true`，布尔校验，热重载即时开关，不重挂会话）。使用 NSH `View.backgroundImage` 原生渐变与 `color-mix()`，未走路线图原定「桌面自定义渲染器组件逃生舱」（偏差记入 DESIGN）。
   - **活动栏与视图（M4 设计补全）**：`terminal/ActivityRail.tsx` 48px 应用级导航（终端/主机库/块历史/设置，与移动 Tab Bar 同名同图标同序；激活 `bg-tint` + 主色、未激活 `ink-3`、焦点环、120ms 过渡与 reduced-motion 关闭缩放）；`workspace.view`/`setView` 切换视图并保持终端挂载（`visibility: hidden`，PTY/会话不丢）且 `readOnly`，非终端视图禁用应用级快捷键/ghost/粘贴/导航/agent Esc，切走关闭临时浮层，全局审批或粘贴确认时拒绝切换，激活项再点 pop push 视图，视图根 Esc 回终端；`HistoryView.tsx` 跨存活会话块历史（搜索命令/输出/会话、会话 Menu、结果 chips、块卡、空库/无结果两态、复制/详情、块详情 push；上限 100 条，仅内存，无 cwd 检索）；`HostsView.tsx` v1.0 诚实引导态 + 打开终端 CTA；`SettingsView.tsx` 单列只读 `AppConfig` 实时摘要 + 配置路径（双栏导航与页内编辑推迟）；`BlockDetail`/`TrustRules` push 视图左缘对齐 `left-(--rail-w)`；新增 `server`/`sliders` 图标；`RailUi.test.tsx` 4 项（含会话筛选 Menu）；原终端测试选择器改 `id:terminal` 避免与活动栏可访问名冲突。
-  - **门禁**：`nsh check` 通过、`nsh build` 无 warning（513.2 KB js / 1.4 MB bytecode / 25 assets）、`nsh test` **187 项（186 通过 + 1 跳过 release 延迟基准）**；`.visual/Capture.test.tsx` 14 项通过，`docs/screenshots/` 已刷新 20 张 GTK 截图（含默认扫描线叠层与活动栏/块历史/设置视图）。
-- **里程碑基线**：M3 出口标准（纯本地模型路径零云依赖可用）已达成；M4 Beta「Differentiated」第一步（特性 20 信任基础设施、21 agent 分屏、23 CRT 扫描线滤镜）与设计规格 §3 活动栏及三目标视图已落地 `main`；下一步按路线图进入 M4 第二步平台铺开（macOS + Linux → Web → Android）。Windows 真机验收仍延后到发布前。当前里程碑范围见 [feature-roadmap.md](feature-roadmap.md)；具体动作见 GTD；app id 仍为占位 `com.example.scanline`。
+  - **平台铺开（M4 第二步首批：Linux + Web target + Android chrome 骨架）**：`terminal/transport.ts` 抽出 `TerminalTransport` 接缝（`PtyTransport` 包装原生 `Pty`；Web 用 `WebTerminalTransport`，`spawn`/`write` 抛本地化 `terminal.webUnavailable`，`nextOutput` 空、`waitExit` null、`shellInForeground` false），`session.ts` 注入可选 transport，`start()` 失败进入 failed；Rust `ext/scanline-native` 在 `wasm32` 下以 `pty_web.rs` 等 API 桩替换 `portable-pty`，`fs_private`/`shell.rs`/`trust.rs` 文件 I/O 返回 `null`/`Ok(None)`（规则与审计仅内存），`TrustRules` 显示 `rules.webMemoryNote` 内存提示（`trust-rules-web-note`）。`ui/platform.ts` 新增 `isMobilePlatform()`（仅 `android`）与 `chromeInsets()`（桌面 rail/caption/status；移动 appbar/status+tabbar）：`TitleBar` 在 Android 渲染 56px 应用栏，`TerminalScreen` 以 64px `MobileTabBar`（与活动栏共用 `RAIL_ITEMS` 单源、22px 图标、11px/600 标签、`bg-elevated`、底部安全区）替换 48px 活动栏；`BlockDetail`/`TrustRules` push 视图、`TrustToast` 与 `AgentRadar` 统一用 `chromeInsets()` 定位。`theme.json` 新增 `appbar-h` 56 / `tabbar-h` 64；`locales/app.yml` 新增 `appbar.label`/`tabbar.label`/`rules.webMemoryNote`。测试：`terminal/Transport.test.tsx` 2 项、`terminal/MobileLayout.test.tsx` 2 项（Android 布局/切换/push 保留 Tab Bar/zh-CN）；Web 目标 `terminal/Transport.test.tsx` + `ui/Controls.test.tsx` 3 项与 `.visual/WebCapture.test.tsx` 1 项通过（Chromium headless shell）。
+  - **门禁**：`nsh check` 通过、`nsh build` 无 warning（520.2 KB js / 1.4 MB bytecode / 25 assets）、`nsh test` **191 项（190 通过 + 1 跳过 release 延迟基准）**；`.visual/Capture.test.tsx` 14 项通过，`docs/screenshots/` 已刷新 20 张 GTK 截图（含默认扫描线叠层、活动栏/块历史/设置视图与 chromeInsets 定位）与 1 张 Web 目标截图 `current-web.png`。
+- **里程碑基线**：M3 出口标准（纯本地模型路径零云依赖可用）已达成；M4 Beta「Differentiated」第一步（特性 20 信任基础设施、21 agent 分屏、23 CRT 扫描线滤镜）、设计规格 §3 活动栏及三目标视图与 M4 第二步首批（Linux 开发宿主、Web target 降级与截图、Android 移动容器 chrome 骨架）已落地 `main`；平台铺开剩余：macOS/zsh（无宿主未验证）、Android 完整 §7.6 容器与 APK（无 SDK/NDK）、Web 远程会话与持久化（待 SSH/WebSocket 与存储）。Windows 真机验收仍延后到发布前。当前里程碑范围见 [feature-roadmap.md](feature-roadmap.md)；具体动作见 GTD；app id 仍为占位 `com.example.scanline`。
 
 ## 里程碑基线
 
-- **当前目标**：M4 Beta / MVP——特性 20 信任基础设施、21 agent 分屏、23 CRT 扫描线滤镜与活动栏/视图已实现；下一步平台铺开（macOS + Linux → Web → Android）与 29 微内核插件化。Linux 无头路径日常验证，Windows 真机与打包验收延后发布前。
-- **后续路径**：M4 Beta 平台铺开（macOS + Linux → Web → Android）→ MVP 公开发布 → v1.0 强制清单。
+- **当前目标**：M4 Beta / MVP——特性 20 信任基础设施、21 agent 分屏、23 CRT 扫描线滤镜、活动栏/视图与平台铺开首批（Linux、Web 降级、Android chrome 骨架）已实现；下一步补 macOS/zsh 与 Android 完整容器、Web 远程会话/持久化，并推进 29 微内核插件化。Linux 无头路径日常验证，Windows 真机与打包验收延后发布前。
+- **后续路径**：M4 Beta 平台铺开收尾（macOS + Android 完整容器 + Web 远程会话）→ MVP 公开发布 → v1.0 强制清单。
 
 ## 健康度 / 阻塞风险
 
@@ -32,15 +33,15 @@
 - **[风险] OSC 133 为带内不可信内容**：任何程序输出都可伪造 A/B/C/D 标记与退出码；块内容仅作为 `untrusted: true` 数据交给模型，不作为审批/执行权威。无会话 nonce、块输出未脱敏（AI 上下文已按 `buildBlockContext` 裁剪，但脱敏策略仍是后续项）；zsh/PowerShell 集成未做。
 - **[风险] 信任基础设施边界**：白名单规则为用户自定义正则，匹配无回溯时间上限（规则 ≤200 字符、命令匹配上限 1024 字符；已拒绝嵌套量词/量化交替等经典 ReDoS 结构（`(ls|pwd)+`、`(a{x})+` 等安全形态仍允许），其余回溯形态仍可能卡住单次匹配）；审计轨迹按块 id 关联，块被删除/淘汰后对应审计事件仍在但详情视图不再可达；块内容仍不可信，审计只记录命令文本与审批决策，不证明命令实际执行效果；特性 20 的「差异预览」以命令文本 + 本地影响分析呈现（不解析分支/提交数等远程状态），未做文件内容级 diff。
 - **[风险] Agent 分屏信任与能力边界**：第三方 agent 直接占用前台 PTY 时，协议 `ask`/窗格输入经 `requestApproval` 会因 `commandGate(panelId) !== "ok"`（shell 非前台/提示符非空/运行中块）被拒绝并回退 idle，需后续 agent-session 宿主集成或 hook 模式；带内 `1337;Scanline` 与 OSC 9;4 仍只是不可信显示提示（展示前净化、不直接执行，`ask` 必经审批且带内 ask 永不自动放行白名单）；agent 状态与今日 tokens 仅存内存（不持久化），radar 范围为当前 workspace 会话；compact cover 覆盖 DockArea 标签条（无移动端底部 Tab Bar 映射），移动端 OS 通知后续。
-- **[风险] 设计权威偏差（待产品/设计裁决）**：`light.term` 与 `light.ansi-0` 不一致；`on-accent` 浅色对比度偏低；line-height token 未消费；搜索浮层文字锚定右上（原型底部右）、边框/阴影/圆角无 token 映射；命令块抽屉替代规格 §4 网格内块流（NSH `Terminal` 单一网格）；ghost 位于底部 `terminal-surface` 条而非原型输入区内联灰字（TSX 无网格定位）；AI 解释在块卡内展开而非独立 popover；CRT chrome 无 amber/ice token；NSH 无光标形状/自定义动画 API；活动栏未激活项用 `ink-3` 替代原型 `ink-4`（无 token）；块历史仅内存/存活会话且无 cwd 检索；设置视图为单列只读摘要（双栏导航与页内编辑推迟）；主机库为 v1.0 引导态。记录见 `app/DESIGN.md`。
-- **[风险] 平台能力边界**：NSH `Terminal` 无逐 cell 访问/网格内高亮/滚动定位、`write_bytes` 为 Rust-only、`onPaste` 缺失（平台直接粘贴绕过多行确认）、`scrollback` 仅挂载时读取；web/TUI 不支持原生 PTY crate；浏览器/移动端目标未开始。
+- **[风险] 设计权威偏差（待产品/设计裁决）**：`light.term` 与 `light.ansi-0` 不一致；`on-accent` 浅色对比度偏低；line-height token 未消费；搜索浮层文字锚定右上（原型底部右）、边框/阴影/圆角无 token 映射；命令块抽屉替代规格 §4 网格内块流（NSH `Terminal` 单一网格）；ghost 位于底部 `terminal-surface` 条而非原型输入区内联灰字（TSX 无网格定位）；AI 解释在块卡内展开而非独立 popover；CRT chrome 无 amber/ice token；NSH 无光标形状/自定义动画 API；活动栏未激活项用 `ink-3` 替代原型 `ink-4`（无 token）；块历史仅内存/存活会话且无 cwd 检索；设置视图为单列只读摘要（双栏导航与页内编辑推迟）；主机库为 v1.0 引导态；平台铺开偏差：`appbar-h`/`tabbar-h` 取自原型 CSS 而非 `tokens.json`、移动 Tab Bar 用 `bg-elevated` 而非胶囊 `bg-tabbar`、标签 11px/600 与图标 22px、未激活 `ink-3`（无 `ink-4`）、Android 仅 chrome 骨架、Web 信任/审计仅内存（TrustRules 有提示）。记录见 `app/DESIGN.md`。
+- **[风险] 平台能力边界**：NSH `Terminal` 无逐 cell 访问/网格内高亮/滚动定位、`write_bytes` 为 Rust-only、`onPaste` 缺失（平台直接粘贴绕过多行确认）、`scrollback` 仅挂载时读取；web/TUI 不支持原生 PTY crate。平台铺开首批限制：Web 无本地 PTY（仅降级提示，远程会话/WebSocket/SSH 与持久化未做；`TrustStore`/`ShellIntegration` 在 wasm 内存态，规则与审计刷新即失，TrustRules 有内存提示）；Android 仅 headless 行为验证的 chrome 骨架（桌面标签条/窗格工具条仍渲染、appbar 无 leading/actions、无 FAB/34px 键位栏、设置/历史仍桌面单列，无 SDK/NDK 未出 APK 或真机截图；iOS 待 §7.0 风格层）；macOS 无宿主未构建/未验证，默认 `/bin/zsh -l` 的 OSC 133 集成未做；桌面端 TrustToast/AgentRadar 因 `chromeInsets()` 上移（12→40 / 40→68px）。
 - **[风险] Linux 无头开发机磁盘**：根分区余量有限（共享 Rust 构建缓存占主要空间），编译前需检查并按需清理；不得修改共享 cgroup 限制。
 - **[风险] 性能证据仅 Linux 无头开发宿主**：release `Pty` 基准与 TSX 管线（echo/command/4 KiB chunk p50/p99 门禁）已通过；显示帧绘制与 Windows ConPTY/DirectWrite 真机数据未测，不能作为 Windows 性能验收证据。残余 perf 项：抽屉打开且运行中块持续输出时 `recentBlocks` 仍合并完整 output（单块 256 KiB 上限）、搜索正则单次 `exec` 回溯不可中断（已加 2 KiB 行上限与 50ms 行间预算）、`LatencyFixture` 未覆盖抽屉/搜索/大粘贴。
 - **[风险] 插件与信任基础设施**：ADR 0002 契约与 Linux 扩展宿主尖刺已验证（同 VM 共享 `Access`，按签名信任模型接受）；宿主授权/审计边界、正式 `${dataDir}` 对接、Windows 宿主行为待后续里程碑。
 
 ## 当前 UI 截图
 
-最新版本（2026-12-30，Linux GTK 开发宿主；清洁 prompt `scanline$` 与标题 `Scanline`；共 20 张，说明与刷新方式见 [screenshots/README.md](screenshots/README.md)）：
+最新版本（2026-12-30，Linux GTK 开发宿主 20 张 + Chromium Web 目标 1 张；清洁 prompt `scanline$` 与标题 `Scanline`；共 21 张，说明与刷新方式见 [screenshots/README.md](screenshots/README.md)）：
 
 ![Light](screenshots/current-light.png)
 
@@ -82,10 +83,12 @@
 
 ![Agent activity radar](screenshots/current-agent-radar.png)
 
+![Web target](screenshots/current-web.png)
+
 ## 当前焦点
 
-- M4 Beta 特性 20/21/23 与 48px 活动栏/目标视图（块历史、设置只读摘要、主机库引导态）完成：信任基础设施（审批/白名单/审计）、Agent 分屏（五态协议、inline/global 审批分级、活动板）与 CRT 扫描线滤镜（`scanlines` 配置 + 终端面 `backgroundImage` 渐变叠层）。下一步进入平台铺开（macOS + Linux → Web → Android）。
-- 优先级：保持「纯本地模型路径零云依赖」可用与信任链路（审批 → 白名单 → 审计）完整；Windows 真机与打包项发布前再议；远程桌面（IronRDP）排期待定，不列入 v1.0 强制清单。
+- M4 Beta 特性 20/21/23、48px 活动栏/目标视图与平台铺开首批（Web target 降级与截图、Android chrome 骨架、`chromeInsets()`）完成：信任基础设施（审批/白名单/审计）、Agent 分屏（五态协议、inline/global 审批分级、活动板）、CRT 扫描线滤镜与 Web/移动 chrome 骨架已落地 `main`。下一步按路线图收尾平台铺开（macOS/zsh、Android 完整 §7.6 容器、Web 远程会话与持久化）并推进特性 29 微内核插件化。
+- 优先级：保持「纯本地模型路径零云依赖」可用与信任链路（审批 → 白名单 → 审计）完整；Linux 作为开发期目标宿主，Windows 真机与打包项发布前再议；远程桌面（IronRDP）排期待定，不列入 v1.0 强制清单。
 
 ## 指引
 

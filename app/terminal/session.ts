@@ -1,6 +1,5 @@
 import { Clipboard, platform, signal } from "nsh";
 import type { TerminalRef } from "nsh/base";
-import { Pty } from "scanline-native";
 
 import type { SessionStatus } from "../ui/StatusBar";
 import {
@@ -28,6 +27,7 @@ import { encodePaste } from "./paste";
 import { OutputPipeline } from "./pump";
 import { isRerunAllowed } from "./safeText";
 import { prepareShell } from "./shell";
+import { createTerminalTransport, type TerminalTransport } from "./transport";
 
 const TITLE_MAX_CODE_POINTS = 256;
 const TITLE_MAX_SCAN = 1024;
@@ -96,7 +96,6 @@ export class TerminalSession {
   /** Whether this session's agent pane is open. */
   readonly agentPaneOpen = signal(false);
 
-  private readonly pty = new Pty();
   private readonly encoder = new TextEncoder();
   private readonly pipeline: OutputPipeline;
   /** Keyboard line/history tracker used only for local ghost completion. */
@@ -121,6 +120,7 @@ export class TerminalSession {
   constructor(
     readonly id: string,
     private readonly hooks: SessionAgentHooks = {},
+    private readonly pty: TerminalTransport = createTerminalTransport(),
   ) {
     this.pipeline = new OutputPipeline(undefined, (event) =>
       this.reportProtocol(event, true),
