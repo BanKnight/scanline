@@ -208,7 +208,7 @@ const SNIPPET_ID_MAX = 64;
 const SNIPPET_NAME_MAX = 128;
 const SNIPPET_COMMAND_MAX = 512;
 const SNIPPET_DEFAULT_MAX = 200;
-const KEYBAR_MAX_KEYS = 12;
+export const KEYBAR_MAX_KEYS = 12;
 const SNIPPET_PARAMS_MAX = 20;
 const SNIPPET_PARAM_NAME_MAX = 32;
 const CONFIG_MAX_LINES = 2000;
@@ -1189,4 +1189,67 @@ export function mergeConfig(
     ai: { ...base.ai, ...(overrides.ai ?? {}) },
     snippets: overrides.snippets !== undefined ? overrides.snippets : base.snippets,
   };
+}
+
+
+/**
+ * Replaces only the `[keybar]` table in `scanline.toml`, preserving lines
+ * outside that table (other keys, comments and tables). A missing table is appended; line
+ * endings and a trailing newline (or its absence for an edit without one) are
+ * kept. Input is validated against the same bounds as the parser so the
+ * written file always parses back cleanly.
+ */
+export function updateKeybarToml(source: string, keybar: KeybarConfig): string {
+  if (typeof keybar !== "object" || keybar === null) {
+    throw new Error("invalid keybar config");
+  }
+  if (typeof keybar.visible !== "boolean") {
+    throw new Error("keybar.visible must be true or false");
+  }
+  if (
+    !Array.isArray(keybar.keys) ||
+    keybar.keys.length === 0 ||
+    keybar.keys.length > KEYBAR_MAX_KEYS
+  ) {
+    throw new Error(`keybar.keys must contain 1..${KEYBAR_MAX_KEYS} keys`);
+  }
+  const seen = new Set<string>();
+  for (const id of keybar.keys) {
+    if (typeof id !== "string" || !KEYBAR_KEY_IDS.includes(id as KeybarKeyId)) {
+      throw new Error(`unknown keybar key: ${String(id)}`);
+    }
+    if (seen.has(id)) throw new Error(`duplicate keybar key: ${id}`);
+    seen.add(id);
+  }
+  const block = [
+    "[keybar]",
+    `visible = ${keybar.visible ? "true" : "false"}`,
+    `keys = [${keybar.keys.map((id) => JSON.stringify(id)).join(", ")}]`,
+  ];
+  const bom = source.startsWith("\uFEFF") ? "\uFEFF" : "";
+  const sourceText = bom.length > 0 ? source.slice(1) : source;
+  const eol = sourceText.includes("\r\n") ? "\r\n" : "\n";
+  const trailing = sourceText.length === 0 || /(?:\r?\n)$/.test(sourceText);
+  const lines = sourceText.split(/\r?\n/);
+  if (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
+  let start = -1;
+  let end = lines.length;
+  for (let i = 0; i < lines.length; i += 1) {
+    const header = stripComment(lines[i]!).trim();
+    if (start === -1) {
+      if (header === "[keybar]") start = i;
+    } else if (/^\[[^\]]+\]$/.test(header)) {
+      end = i;
+      break;
+    }
+  }
+  if (start === -1) {
+    if (lines.length > 0 && lines[lines.length - 1]!.trim() !== "") lines.push("");
+    lines.push(...block);
+  } else {
+    lines.splice(start, end - start, ...block);
+  }
+  let output = lines.join(eol);
+  if (output.length > 0 && (trailing || start === -1)) output += eol;
+  return bom + output;
 }

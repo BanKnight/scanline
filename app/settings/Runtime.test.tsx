@@ -1,12 +1,14 @@
 import { expect, test } from "nsh/test";
 
-import { DEFAULT_CONFIG } from "./config";
+import { DEFAULT_CONFIG, parseConfigToml } from "./config";
 import {
   appConfig,
   appConfigErrors,
   CONFIG_MAX_BYTES,
+  saveKeybarConfig,
   startSettingsWith,
   validateConfigFile,
+  type ConfigStore,
 } from "./runtime";
 
 const NL = String.fromCharCode(10);
@@ -129,4 +131,110 @@ test("rejects non-regular and oversized config files", () => {
   expect(() =>
     validateConfigFile(info({ size: CONFIG_MAX_BYTES + 1 })),
   ).toThrow("larger than");
+});
+
+
+test("saveKeybarConfig reads, rewrites and applies the live keybar", async () => {
+  let stored: string | null = `theme = "ice"\n`;
+  let written = "";
+  const store: ConfigStore = {
+    read: async () => stored,
+    write: async (_path, text) => {
+      written = text;
+      stored = text;
+    },
+  };
+  try {
+    appConfig.set({ ...DEFAULT_CONFIG });
+    const result = await saveKeybarConfig(
+      { visible: false, keys: ["ctrl", "esc"] },
+      { path: "/virtual/scanline.toml", store },
+    );
+    expect(result).toEqual({ ok: true });
+    expect(parseConfigToml(written).overrides).toEqual({
+      theme: "ice",
+      keybar: { visible: false, keys: ["ctrl", "esc"] },
+    });
+    expect(appConfig().keybar).toEqual({
+      visible: false,
+      keys: ["ctrl", "esc"],
+    });
+  } finally {
+    appConfig.set({ ...DEFAULT_CONFIG });
+  }
+});
+
+test("saveKeybarConfig refuses unknown paths, invalid files and write errors", async () => {
+  expect(
+    await saveKeybarConfig(
+      { visible: true, keys: ["esc"] },
+      { path: null, apply: false },
+    ),
+  ).toEqual({ ok: false, error: "config path unavailable" });
+
+  let writes = 0;
+  const invalid = await saveKeybarConfig(
+    { visible: true, keys: ["esc"] },
+    {
+      path: "/virtual/scanline.toml",
+      store: {
+        read: async () => `theme = 123\n`,
+        write: async () => {
+          writes += 1;
+        },
+      },
+      apply: false,
+    },
+  );
+  expect(invalid.ok).toBe(false);
+  expect(invalid.error).toContain("errors");
+  expect(writes).toBe(0);
+
+  const failed = await saveKeybarConfig(
+    { visible: true, keys: ["esc"] },
+    {
+      path: "/virtual/scanline.toml",
+      store: {
+        read: async () => null,
+        write: async () => {
+          throw new Error("disk full\u0007\nline2");
+        },
+      },
+      apply: false,
+    },
+  );
+  expect(failed).toEqual({ ok: false, error: "disk full line2" });
+});
+
+test("saveKeybarConfig serializes concurrent saves without lost updates", async () => {
+  let stored = "";
+  const order: string[] = [];
+  const store: ConfigStore = {
+    read: async () => {
+      order.push("read");
+      await Promise.resolve();
+      return stored;
+    },
+    write: async (_path, text) => {
+      order.push("write");
+      stored = text;
+    },
+  };
+  const first = saveKeybarConfig(
+    { visible: true, keys: ["esc"] },
+    { path: "/virtual/scanline.toml", store, apply: false },
+  );
+  const second = saveKeybarConfig(
+    { visible: false, keys: ["tab"] },
+    { path: "/virtual/scanline.toml", store, apply: false },
+  );
+  expect(await Promise.all([first, second])).toEqual([
+    { ok: true },
+    { ok: true },
+  ]);
+  expect(order).toEqual(["read", "write", "read", "write"]);
+  expect(parseConfigToml(stored).overrides.keybar).toEqual({
+    visible: false,
+    keys: ["tab"],
+  });
 });

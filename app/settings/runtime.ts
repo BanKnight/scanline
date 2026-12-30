@@ -3,7 +3,14 @@ import { signal } from "nsh";
 import { join } from "path";
 
 import { applyCrtTheme } from "../terminal/crt";
-import { DEFAULT_CONFIG, type AppConfig, type ConfigError } from "./config";
+import {
+  DEFAULT_CONFIG,
+  parseConfigToml,
+  updateKeybarToml,
+  type AppConfig,
+  type ConfigError,
+  type KeybarConfig,
+} from "./config";
 import {
   CONFIG_FILE_NAME,
   ConfigWatcher,
@@ -135,6 +142,114 @@ async function readConfigFile(path: string): Promise<string | null> {
     if (isEnoent(cause)) return null;
     throw cause;
   }
+}
+
+export interface ConfigSaveResult {
+  ok: boolean;
+  error?: string;
+}
+
+/** File access seam for settings writers (tests inject a virtual store). */
+export interface ConfigStore {
+  read(path: string): Promise<string | null>;
+  write(path: string, text: string): Promise<void>;
+}
+
+export interface SaveConfigOptions {
+  /** Defaults to the real `<dataDir>/scanline.toml` store. */
+  store?: ConfigStore;
+  /** Defaults to `configFilePath()`; pass `null` when unavailable. */
+  path?: string | null;
+  /** When false, the live `appConfig` is not updated (watcher/tests). */
+  apply?: boolean;
+}
+
+function configErrorMessage(cause: unknown): string {
+  const text = cause instanceof Error ? cause.message : String(cause);
+  return text.replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ").slice(0, 512);
+}
+
+/** Writes a regular config file through a sibling temp file and rename. */
+async function writeConfigFileAtomic(path: string, text: string): Promise<void> {
+  if (new TextEncoder().encode(text).length > CONFIG_MAX_BYTES) {
+    throw new Error(`scanline.toml is larger than ${CONFIG_MAX_BYTES} bytes`);
+  }
+  try {
+    const info = await fs.lstat(path);
+    validateConfigFile(info);
+  } catch (cause) {
+    if (!isEnoent(cause)) throw cause;
+  }
+  const temp = `${path}.tmp-${Date.now().toString(36)}-${Math.random()
+    .toString(36)
+    .slice(2, 10)}`;
+  try {
+    await fs.writeFile(temp, text);
+    await fs.rename(temp, path);
+  } catch (cause) {
+    try {
+      await fs.unlink(temp);
+    } catch {
+      // Best effort: the temp write may have failed before creating a file.
+    }
+    throw cause;
+  }
+}
+
+const defaultConfigStore: ConfigStore = {
+  read: readConfigFile,
+  write: writeConfigFileAtomic,
+};
+
+let configSaveTail: Promise<unknown> = Promise.resolve();
+
+/** Serializes settings saves so two editors never interleave read-modify-write. */
+function enqueueConfigSave<T>(task: () => Promise<T>): Promise<T> {
+  const next = configSaveTail.then(task, task);
+  configSaveTail = next.then(
+    () => undefined,
+    () => undefined,
+  );
+  return next;
+}
+
+/**
+ * Saves the keybar table into `scanline.toml` without disturbing other keys,
+ * comments or tables. The existing file is validated by the parser before
+ * writing; the live `appConfig` updates immediately on success.
+ */
+export async function saveKeybarConfig(
+  keybar: KeybarConfig,
+  options: SaveConfigOptions = {},
+): Promise<ConfigSaveResult> {
+  const path = options.path === undefined ? configFilePath() : options.path;
+  if (path === null) {
+    return { ok: false, error: "config path unavailable" };
+  }
+  const store = options.store ?? defaultConfigStore;
+  return enqueueConfigSave(async () => {
+    try {
+      const source = await store.read(path);
+      const next = updateKeybarToml(source ?? "", keybar);
+      const parsed = parseConfigToml(next);
+      if (parsed.errors.length > 0) {
+        return {
+          ok: false,
+          error: "scanline.toml has errors; fix them before saving",
+        };
+      }
+      await store.write(path, next);
+      if (options.apply !== false) {
+        appConfig.set({
+          ...appConfig(),
+          keybar: { visible: keybar.visible, keys: [...keybar.keys] },
+        });
+      }
+      return { ok: true };
+    } catch (cause) {
+      return { ok: false, error: configErrorMessage(cause) };
+    }
+  });
 }
 
 export interface SettingsSource {

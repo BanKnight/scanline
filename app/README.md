@@ -11,7 +11,7 @@ theme.json              Scanline 语义 token（light/dark、ANSI 16 色、字�
 locales/app.yml         翻译（rust-i18n `_version: 2`，当前 en / zh-CN）
 DESIGN.md               应用侧设计标准、组件表、motion inventory 与收尾清单
 ui/                     ui 层：Icon / Button / IconButton / Menu / TextField / Surface / TitleBar（桌面标题栏）/ StatusBar / platform.ts（Android 移动容器判定与 chromeInsets）
-settings/               scanline.toml：解析校验（config.ts）、轮询热重载（watcher.ts）与运行时（runtime.ts）
+settings/               scanline.toml：解析校验与键位集局部写回（config.ts）、轮询热重载（watcher.ts）与运行时（runtime.ts，热重载 + 原子保存）
 kernel/                 插件宿主内核（M4 特性 29）：registry.ts（PluginKernel：owner ledger、commands/ui slot/events/settings/diagnostics、资源上限、disposer/替换回滚）、composition.ts（CompositionKernel：Cordis 语义 effects/services/inject/typed events）、authorization.ts（AuthorizationKernel：业务授权策略、默认拒绝、决策审计环）、namespaces.ts（NamespaceHost：sessions/blocks/trust/audit 与 terminals/transports/ai/plugins 只读状态授权命名空间）、manager.ts（ExtensionManager：扩展目录、enable/disable/reload/remove、安全模式）、uiSlots.ts（状态栏声明式 UI slot 读取/净化与命令执行）、hostApi.ts（冻结的共享 ExtensionApi、LifecycleGate 串行化/重入拒绝、PluginHost 与组合内核/授权内核共享生命周期）
 terminal/               TerminalScreen（真实 shell/PTY/粘贴与复制/CRT 主题、活动栏或移动 Tab Bar/视图切换、移动应用栏与键位栏、FAB、agent pane/radar/tab 进度集成）、ActivityRail.tsx（48px 应用级活动栏 + 共用同一导航单源的移动底部 Tab Bar）、MobileAppBar.tsx（Android 56px 应用栏：标题、设置返回、会话抽屉、窗格/分屏菜单）、MobileKeyBar.tsx（34px 触控键位栏与粘滞 Ctrl 的字节映射）、transport.ts（TerminalTransport 接缝：原生 PtyTransport / Web 降级 WebTerminalTransport）、HistoryView.tsx（跨会话块历史视图，含持久化记录与存储失败警示）、historyStore.ts（块历史持久化模型：最多 100 条、单块 output 4096 字符、512 KiB 上限、不可信 JSON 字段校验、NSH Storage 后端）、HostsView.tsx（主机库引导态）、SettingsView.tsx（设置只读摘要；移动端组列表 + push 详情）、layout.ts（DockArea 纯函数布局）、session.ts（单 PTY 多视图会话）、workspace.ts（标签/分屏/焦点模型、搜索状态、块抽屉/粘贴/重跑确认状态、ghost 与命令面板状态、审批/白名单/审计/信任视图状态、agent 状态/inline 审批/radar 状态、应用视图与历史条目）、search.ts（回滚搜索纯逻辑）、SearchOverlay.tsx（搜索浮层）、paste.ts、safeText.ts（不可信文本净化与重跑校验）、pump.ts、blocks.ts、blockView.ts（块卡纯函数）、BlocksPanel.tsx（命令块抽屉，含五态筛选与运行块进度）、BlockAiExplain.tsx（块内 AI 解释与修复入口）、BlockDetail.tsx（块详情与审计时间线）、ApprovalOverlay.tsx（执行审批浮层）、TrustRules.tsx（信任规则 push 视图）、TrustToast.tsx（信任操作 toast）、trust.ts（规则校验/匹配/影响分析/审计序列化纯逻辑）、trustStorage.ts（信任持久化后端：原生 TrustStore / Web NSH Storage，按平台选择并校验文件名）、trustText.ts（信任 UI 文案辅助）、agent.ts（五态协议与 OSC 9;4 / 1337;Scanline 解析、agent 状态辅助纯逻辑）、AgentPane.tsx（agent 分屏窗格）、AgentRadar.tsx（Agent 活动板浮层）、PasteConfirm.tsx（多行粘贴与重跑确认）、Palette.tsx / commands.ts（Ctrl+K 命令面板与内置命令）、inputLine.ts（提示符输入行/历史跟踪）、aiErrorText.ts、shell.ts、crt.ts（CRT 主题覆盖与光标规格）、AiFixture.tsx（M3 UI 测试夹具）、TrustFixture.tsx（M4 特性 20 UI 测试夹具）、AgentFixture.tsx（M4 特性 21 UI 测试夹具）、Crt.test.tsx 与测试夹具
 ai/                     BYOK AI 客户端：client.ts（provider 解析、端点/密钥校验、请求构建、有界流式响应与错误映射）、prompts.ts（解释/修复/ghost/自然语言提示与命令提取）
@@ -32,7 +32,7 @@ ext/scanline-native/    Rust nshm：Pty（spawn / nextOutput / waitExit / write 
 . "$HOME/.cargo/env"
 nsh check                    # cargo check + TypeScript 类型检查（唯一类型门）
 nsh build                    # 打包 App.tsx；unknown class / 未文档化导出会告警
-nsh test                     # Rust 单测 + *.test.tsx（headless）；当前 266 项（265 通过 + 1 跳过基准）
+nsh test                     # Rust 单测 + *.test.tsx（headless）；当前 270 项（269 通过 + 1 跳过基准）
 xvfb-run -a nsh test --target linux --headless   # Linux 无头 GTK 截图/交互验证
 nsh run                      # 本机桌面后端；--target linux / macos / windows
 nsh package --target windows # 或 linux / macos（发布前按平台处理）
@@ -63,8 +63,7 @@ TSX 改动热更新；Rust 改动会重新编译 crate 并重启应用。Rust �
 
 ## 配置（`scanline.toml`）
 
-配置文件位于应用数据目录 `<dataDir>/scanline.toml`（`nsh.json` 的 `fs` capability 仅授权 `fs.read` `${dataDir}`，
-无 `fs.write`；当前尚未加载同 VM 扩展，接入前按 ADR 0002 做宿主业务授权/审计）。
+配置文件位于应用数据目录 `<dataDir>/scanline.toml`（`nsh.json` 的 `fs` capability 授权 `fs.read` 与 `fs.write` `${dataDir}`；写入仅由宿主 `settings/runtime.ts` 的 `saveKeybarConfig` 发起，先校验再经同目录临时文件 + 原子 rename 落盘；当前尚未加载同 VM 扩展，接入前按 ADR 0002 做宿主业务授权/审计）。
 文件可选；缺失时使用 `theme.json` 默认值。支持扁平 key 或分组表（任选一种），未知 key/表被忽略（前向兼容）：
 
 ```toml
@@ -126,7 +125,7 @@ name = "alice"
 - 解析/校验错误不会应用：保留上一份有效配置，错误经 `console.warn` 输出并在 `appConfigErrors` 暴露；修好后自动恢复；读取错误恢复后即使文件内容未变也会重新解析并清除旧错误。
 - 文件防护：只接受常规文件（拒绝符号链接、目录等），最大 64 KiB；解析限制 2000 行（不计末尾换行产生的空行）、单行 4096 字符、最多显示 50 条错误；错误消息中的不可信值（含未知转义）经统一清洗并截断到 64 字符，清理控制字符/bidi/零宽字符。字体家族拒绝 C0/C1 控制、bidi、零宽与行/段分隔符。
 - 字体/行高/滚动缓冲未配置（`null`）时回退到 `theme.json` 的 `term-font-size` / `term-line-height` / `scrollback-default`。
-- 键位集配置：`[keybar]` 的 `visible`（布尔，默认 `true`）与 `keys`（字符串数组，1..12 项、去重，键 id 取 `KEYBAR_KEY_IDS`：`esc`/`ctrl`/`tab`/`left`/`up`/`down`/`right`/`minus`/`pipe`）；单行数组，不支持多行数组与嵌套数组，错误按 `keybar.visible`/`keybar.keys` 报行号并保留上一份有效配置。`MobileKeyBar` 按配置顺序渲染键帽、丢弃未知 id，空选择回退默认九键；`visible = false` 时隐藏键位栏（终端区与 FAB 占满原高度）。桌面端忽略该小节；键位集编辑器的 push 页面与写回 TOML 仍待配置写能力。
+- 键位集配置：`[keybar]` 的 `visible`（布尔，默认 `true`）与 `keys`（字符串数组，1..12 项、去重，键 id 取 `KEYBAR_KEY_IDS`：`esc`/`ctrl`/`tab`/`left`/`up`/`down`/`right`/`minus`/`pipe`）；单行数组，不支持多行数组与嵌套数组，错误按 `keybar.visible`/`keybar.keys` 报行号并保留上一份有效配置。`MobileKeyBar` 按配置顺序渲染键帽、丢弃未知 id，空选择回退默认九键；`visible = false` 时隐藏键位栏（终端区与 FAB 占满原高度）。桌面端忽略该小节；`updateKeybarToml` + `saveKeybarConfig` 已提供局部写回与校验（保留其他行/注释/表、CRLF/BOM、拒绝符号链接/非普通文件/超 64 KiB、解析预检、并发保存串行化、成功后即时更新 `appConfig`），键位集编辑器 push 页面仍待后续批次。
 - AI 配置：`provider` 为空是引导态（UI 提示如何配置，不发请求）；设置 `provider` 后 `model` 必填；`anthropic` 必须有 `api_key_env`。`api_key_env` 只能取 `AI_KEY_ENV_NAMES` 且必须与 provider 匹配（`OLLAMA_API_KEY`/`SCANLINE_OLLAMA_API_KEY`、`OPENAI_API_KEY`/`SCANLINE_OPENAI_API_KEY`、`ANTHROPIC_API_KEY`/`SCANLINE_ANTHROPIC_API_KEY`），密钥本身只从 `nsh.json` 已授权的环境变量读取，不入库、不写配置、不回显。`endpoint` 仅接受 http/https、无 userinfo/query/fragment；loopback（`localhost` / `127.0.0.1` / `::1`）任意 provider 可用，远程仅允许该 provider 的官方 host（`api.openai.com` / `api.anthropic.com`，且须在 `nsh.json` 的 `capabilities.network.hosts` 内置白名单内）；自定义远程代理既不被接受，也不能仅靠改 `nsh.json` 放行（不使用 `*`）。交叉字段在 `parseConfigToml` 末尾校验（provider 与 endpoint 远程 host、provider 与 api_key_env）。
 - 片段：`[snippets.<id>]` 最多 50 个，`id` 1..64 标识符字符且拒绝保留原型名（`__proto__` / `prototype` / `constructor`），`name` 1..128，`command` 1..512 单行可打印字符（可含 `{{param}}`，最多 20 个参数、参数名 ≤32 且拒绝保留原型名、默认值 ≤200；默认值只读 own 属性，不继承原型）。同一 section 内的其他标识符 key 是该参数的默认值；`name`/`command` 作为模板参数时，在 `[snippets.<id>.defaults]` 子表里写默认值（该表只含参数默认值，不允许 `name`/`command` 元数据覆盖）。未知字段忽略，非法模板/参数在解析期报错，不应用到运行配置。`TerminalScreen` 的默认 `snippets` 为空，测试夹具与 `M3App` 注入示例片段。
 
@@ -233,7 +232,7 @@ name = "alice"
 - 设置视图（`terminal/SettingsView.tsx`，设计规格 §3.1）：当前为单列只读实时摘要，展示 `AppConfig` 的
   外观（主题、扫描线）、终端（字体、字号、行高、回滚）、AI（provider、endpoint、model、ghost、解释、超时）与
   配置文件路径（`configFilePath()`）；值随 `scanline.toml` 热重载即时更新。双栏分组导航与页内编辑
-  （需要配置写能力）推迟，当前编辑仍通过 `scanline.toml` 完成。
+  的编辑 UI 与键位集编辑页仍待后续；配置写回基础（`updateKeybarToml` + `saveKeybarConfig`）已具备，当前编辑仍主要通过 `scanline.toml` 完成。
 - 测试：`terminal/RailUi.test.tsx` 4 项（活动栏布局/可访问状态与视图切换、块历史搜索/筛选/详情 push/返回、
   会话筛选 Menu、终端会话跨视图保持、设置只读摘要、compact 布局、zh-CN 文案）；`terminal/HistoryStorage.test.tsx`
   6 项（字段裁剪与序列化往返、损坏/恶意 JSON 拒绝、条数/字节上限与最新优先、持久化历史恢复与详情收藏/解释/

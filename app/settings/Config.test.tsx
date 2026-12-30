@@ -5,10 +5,12 @@ import {
   DEFAULT_CONFIG,
   DEFAULT_KEYBAR_CONFIG,
   KEYBAR_KEY_IDS,
+  KEYBAR_MAX_KEYS,
   mergeConfig,
   parseConfigToml,
   parseSnippetParams,
   renderSnippet,
+  updateKeybarToml,
 } from "./config";
 
 test("parses flat and grouped keys with comments and quoting", () => {
@@ -483,4 +485,101 @@ test("keybar table rejects invalid values with qualified errors", () => {
   );
   expect(many.errors[0].key).toBe("keybar.keys");
   expect(many.errors[0].message).toContain("too many keys");
+});
+
+
+test("updateKeybarToml rewrites only the keybar table and round-trips", () => {
+  const source = `# top
+theme = "amber"
+
+[appearance]
+scanlines = false
+
+[snippets.demo]
+name = "Demo"
+command = "echo hi"
+`;
+  const next = updateKeybarToml(source, {
+    visible: false,
+    keys: ["ctrl", "esc"],
+  });
+  expect(next).toContain("# top\ntheme = \"amber\"");
+  expect(next).toContain("[appearance]\nscanlines = false");
+  expect(next).toContain("[snippets.demo]");
+  expect(next).toContain(`[keybar]\nvisible = false\nkeys = ["ctrl", "esc"]`);
+  const parsed = parseConfigToml(next);
+  expect(parsed.errors).toEqual([]);
+  expect(parsed.overrides.keybar).toEqual({
+    visible: false,
+    keys: ["ctrl", "esc"],
+  });
+
+  const replaced = updateKeybarToml(next, {
+    visible: true,
+    keys: ["esc", "pipe"],
+  });
+  expect(replaced.match(/\[keybar\]/g)?.length).toBe(1);
+  expect(parseConfigToml(replaced).overrides.keybar).toEqual({
+    visible: true,
+    keys: ["esc", "pipe"],
+  });
+
+  // Replacing a table in the middle preserves the following table and the
+  // comment before it.
+  const middle = `# before
+theme = "ice"
+
+[keybar]
+visible = true
+keys = ["esc"]
+
+[ai]
+provider = "ollama"
+`;
+  const midNext = updateKeybarToml(middle, {
+    visible: false,
+    keys: ["tab"],
+  });
+  expect(midNext).toContain("# before");
+  expect(midNext).toContain("[ai]\nprovider = \"ollama\"");
+  expect(parseConfigToml(midNext).overrides.ai).toEqual({
+    provider: "ollama",
+  });
+
+  // CRLF and a BOM survive a rewrite.
+  const crlf = "\uFEFFtheme = \"amber\"\r\n[keybar]\r\nvisible = true\r\nkeys = [\"esc\"]\r\n";
+  const crlfNext = updateKeybarToml(crlf, {
+    visible: false,
+    keys: ["ctrl"],
+  });
+  expect(crlfNext.startsWith("\uFEFF")).toBe(true);
+  expect(crlfNext.includes("\r\n")).toBe(true);
+  expect(crlfNext.replace(/\r\n/g, "")).not.toContain("\n");
+  expect(parseConfigToml(crlfNext).overrides.keybar).toEqual({
+    visible: false,
+    keys: ["ctrl"],
+  });
+
+  expect(updateKeybarToml("", { visible: true, keys: ["esc"] })).toBe(
+    `[keybar]\nvisible = true\nkeys = ["esc"]\n`,
+  );
+
+  expect(() => updateKeybarToml("", { visible: true, keys: [] })).toThrow(
+    `1..${KEYBAR_MAX_KEYS}`,
+  );
+  expect(() =>
+    updateKeybarToml("", { visible: true, keys: ["esc", "esc"] }),
+  ).toThrow("duplicate");
+  expect(() =>
+    updateKeybarToml("", { visible: true, keys: ["bogus" as never] }),
+  ).toThrow("unknown");
+  expect(() =>
+    updateKeybarToml("", { visible: "yes" as never, keys: ["esc"] }),
+  ).toThrow("true or false");
+  expect(() =>
+    updateKeybarToml("", {
+      visible: true,
+      keys: Array.from({ length: KEYBAR_MAX_KEYS + 1 }, () => "esc"),
+    }),
+  ).toThrow(`1..${KEYBAR_MAX_KEYS}`);
 });

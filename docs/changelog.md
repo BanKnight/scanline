@@ -3,6 +3,16 @@
 > 项目变更 / 交付 / 规则进化的**唯一流水账**（倒序追加）。
 > 当前状态快照见 [STATUS.md](STATUS.md)；待办见 [gtd/next-actions.md](gtd/next-actions.md)；会话交接见 [handoff/current.md](handoff/current.md)。
 
+## 2026-12-30 — ✍️ 活动栏后续：配置写回基础（键位集局部 TOML 更新 + 原子保存）
+
+- **范围**：为键位集编辑器与设置页页内编辑提供安全写回底座；只写 `<dataDir>/scanline.toml` 的 `[keybar]` 表，不触碰其他配置/注释/表。
+- **`app/settings/config.ts`**：导出 `KEYBAR_MAX_KEYS`；新增 `updateKeybarToml(source, keybar)`：校验 `visible` 严格布尔、`keys` 1..12、id 属于 `KEYBAR_KEY_IDS` 且不重复；仅替换现有 `[keybar]` 表或追加新表，保留表外行/注释/其他表、CRLF 与 BOM，空源生成带尾换行文本。
+- **`app/settings/runtime.ts`**：新增 `ConfigSaveResult`、`ConfigStore`、`SaveConfigOptions`；`saveKeybarConfig(keybar, options?)` 默认路径 `configFilePath()`，经串行队列（防并发丢更新）读 → `updateKeybarToml` → `parseConfigToml` 预检（已有错误时拒绝保存）→ 原子写（同目录临时文件 + `rename`，`lstat` 拒绝符号链接/非普通文件，UTF-8 字节上限 64 KiB，失败 best-effort 清理临时文件）；`apply !== false` 时即时更新 live `appConfig`；错误去控制字符并截断为单行 `{ ok: false, error }`。
+- **`app/nsh.json`**：`capabilities.fs.write` 授权 `${dataDir}`。
+- **测试**：`app/settings/Config.test.tsx` 新增 `updateKeybarToml` 覆盖（表外保留/替换/CRLF+BOM/空源/非法输入/往返解析）；`app/settings/Runtime.test.tsx` 新增 3 项（读写并应用、无路径/非法文件/写错误拒绝、并发保存串行不丢更新）。全量 `nsh check` 通过、`nsh build` 无 warning（646.9 KB js / 1.7 MB bytecode / 25 assets）、`nsh test` **270 项（269 通过 + 1 跳过 release 延迟基准）**。
+- **已知限制**：键位集编辑 UI 与设置页编辑 UI 尚未接入；`KEYBAR_KEY_IDS` 仍为现有 9 键；GTK 截图仍因本机 rustc 1.101.0 SIGSEGV 未刷新（无渲染改动）。
+- **文档**：`app/README.md`、`docs/STATUS.md`、`docs/gtd/next-actions.md`、`docs/handoff/current.md`。
+
 ## 2026-12-30 — 🔎 M4 特性 29 第八批：只读状态命名空间（terminals / transports / ai / plugins）
 
 - **范围**：补齐剩余四个业务命名空间的只读状态访问，统一走 `AuthorizationKernel` 默认拒绝、策略检查与决策审计；不暴露任何写入、命令执行、端点或密钥信息。

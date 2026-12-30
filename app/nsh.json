@@ -8,7 +8,8 @@
     "windows": true,
     "clipboard": true,
     "fs": {
-      "read": ["${dataDir}"]
+      "read": ["${dataDir}"],
+      "write": ["${dataDir}"]
     },
     "network": {
       "hosts": [
