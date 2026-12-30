@@ -33,6 +33,7 @@ import {
   type HostAiStatus,
   type HostAuditEvent,
   type HostBlockSnapshot,
+  type HostExecOutcome,
   type HostNamespaceProvider,
   type HostPluginInfo,
   type HostSessionSummary,
@@ -117,6 +118,13 @@ export interface ExtensionApi {
   };
   readonly blocks: {
     recent(owner: string, sessionId: string, limit?: number): HostBlockSnapshot[];
+    /**
+     * Re-run a captured block's command through the host trust gate
+     * (authorization `blocks.exec` + approval/allowlist + audit). Returns
+     * `allowed` when an allowlist rule ran it, `pending` when the approval
+     * overlay opened, `refused` otherwise.
+     */
+    rerun(owner: string, sessionId: string, blockId: number): HostExecOutcome;
   };
   readonly trust: {
     rules(owner: string): HostTrustRule[];
@@ -126,6 +134,17 @@ export interface ExtensionApi {
   };
   readonly terminals: {
     status(owner: string): HostTerminalStatus;
+    /**
+     * Request a single-line command in a live session through the host trust
+     * gate (authorization `terminals.exec` + approval/allowlist + audit).
+     * Never writes raw PTY bytes; see `blocks.rerun` for outcome semantics.
+     */
+    exec(
+      owner: string,
+      sessionId: string,
+      command: string,
+      task?: string,
+    ): HostExecOutcome;
   };
   readonly transports: {
     status(owner: string): HostTransportStatus;
@@ -256,6 +275,10 @@ export function createExtensionApi(
         requireLoadedOwner(kernel, owner);
         return namespaces.blocksRecent(owner, sessionId, limit);
       },
+      rerun(owner: string, sessionId: string, blockId: number): HostExecOutcome {
+        requireLoadedOwner(kernel, owner);
+        return namespaces.blocksRerun(owner, sessionId, blockId);
+      },
     }),
     trust: Object.freeze({
       rules(owner: string): HostTrustRule[] {
@@ -273,6 +296,15 @@ export function createExtensionApi(
       status(owner: string): HostTerminalStatus {
         requireLoadedOwner(kernel, owner);
         return namespaces.terminalStatus(owner);
+      },
+      exec(
+        owner: string,
+        sessionId: string,
+        command: string,
+        task?: string,
+      ): HostExecOutcome {
+        requireLoadedOwner(kernel, owner);
+        return namespaces.terminalsExec(owner, sessionId, command, task);
       },
     }),
     transports: Object.freeze({

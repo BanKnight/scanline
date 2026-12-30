@@ -103,6 +103,28 @@ export interface HostTerminalStatus {
   approvalPending: boolean;
 }
 
+/**
+ * Outcome of an extension-originated execution request routed through the
+ * host trust gate: `allowed` ran immediately via an allowlist rule,
+ * `pending` opened the approval overlay, `refused` was rejected before or at
+ * the gate (busy shell, unsafe command, overlay conflict, unknown session).
+ */
+export type HostExecOutcome = "allowed" | "pending" | "refused";
+
+export interface HostExecRequest {
+  owner: string;
+  sessionId: string;
+  command: string;
+  /** Optional task label shown in the approval overlay and audit detail. */
+  task: string;
+}
+
+export interface HostBlockRerunRequest {
+  owner: string;
+  sessionId: string;
+  blockId: number;
+}
+
 /** Kernel owner summary exposed through the read-only plugins namespace. */
 export interface HostPluginInfo {
   id: string;
@@ -124,6 +146,10 @@ export interface HostNamespaceProvider {
   readTransportStatus?(): HostTransportStatus;
   readTerminalStatus?(): HostTerminalStatus;
   listPlugins?(): HostPluginInfo[];
+  /** Route an extension command through approval + allowlist + trust audit. */
+  requestExec?(request: HostExecRequest): HostExecOutcome;
+  /** Re-run an existing block's command through the same trust gate. */
+  requestBlockRerun?(request: HostBlockRerunRequest): HostExecOutcome;
 }
 
 export const DEFAULT_AI_STATUS: Readonly<HostAiStatus> = {
@@ -159,6 +185,7 @@ export const EMPTY_NAMESPACE_PROVIDER: HostNamespaceProvider = {
 const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const INVISIBLE =
   /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2064\ufeff]/g;
+const HAS_INVISIBLE = new RegExp(INVISIBLE.source);
 const INVISIBLE_KEEP_LINES =
   /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2064\ufeff]/g;
 const BLOCK_STATES = new Set(["prompt", "command", "running", "done"]);
@@ -504,6 +531,116 @@ export class NamespaceHost {
           : null,
       approvalPending: raw.approvalPending === true,
     };
+  }
+
+  /**
+   * Requests execution of a single-line command in one live session. The
+   * host authorization policy must allow `terminals.exec` for the session
+   * resource (default deny, audited); the command then enters the host trust
+   * gate like an agent request: an allowlist rule runs it and records a
+   * `rule-hit` audit event attributed to `plugin:<owner>`, otherwise the
+   * approval overlay opens and the outcome is settled by the user (audit
+   * `approval` / `deny`). Never writes raw PTY bytes and never bypasses the
+   * gate; `refused` covers busy prompts, overlay conflicts and unsafe input.
+   */
+  terminalsExec(
+    owner: string,
+    sessionId: string,
+    command: string,
+    task: string = "",
+  ): HostExecOutcome {
+    this.requireSessionId(sessionId);
+    const context: AuthorizationContext = { session: sessionId };
+    this.require(owner, "terminals.exec", `session:${sessionId}`, context);
+    if (typeof command !== "string") {
+      throw new KernelError("ERR_KERNEL_INVALID", "command must be a string");
+    }
+    const trimmed = command.trim();
+    if (
+      trimmed.length === 0 ||
+      trimmed.length > NAMESPACE_LIMITS.commandChars ||
+      HAS_INVISIBLE.test(trimmed)
+    ) {
+      throw new KernelError(
+        "ERR_KERNEL_INVALID",
+        "command must be a single-line printable string within limits",
+      );
+    }
+    const label = typeof task === "string"
+      ? cleanLine(task, NAMESPACE_LIMITS.detailChars)
+      : "";
+    let outcome: unknown;
+    try {
+      outcome = this.provider.requestExec?.({
+        owner,
+        sessionId,
+        command: trimmed,
+        task: label,
+      });
+    } catch {
+      outcome = undefined;
+    }
+    return outcome === "allowed" || outcome === "pending"
+      ? outcome
+      : "refused";
+  }
+
+  /**
+   * Requests a rerun of one captured block in a live session through the
+   * same trust gate as `terminalsExec`. Requires `blocks.exec` for the
+   * session resource; the block id is validated here, and unknown blocks or
+   * sessions settle as `refused` (the host never invents a command).
+   */
+  blocksRerun(
+    owner: string,
+    sessionId: string,
+    blockId: number,
+  ): HostExecOutcome {
+    this.requireSessionId(sessionId);
+    if (
+      typeof blockId !== "number" ||
+      !Number.isFinite(blockId) ||
+      !Number.isInteger(blockId) ||
+      blockId < 0 ||
+      blockId > Number.MAX_SAFE_INTEGER
+    ) {
+      throw new KernelError(
+        "ERR_KERNEL_INVALID",
+        `invalid block id: ${String(blockId)}`,
+      );
+    }
+    const context: AuthorizationContext = {
+      session: sessionId,
+      block: String(blockId),
+    };
+    this.require(owner, "blocks.exec", `session:${sessionId}`, context);
+    let outcome: unknown;
+    try {
+      outcome = this.provider.requestBlockRerun?.({
+        owner,
+        sessionId,
+        blockId,
+      });
+    } catch {
+      outcome = undefined;
+    }
+    return outcome === "allowed" || outcome === "pending"
+      ? outcome
+      : "refused";
+  }
+
+  private requireSessionId(sessionId: string): void {
+    if (
+      typeof sessionId !== "string" ||
+      sessionId.length === 0 ||
+      sessionId.length > NAMESPACE_LIMITS.sessionIdChars ||
+      !SESSION_ID.test(sessionId)
+    ) {
+      throw new KernelError(
+        "ERR_KERNEL_INVALID",
+        `invalid session id: ${String(sessionId)}`,
+      );
+    }
   }
 
   /** Authorized plugin owner summaries with bounded contribution counts. */

@@ -70,7 +70,10 @@ import { TerminalSession } from "./session";
 import { PluginHost } from "../kernel/hostApi";
 import type {
   HostAiStatus,
+  HostBlockRerunRequest,
   HostBlockSnapshot,
+  HostExecOutcome,
+  HostExecRequest,
   HostPluginInfo,
   HostSessionSummary,
   HostTerminalStatus,
@@ -152,6 +155,11 @@ const TRUST_PERSIST_DEBOUNCE_MS = 300;
 const HISTORY_PERSIST_DEBOUNCE_MS = 300;
 
 let workspaceSeq = 0;
+
+/** Bounded audit actor label for extension-originated requests. */
+function pluginActor(owner: string): string {
+  return `plugin:${owner}`.slice(0, 160);
+}
 
 export type ApprovalSurface = "global" | "inline";
 
@@ -436,6 +444,8 @@ export class TerminalWorkspace {
       readTransportStatus: () => this.hostTransportStatus(),
       readTerminalStatus: () => this.hostTerminalStatus(),
       listPlugins: () => this.hostPluginList(),
+      requestExec: (request) => this.hostRequestExec(request),
+      requestBlockRerun: (request) => this.hostRequestBlockRerun(request),
     });
     this.plugins.syncOwners([{ id: "core", trusted: true }]);
     this.unsubscribePluginUi = this.plugins.kernel.subscribe(() =>
@@ -1853,6 +1863,7 @@ export class TerminalWorkspace {
         command: trimmed,
         ruleId: matched.id,
         rulePattern: matched.pattern,
+        source,
         actor,
         detail: task.length > 0 ? task : sessionLabel,
         at: now,
@@ -2968,6 +2979,42 @@ export class TerminalWorkspace {
       focusedSession: focused?.id ?? null,
       approvalPending: this.approvalRequest() !== null,
     };
+  }
+
+  /**
+   * Routes an extension command request through the trust gate as a
+   * `plugin` source; the actor is attributed as `plugin:<owner>`. The
+   * approval overlay shows the sanitized command, allowlist rules may run it
+   * immediately and every decision lands in the trust audit.
+   */
+  private hostRequestExec(request: HostExecRequest): HostExecOutcome {
+    if (this.disposed) return "refused";
+    const panelId = this.panelForSession(request.sessionId);
+    if (panelId === null) return "refused";
+    return this.requestApproval(panelId, {
+      command: request.command,
+      source: "plugin",
+      actor: pluginActor(request.owner),
+      task: request.task,
+    });
+  }
+
+  /** Re-runs a captured block's command via the same plugin trust path. */
+  private hostRequestBlockRerun(
+    request: HostBlockRerunRequest,
+  ): HostExecOutcome {
+    if (this.disposed) return "refused";
+    const session = this.sessions.get(request.sessionId);
+    if (session === undefined) return "refused";
+    const block = session.blockById(request.blockId);
+    if (block === null) return "refused";
+    const panelId = this.panelForSession(request.sessionId);
+    if (panelId === null) return "refused";
+    return this.requestApproval(panelId, {
+      command: block.command,
+      source: "plugin",
+      actor: pluginActor(request.owner),
+    });
   }
 
   private hostPluginList(): HostPluginInfo[] {

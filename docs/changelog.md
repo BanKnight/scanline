@@ -3,6 +3,17 @@
 > 项目变更 / 交付 / 规则进化的**唯一流水账**（倒序追加）。
 > 当前状态快照见 [STATUS.md](STATUS.md)；待办见 [gtd/next-actions.md](gtd/next-actions.md)；会话交接见 [handoff/current.md](handoff/current.md)。
 
+## 2026-12-30 — 🛡️ M4 特性 29 后续：扩展执行命名空间接入审批与信任审计
+
+- **范围**：为插件宿主补上敏感执行请求通道——扩展请求在活会话中执行单行命令或重跑捕获块时，必须先过宿主授权策略，再进入现有信任闸（白名单 → 审批覆盖层 → 审计），归属 `source: "plugin"`、`actor: "plugin:<owner>"`；不直接写 PTY 字节、不新增第二条审批路径、不改热路径。
+- **`app/kernel/namespaces.ts`**：导出 `HostExecOutcome = "allowed" | "pending" | "refused"`、`HostExecRequest`、`HostBlockRerunRequest`；`HostNamespaceProvider` 增加可选 `requestExec?` / `requestBlockRerun?`；`NamespaceHost` 新增 `terminalsExec(owner, sessionId, command, task?)`（`terminals.exec`，资源 `session:<id>`，上下文 `{session}`；命令 trim 后 1..1024 字符、拒绝控制/不可见/多行字符 `ERR_KERNEL_INVALID`，task 单行截断 160）与 `blocksRerun(owner, sessionId, blockId)`（`blocks.exec`，上下文 `{session, block: String(blockId)}`；blockId 须非负安全整数），provider 异常回落 `refused`。
+- **`app/kernel/hostApi.ts`**：冻结 `ExtensionApi.terminals.exec(owner, sessionId, command, task?)` 与 `ExtensionApi.blocks.rerun(owner, sessionId, blockId)`，先校验 owner 已加载再转调 `NamespaceHost`。
+- **`app/terminal/workspace.ts`**：provider 接线 `requestExec`/`requestBlockRerun` → `hostRequestExec`/`hostRequestBlockRerun`：通过 `panelForSession` 找到会话面板后调用 `requestApproval`（`source: "plugin"`、`actor: plugin:<owner>` 截断 160、exec 带 task；块重跑取 `session.blockById` 的命令）；`rule-hit` 审计事件补记 `source`，使白名单直跑同样可归属来源。
+- **测试**：`app/kernel/Namespaces.test.tsx` 新增执行命名空间测试（默认拒绝与审计、资源精确策略、非法 sessionId/命令/blockId、provider 结果映射与异常回落）；新增 `app/terminal/PluginExecFixture.tsx` 与 `app/terminal/PluginExec.test.tsx` 2 项（真实工作区：无规则时审批覆盖层显示 `plugin:demo` 与 task、拒绝写 deny 审计、允许一次写 approval 审计、加白名单后直跑并写 `rule-hit` 且不弹审批；块重跑捕获命令、无规则弹审批、白名单直跑）。全量 `nsh check` 通过、`nsh build` 输出 690.4 KB js / 1.9 MB bytecode / 25 assets、`nsh test` **281 项（280 通过 + 1 跳过 release 延迟基准）**。
+- **审查**：security-reviewer 再次因 API `unexpected EOF` 中止，已人工复核（授权先于宿主操作、命令/块 id 校验、审批冲突回落 `refused`、审计归属与截断、provider 异常回落）。
+- **已知限制**：其他敏感写操作（规则写入、配置写入等）尚未接入对应审批 kind；扩展可自行注册白名单策略的能力仍由宿主持有（`AuthorizationKernel` 不暴露给 `ExtensionApi`）。
+- **文档**：`app/README.md`、`docs/STATUS.md`、`docs/gtd/next-actions.md`、`docs/handoff/current.md`。
+
 ## 2026-12-30 — 📱 平台铺开收尾：Android §7.6 触控手势与物理键盘键位栏自动隐藏
 
 - **范围**：补齐设计规格 §7.6 触控手势表（双击 Tab 弹栈、边缘左滑返回、双指捏合字号档位、长按历史块选择模式）与物理键盘接入自动隐藏键位栏，并接入 Android 系统返回键逐层返回；不改热路径，不引入新依赖。

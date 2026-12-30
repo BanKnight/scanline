@@ -540,3 +540,103 @@ test("terminal, transport, ai and plugin namespaces authorize and sanitize statu
   });
   expect(failing.api.plugins.list("demo")).toEqual([]);
 });
+
+test("execution namespaces require policy, validate input and route through the provider", () => {
+  const calls: {
+    owner: string;
+    sessionId: string;
+    command: string;
+    task: string;
+  }[] = [];
+  const reruns: { owner: string; sessionId: string; blockId: number }[] = [];
+  const provider: HostNamespaceProvider = {
+    listSessions: () => [],
+    readBlocks: () => undefined,
+    requestExec: (request) => {
+      calls.push(request);
+      if (request.command === "echo ok") return "allowed";
+      if (request.command === "echo ask") return "pending";
+      return "refused";
+    },
+    requestBlockRerun: (request) => {
+      reruns.push(request);
+      return request.blockId === 7 ? "pending" : "refused";
+    },
+  };
+  const host = new PluginHost(undefined, undefined, undefined, provider);
+  host.kernel.syncOwners([{ id: "core", trusted: true }, { id: "demo" }]);
+
+  expect(codeOf(() => host.api.terminals.exec("demo", "s1", "echo ok"))).toBe(
+    "ERR_KERNEL_DENIED",
+  );
+  expect(codeOf(() => host.api.blocks.rerun("demo", "s1", 7))).toBe(
+    "ERR_KERNEL_DENIED",
+  );
+  expect(
+    host.authorization.audit("demo").some(
+      (event) =>
+        event.capability === "terminals.exec" &&
+        event.resource === "session:s1" &&
+        event.decision === "deny",
+    ),
+  ).toBe(true);
+
+  host.authorization.allow("demo", "terminals.exec", "session:s1");
+  host.authorization.allow("demo", "blocks.exec", "session:s1");
+  expect(codeOf(() => host.api.terminals.exec("demo", "s2", "echo ok"))).toBe(
+    "ERR_KERNEL_DENIED",
+  );
+  expect(codeOf(() => host.api.terminals.exec("demo", "bad id", "echo ok"))).toBe(
+    "ERR_KERNEL_INVALID",
+  );
+  expect(codeOf(() => host.api.terminals.exec("demo", "s1", "   "))).toBe(
+    "ERR_KERNEL_INVALID",
+  );
+  expect(codeOf(() => host.api.terminals.exec("demo", "s1", "echo\nrm"))).toBe(
+    "ERR_KERNEL_INVALID",
+  );
+  expect(
+    codeOf(() =>
+      host.api.terminals.exec("demo", "s1", "x".repeat(NAMESPACE_LIMITS.commandChars + 1)),
+    ),
+  ).toBe("ERR_KERNEL_INVALID");
+  expect(codeOf(() => host.api.blocks.rerun("demo", "s1", 1.5))).toBe(
+    "ERR_KERNEL_INVALID",
+  );
+  expect(codeOf(() => host.api.blocks.rerun("demo", "s1", -1))).toBe(
+    "ERR_KERNEL_INVALID",
+  );
+  expect(calls).toEqual([]);
+  expect(reruns).toEqual([]);
+
+  expect(host.api.terminals.exec("demo", "s1", "  echo ok  ", " task\u0007 label ")).toBe(
+    "allowed",
+  );
+  expect(calls).toEqual([
+    { owner: "demo", sessionId: "s1", command: "echo ok", task: "task label" },
+  ]);
+  expect(host.api.terminals.exec("demo", "s1", "echo ask")).toBe("pending");
+  expect(host.api.terminals.exec("demo", "s1", "echo no")).toBe("refused");
+  expect(host.api.blocks.rerun("demo", "s1", 7)).toBe("pending");
+  expect(host.api.blocks.rerun("demo", "s1", 8)).toBe("refused");
+  expect(reruns).toEqual([
+    { owner: "demo", sessionId: "s1", blockId: 7 },
+    { owner: "demo", sessionId: "s1", blockId: 8 },
+  ]);
+
+  const throwing = new PluginHost(undefined, undefined, undefined, {
+    listSessions: () => [],
+    readBlocks: () => undefined,
+    requestExec: () => {
+      throw new Error("boom");
+    },
+    requestBlockRerun: () => {
+      throw new Error("boom");
+    },
+  });
+  throwing.kernel.syncOwners([{ id: "demo" }]);
+  throwing.authorization.allow("demo", "terminals.exec");
+  throwing.authorization.allow("demo", "blocks.exec");
+  expect(throwing.api.terminals.exec("demo", "s1", "echo ok")).toBe("refused");
+  expect(throwing.api.blocks.rerun("demo", "s1", 1)).toBe("refused");
+});
