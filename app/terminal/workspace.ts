@@ -89,6 +89,16 @@ export type GhostSource = "history" | "model" | "";
 /** App-level destinations from the 48px activity rail (design spec §3). */
 export type AppView = "terminal" | "hosts" | "history" | "settings";
 
+/** Settings groups pushed from the mobile group list (design spec §7.6). */
+export type SettingsGroupId = "appearance" | "terminal" | "ai" | "config";
+
+/** One row of the mobile sessions drawer (current session highlighted). */
+export interface SessionEntry {
+  panelId: string;
+  title: string;
+  active: boolean;
+}
+
 /** One block in the cross-session block history view. */
 export interface HistoryEntry {
   panelId: string;
@@ -252,6 +262,8 @@ export class TerminalWorkspace {
   readonly trustRulesOpen = signal(false);
   /** Block detail push view target; null when closed. */
   readonly blockDetail = signal<BlockDetailTarget | null>(null);
+  /** Settings group pushed inside the mobile settings view; "" at the list. */
+  readonly settingsGroup = signal<SettingsGroupId | "">("");
   /** Trust toast shown after allowlist/export/restore. */
   readonly trustToast = signal<TrustToast | null>(null);
   /** Whether the cross-session Agent activity radar overlay is open. */
@@ -335,7 +347,14 @@ export class TerminalWorkspace {
     if (this.view() === view) {
       // Pressing the active rail item returns from a push view to that
       // view's root, matching the mobile tab bar's pop-to-root behavior.
-      if (view !== "terminal") this.closePushViews();
+      const hadPush =
+        this.trustRulesOpen() ||
+        this.blockDetail() !== null ||
+        this.settingsGroup() !== "";
+      this.closePushViews();
+      if (view === "terminal" && hadPush) {
+        this.scheduleRefocus(this.focusedPanel());
+      }
       return true;
     }
     if (view !== "terminal") {
@@ -386,6 +405,41 @@ export class TerminalWorkspace {
 
   activeSession(): TerminalSession | null {
     return this.sessionFor(this.focusedPanel()) ?? null;
+  }
+
+  /** Distinct terminal sessions in layout order for the mobile sessions drawer. */
+  sessionEntries(): SessionEntry[] {
+    const layout = this.layout();
+    if (layout === null) return [];
+    const activeId = this.panelSessions.get(this.focusedPanel());
+    const seen = new Set<string>();
+    const rows: SessionEntry[] = [];
+    for (const panelId of allPanels(layout)) {
+      const sessionId = this.panelSessions.get(panelId);
+      if (sessionId === undefined || seen.has(sessionId)) continue;
+      seen.add(sessionId);
+      const session = this.sessions.get(sessionId);
+      if (session === undefined) continue;
+      rows.push({
+        panelId,
+        title: session.title(),
+        active: sessionId === activeId,
+      });
+    }
+    return rows;
+  }
+
+  /** Pushes a settings group inside the mobile settings view. */
+  openSettingsGroup(group: SettingsGroupId) {
+    if (this.disposed || this.view() !== "settings") return;
+    if (this.settingsGroup() === group) return;
+    this.settingsGroup.set(group);
+  }
+
+  /** Pops the mobile settings detail back to the group list. */
+  closeSettingsGroup() {
+    if (this.settingsGroup() === "") return;
+    this.settingsGroup.set("");
   }
 
   paneCount(): number {
@@ -1687,6 +1741,7 @@ export class TerminalWorkspace {
   private closePushViews() {
     if (this.trustRulesOpen()) this.trustRulesOpen.set(false);
     if (this.blockDetail() !== null) this.blockDetail.set(null);
+    if (this.settingsGroup() !== "") this.settingsGroup.set("");
   }
 
   /**
@@ -1994,6 +2049,34 @@ export class TerminalWorkspace {
     if (this.canModelComplete(line)) {
       this.scheduleModelGhost(panelId, session, line);
     }
+  }
+
+  /**
+   * Mobile touch key bar (design spec §7.6): sends bytes straight to the
+   * focused session and returns focus to the terminal, so a key tap never
+   * steals the input focus or closes the soft keyboard. Refused while an
+   * overlay owns the screen, matching the terminal's own input gating.
+   */
+  sendTouchKey(data: string): boolean {
+    if (this.disposed || data.length === 0) return false;
+    if (this.view() !== "terminal") return false;
+    if (
+      this.hasGlobalApproval() ||
+      this.pasteConfirmPanel() !== "" ||
+      this.searchPanel() !== "" ||
+      this.paletteOpen() ||
+      this.trustRulesOpen() ||
+      this.blockDetail() !== null
+    ) {
+      return false;
+    }
+    const panel = this.focusedPanel();
+    const session = this.sessionFor(panel);
+    if (session === undefined) return false;
+    const update = session.userInput(data);
+    this.noteInput(panel, update);
+    this.scheduleRefocus(panel);
+    return true;
   }
 
   /** Tab accepts the visible ghost suffix as keyboard input. */

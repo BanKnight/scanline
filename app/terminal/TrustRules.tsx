@@ -13,7 +13,7 @@ import { t } from "nsh/i18n";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { IconButton } from "../ui/IconButton";
-import { chromeInsets } from "../ui/platform";
+import { chromeInsets, isMobilePlatform } from "../ui/platform";
 import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../ui/Menu";
 import { TextField } from "../ui/TextField";
 import { clockTime, isWideMatchPattern, relativeHitLabel, type TrustScope } from "./trust";
@@ -74,6 +74,7 @@ function hitLabel(rule: { lastHitAt: number | null }, now: number): string {
 export function TrustRules(props: TrustRulesProps) {
   const workspace = props.workspace;
   const compact = computed(() => horizontalSizeClass() === "compact");
+  const mobile = isMobilePlatform();
   const rules = computed(() => workspace.trustRules());
   const draft = signal<RuleDraft | null>(null);
   const error = signal<TrustRuleError | "">("");
@@ -180,10 +181,10 @@ export function TrustRules(props: TrustRulesProps) {
   return (
     <View
       class="absolute right-0 flex-col bg-base"
-      style={{ zIndex: 15, ...chromeInsets() }}
+      style={{ zIndex: 15, ...chromeInsets(), ...(mobile ? { top: 0 } : {}) }}
       testID="trust-rules-view"
     >
-      <View class="h-[44px] shrink-0 flex-row items-center gap-2.5 border-b border-sep px-4">
+      <View class={`${mobile ? "h-(--appbar-h)" : "h-[44px]"} shrink-0 flex-row items-center gap-2.5 border-b border-sep px-4`}>
         <View
           role="button"
           accessibilityLabel={t("rules.back")}

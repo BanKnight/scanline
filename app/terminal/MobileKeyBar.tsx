@@ -1,0 +1,171 @@
+import { Button as BaseButton } from "nsh/base";
+import { signal, Text, View, type Accessor } from "nsh";
+import { t, type TranslationKey } from "nsh/i18n";
+
+import { Icon, type IconName } from "../ui/Icon";
+import type { TerminalWorkspace } from "./workspace";
+
+/** One key cap in the mobile touch key bar (design spec §7.6). */
+export type TouchKeyId =
+  | "esc"
+  | "ctrl"
+  | "tab"
+  | "left"
+  | "up"
+  | "down"
+  | "right"
+  | "minus"
+  | "pipe";
+
+export interface TouchKeyDef {
+  id: TouchKeyId;
+  /** Text key cap; arrows use an SVG icon instead. */
+  label?: string;
+  icon?: IconName;
+  labelKey: TranslationKey;
+  bytes: string;
+  /** Bytes sent when the sticky Ctrl modifier is armed. */
+  ctrlBytes: string;
+}
+
+/**
+ * Default key set (Termux-style): the modifiers, arrows and common symbols a
+ * soft keyboard lacks. The bar is fixed geometry (34px, 33×26 key caps).
+ */
+export const TOUCH_KEYS: readonly TouchKeyDef[] = [
+  { id: "esc", label: "Esc", labelKey: "keybar.esc", bytes: "\x1b", ctrlBytes: "\x1b" },
+  { id: "ctrl", label: "Ctrl", labelKey: "keybar.ctrl", bytes: "", ctrlBytes: "" },
+  { id: "tab", label: "Tab", labelKey: "keybar.tab", bytes: "\t", ctrlBytes: "\t" },
+  {
+    id: "left",
+    icon: "chevron-left",
+    labelKey: "keybar.left",
+    bytes: "\x1b[D",
+    ctrlBytes: "\x1b[1;5D",
+  },
+  {
+    id: "up",
+    icon: "chevron-up",
+    labelKey: "keybar.up",
+    bytes: "\x1b[A",
+    ctrlBytes: "\x1b[1;5A",
+  },
+  {
+    id: "down",
+    icon: "chevron-down",
+    labelKey: "keybar.down",
+    bytes: "\x1b[B",
+    ctrlBytes: "\x1b[1;5B",
+  },
+  {
+    id: "right",
+    icon: "chevron-right",
+    labelKey: "keybar.right",
+    bytes: "\x1b[C",
+    ctrlBytes: "\x1b[1;5C",
+  },
+  { id: "minus", label: "-", labelKey: "keybar.minus", bytes: "-", ctrlBytes: "\x1f" },
+  { id: "pipe", label: "|", labelKey: "keybar.pipe", bytes: "|", ctrlBytes: "\x1c" },
+];
+
+const KEY_BY_ID = new Map<TouchKeyId, TouchKeyDef>(
+  TOUCH_KEYS.map((key) => [key.id, key]),
+);
+
+/**
+ * The bytes a key sends; `ctrl` applies the sticky Ctrl modifier (xterm
+ * modifier 5 for arrows, C0 controls for symbols). The Ctrl cap itself sends
+ * nothing: it only arms/disarms the modifier.
+ */
+export function keybarSequence(id: TouchKeyId, ctrl: boolean): string {
+  const key = KEY_BY_ID.get(id);
+  if (key === undefined) return "";
+  return ctrl ? key.ctrlBytes : key.bytes;
+}
+
+export interface MobileKeyBarProps {
+  workspace: TerminalWorkspace;
+}
+
+/**
+ * 34px touch key bar above the bottom Tab Bar (design spec §7.6): Esc, Ctrl,
+ * Tab, arrows and common symbols. Taps send bytes straight to the focused
+ * session without stealing input focus; Ctrl is sticky (tap to arm, the next
+ * key combines, Esc or tapping Ctrl again disarms) and shows armed state.
+ */
+export function MobileKeyBar(props: MobileKeyBarProps) {
+  const ctrlArmed = signal(false);
+  const press = (id: TouchKeyId) => {
+    if (id === "ctrl") {
+      ctrlArmed.update((armed) => !armed);
+      return;
+    }
+    if (ctrlArmed() && id === "esc") {
+      // Esc cancels an armed modifier without sending a byte.
+      ctrlArmed.set(false);
+      return;
+    }
+    const sequence = keybarSequence(id, ctrlArmed());
+    ctrlArmed.set(false);
+    if (sequence.length > 0) props.workspace.sendTouchKey(sequence);
+  };
+  return (
+    <View
+      role="toolbar"
+      accessibilityLabel={t("keybar.label")}
+      class="h-(--keybar-h) shrink-0 flex-row items-center gap-1 border-t border-sep bg-card px-2"
+      testID="mobile-keybar"
+    >
+      <Each of={TOUCH_KEYS} key={(key) => key.id}>
+        {(key) => (
+          <TouchKeyCap
+            key={key}
+            armed={ctrlArmed}
+            onPress={press}
+          />
+        )}
+      </Each>
+    </View>
+  );
+}
+
+interface TouchKeyCapProps {
+  key: Accessor<TouchKeyDef>;
+  armed: Accessor<boolean>;
+  onPress: (id: TouchKeyId) => void;
+}
+
+function TouchKeyCap(props: TouchKeyCapProps) {
+  const isCtrl = () => props.key().id === "ctrl";
+  const active = () => isCtrl() && props.armed();
+  return (
+    <BaseButton
+      accessibilityLabel={t(props.key().labelKey)}
+      selected={active()}
+      onPress={() => props.onPress(props.key().id)}
+      testID={`mobile-key-${props.key().id}`}
+      class={`h-(--keycap-h) w-(--keycap-w) shrink-0 flex-row items-center justify-center rounded-[7px] font-mono transition-[background-color,color,border-color,transform] duration-[120ms] focus-visible:ring-2 focus-visible:ring-primary active:scale-95 motion-reduce:transition-none motion-reduce:active:scale-100 ${
+        active()
+          ? "border border-brand/45 bg-brand-tint text-brand"
+          : "border border-transparent bg-fill-input text-ink-2 hover:bg-tint"
+      }`}
+    >
+      <If when={props.key().label !== undefined}>
+        <Text
+          class={`text-(length:--text-tab-label) font-semibold ${active() ? "text-brand" : "text-ink-2"}`}
+        >
+          {props.key().label ?? ""}
+        </Text>
+      </If>
+      <If when={props.key().icon}>
+        {(name) => (
+          <Icon
+            name={name()}
+            size={14}
+            tone={active() ? "brand" : "ink-2"}
+          />
+        )}
+      </If>
+    </BaseButton>
+  );
+}

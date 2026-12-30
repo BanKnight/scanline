@@ -11,6 +11,7 @@ import {
   type Accessor,
 } from "nsh";
 import {
+  Button as BaseButton,
   DockArea,
   Progress,
   Terminal,
@@ -46,6 +47,8 @@ import { BlockDetail } from "./BlockDetail";
 import { BlocksPanel } from "./BlocksPanel";
 import { HistoryView } from "./HistoryView";
 import { HostsView } from "./HostsView";
+import { MobileAppBar } from "./MobileAppBar";
+import { MobileKeyBar } from "./MobileKeyBar";
 import { SettingsView } from "./SettingsView";
 import {
   crtCursorSpec,
@@ -319,6 +322,14 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
   const covered = computed(
     () => horizontalSizeClass() === "compact" && agentPaneSessionId().length > 0,
   );
+  // Mobile push views and the agent cover take over the app bar's 56px
+  // header (their own header starts at the top edge, spec §7.6).
+  const mobileCover = computed(
+    () =>
+      workspace.trustRulesOpen() ||
+      workspace.blockDetail() !== null ||
+      agentPaneSessionId().length > 0,
+  );
   const agentStatus = computed<AgentStatus | null>(() => {
     const counts = workspace.agentStatusCounts();
     if (counts.total === 0) return null;
@@ -384,61 +395,88 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
 
   return (
     <View class="relative flex-1 flex-col bg-base text-ink-1">
-      <TitleBar title="Scanline" subtitle={session()?.title() ?? ""} />
+      <If when={mobile && !mobileCover()}>
+        <MobileAppBar workspace={workspace} onFocusChanged={revealFocusedSoon} />
+      </If>
+      <If when={!mobile}>
+        <TitleBar title="Scanline" subtitle={session()?.title() ?? ""} />
+      </If>
       <View class="relative flex-1 min-h-0 flex-row">
         <If when={!mobile}>
           <ActivityRail workspace={workspace} />
         </If>
         <View class="relative flex-1 min-w-0 min-h-0">
           <View
-            class="absolute inset-0 flex-row"
+            class="absolute inset-0 flex-col"
             style={{
               visibility: workspace.view() === "terminal" ? "visible" : "hidden",
             }}
           >
-            <DockArea
-              class="flex-1 min-w-0 min-h-0"
-              ref={(ref) => {
-                dock = ref;
-              }}
-              layout={workspace.layout()}
-              renderPanel={(panel) => (
-                <TerminalPane
-                  panelId={panel.id}
-                  workspace={workspace}
-                  config={config}
-                  fontSize={fontSize}
-                  lineHeight={lineHeight}
-                  scrollback={scrollback}
-                  fontFamily={fontFamily}
-                  palette={palette}
-                  cursorSpec={cursorSpec}
-                />
-              )}
-              renderTab={(tab) => <SessionTab tab={tab} workspace={workspace} />}
-              renderToolbar={(tab) => (
-                <PaneToolbar
-                  tab={tab}
+            <View class="relative flex-1 min-w-0 min-h-0 flex-row">
+              <DockArea
+                class="flex-1 min-w-0 min-h-0"
+                ref={(ref) => {
+                  dock = ref;
+                }}
+                layout={workspace.layout()}
+                renderPanel={(panel) => (
+                  <TerminalPane
+                    panelId={panel.id}
+                    workspace={workspace}
+                    config={config}
+                    fontSize={fontSize}
+                    lineHeight={lineHeight}
+                    scrollback={scrollback}
+                    fontFamily={fontFamily}
+                    palette={palette}
+                    cursorSpec={cursorSpec}
+                  />
+                )}
+                renderTab={(tab) => <SessionTab tab={tab} workspace={workspace} />}
+                renderToolbar={
+                  mobile
+                    ? undefined
+                    : (tab) => (
+                        <PaneToolbar
+                          tab={tab}
+                          workspace={workspace}
+                          onFocusChanged={revealFocusedSoon}
+                        />
+                      )
+                }
+                onLayoutChange={(event) =>
+                  workspace.handleLayoutChange(event.layout)
+                }
+                onPanelActiveChange={(event) =>
+                  workspace.handlePanelActive(event.panel, event.active)
+                }
+                onPanelRemove={(event) => workspace.handlePanelRemove(event.panel)}
+                handleAccessibilityLabel={t("tabs.splitter")}
+                groupClass="bg-base"
+                tabBarClass={
+                  mobile
+                    ? "hidden"
+                    : "h-(--tabstrip-h) shrink-0 flex-row items-center gap-1 border-b border-sep bg-base px-2"
+                }
+                tabBarStyle={mobile ? { display: "none" } : undefined}
+                tabClass="h-[27px] shrink-0 flex-row items-center gap-[6px] rounded-(--r-seg) border border-transparent px-[11px] text-(length:--text-caption) text-ink-2 hover:bg-tint selected:border-sep selected:bg-card selected:text-ink-1 transition-[background-color,color,border-color] duration-[120ms] motion-reduce:transition-none"
+                contentClass="bg-term"
+                handleClass="bg-sep"
+                handleThumbClass="h-[38px] w-[3px] rounded-[2px] bg-chevron opacity-0 group-hover:opacity-100 group-active:opacity-100 transition-opacity duration-[120ms] motion-reduce:transition-none"
+                dropIndicatorClass="border border-brand bg-brand-tint"
+              />
+              <If when={agentPaneSessionId()}>
+                {(id) => <AgentPane workspace={workspace} sessionId={id()} />}
+              </If>
+              <If when={mobile && agentPaneSessionId() === ""}>
+                <MobileFabs
                   workspace={workspace}
                   onFocusChanged={revealFocusedSoon}
                 />
-              )}
-              onLayoutChange={(event) => workspace.handleLayoutChange(event.layout)}
-              onPanelActiveChange={(event) =>
-                workspace.handlePanelActive(event.panel, event.active)
-              }
-              onPanelRemove={(event) => workspace.handlePanelRemove(event.panel)}
-              handleAccessibilityLabel={t("tabs.splitter")}
-              groupClass="bg-base"
-              tabBarClass="h-(--tabstrip-h) shrink-0 flex-row items-center gap-1 border-b border-sep bg-base px-2"
-              tabClass="h-[27px] shrink-0 flex-row items-center gap-[6px] rounded-(--r-seg) border border-transparent px-[11px] text-(length:--text-caption) text-ink-2 hover:bg-tint selected:border-sep selected:bg-card selected:text-ink-1 transition-[background-color,color,border-color] duration-[120ms] motion-reduce:transition-none"
-              contentClass="bg-term"
-              handleClass="bg-sep"
-              handleThumbClass="h-[38px] w-[3px] rounded-[2px] bg-chevron opacity-0 group-hover:opacity-100 group-active:opacity-100 transition-opacity duration-[120ms] motion-reduce:transition-none"
-              dropIndicatorClass="border border-brand bg-brand-tint"
-            />
-            <If when={agentPaneSessionId()}>
-              {(id) => <AgentPane workspace={workspace} sessionId={id()} />}
+              </If>
+            </View>
+            <If when={mobile && agentPaneSessionId() === ""}>
+              <MobileKeyBar workspace={workspace} />
             </If>
           </View>
           <If when={workspace.view() === "history"}>
@@ -448,7 +486,7 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
             <HostsView workspace={workspace} />
           </If>
           <If when={workspace.view() === "settings"}>
-            <SettingsView config={config} />
+            <SettingsView workspace={workspace} config={config} />
           </If>
         </View>
       </View>
@@ -758,6 +796,7 @@ function SessionTab(props: SessionTabProps) {
     <View
       class="relative self-stretch flex-row items-center gap-[6px]"
       style={{ minWidth: 0 }}
+      testID={`session-tab-${props.tab.panel}`}
     >
       <Icon name="terminal" size={14} tone="ink-2" />
       <Text
@@ -812,6 +851,44 @@ function SessionTab(props: SessionTabProps) {
         />
       </If>
     </View>
+  );
+}
+
+interface MobileFabsProps {
+  workspace: TerminalWorkspace;
+  /** Reveals the newly focused pane in the DockArea's compact presentation. */
+  onFocusChanged: () => void;
+}
+
+/**
+ * Mobile floating actions (design spec §7.6): the tab-bar `＋` becomes a FAB
+ * for a new terminal session, with the command palette's floating ball above
+ * it (the touch equivalent of Ctrl+K). Both stay clear of the key bar and
+ * bottom Tab Bar.
+ */
+function MobileFabs(props: MobileFabsProps) {
+  return (
+    <>
+      <BaseButton
+        accessibilityLabel={t("palette.open")}
+        onPress={() => props.workspace.openPalette()}
+        testID="mobile-palette-fab"
+        class="absolute right-4 bottom-[76px] size-(--fab-size) items-center justify-center rounded-(--r-capsule) bg-brand/35 hover:bg-brand/50 active:scale-95 transition-[background-color,transform] duration-[120ms] focus-visible:ring-2 focus-visible:ring-primary motion-reduce:transition-none motion-reduce:active:scale-100"
+      >
+        <Icon name="command" size={20} tone="on-accent" />
+      </BaseButton>
+      <BaseButton
+        accessibilityLabel={t("tabs.new")}
+        onPress={() => {
+          props.workspace.newTab();
+          props.onFocusChanged();
+        }}
+        testID="mobile-fab"
+        class="absolute right-4 bottom-4 size-(--fab-size) items-center justify-center rounded-(--r-capsule) bg-primary hover:opacity-90 active:scale-95 transition-[opacity,transform] duration-[120ms] focus-visible:ring-2 focus-visible:ring-primary motion-reduce:transition-none motion-reduce:active:scale-100"
+      >
+        <Icon name="plus" size={20} tone="on-accent" />
+      </BaseButton>
+    </>
   );
 }
 

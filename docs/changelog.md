@@ -3,6 +3,28 @@
 > 项目变更 / 交付 / 规则进化的**唯一流水账**（倒序追加）。
 > 当前状态快照见 [STATUS.md](STATUS.md)；待办见 [gtd/next-actions.md](gtd/next-actions.md)；会话交接见 [handoff/current.md](handoff/current.md)。
 
+## 2026-12-30 — 📱 M4 第二步 Android §7.6 完整容器（TSX 可验证部分）
+
+- **范围**：在已落地的 Android chrome 骨架上补齐设计规格 §7.6 可由 TSX/headless 验证的完整移动容器：应用栏标题/返回/会话抽屉/窗格分屏菜单、隐藏桌面标签条与窗格工具条、52px FAB 与命令面板悬浮球、34px 触控键位栏、设置组列表 push、移动端触控目标与历史视图适配。按用户「所有里程碑连续推进、验证后提交推送 `main`」授权直接开发。
+- **应用栏与 FAB**：
+  - `app/terminal/MobileAppBar.tsx`（新）：56px 应用栏（`mobile-appbar`），标题计算（设置组 > 目标视图 > 当前会话标题 > 终端标签），设置组 push 时显示返回按钮（`mobile-appbar-back`，`chevron-left` + 设置标题，调 `workspace.closeSettingsGroup()`）；终端视图右侧两个 `Menu`：窗格/分屏菜单（`mobile-pane-menu`：Split right/down、Mirror right/down、Close pane；达到 `MAX_PANES` 禁用分屏项）与会话抽屉（`mobile-sessions-menu`：`workspace.sessionEntries()` 去重列出存活会话，active 行勾选；`mobile-new-session` 新建）。所有操作后调 `onFocusChanged()`（`revealFocusedSoon`）让 compact DockArea 显示新聚焦窗格。
+  - `app/terminal/TerminalScreen.tsx`：终端视图改为 `flex-col`：`relative flex-1 min-w-0 min-h-0 flex-row` 放 DockArea/AgentPane/`MobileFabs`，下方渲染 `MobileKeyBar`；移动端 DockArea `renderToolbar={undefined}`、`tabBarClass="hidden"` + `tabBarStyle={{display:"none"}}`；`mobileCover` 在信任规则/块详情/agent cover 打开时隐藏应用栏（push 视图接管顶部）；`MobileFabs`：52px 新建会话 FAB（`mobile-fab`，`bottom-4`）与命令面板悬浮球（`mobile-palette-fab`，`bottom-[76px]`，避开键位栏）。
+  - `app/ui/TitleBar.tsx` 移除移动分支，只保留桌面标题栏；`app/terminal/BlockDetail.tsx`/`TrustRules.tsx` 移动端根 `top: 0` 并头高 `h-(--appbar-h)`（保留 `chromeInsets()` 底部让位 Tab Bar）；`app/terminal/HistoryView.tsx` 移动端隐藏视图内标题、compact 筛选 chip 与卡片按钮 44px；`HostsView.tsx` 移动端隐藏视图内标题头。桌面布局不变。
+- **触控键位栏**：
+  - `app/terminal/MobileKeyBar.tsx`（新）：`TouchKeyId`/`TouchKeyDef`/`TOUCH_KEYS`（9 键：Esc/Ctrl/Tab/←↑↓→/`-`/`|`，33×26 键帽）与纯函数 `keybarSequence(id, ctrl)`；普通字节 Esc `\x1b`、Tab `\t`、箭头 `ESC [ A/B/C/D`、`-`、`|`；Ctrl 组合箭头 `ESC [ 1;5 A/B/C/D`、`-` → `0x1f`、`|` → `0x1c`。Ctrl 键仅武装/解除（武装高亮 `border-brand/45 bg-brand-tint text-brand`）；武装时 Esc 只解除不发送，其余键发送后解除。点按调 `workspace.sendTouchKey(sequence)`；`role="toolbar"`、可访问名、`mobile-keybar`/`mobile-key-<id>`。
+  - `app/terminal/workspace.ts`：`SettingsGroupId`/`SessionEntry`、`settingsGroup` signal、`sessionEntries()`（布局顺序去重会话，active 按聚焦面板会话）、`openSettingsGroup()`/`closeSettingsGroup()`、`sendTouchKey(data)`（仅 terminal 视图且无全局审批/粘贴确认/搜索/命令面板/信任规则/块详情时，直接 `session.userInput(data)` + `noteInput` + `scheduleRefocus`，不抢焦点）；`setView` 记录 `hadPush`（含 `settingsGroup`），`closePushViews()` 重置 `settingsGroup`，回终端且有 push 时恢复聚焦；`split`/`newTab` 等已有 `closePushViews()` 顺带重置设置组。
+- **设置移动布局**：
+  - `app/terminal/SettingsView.tsx`：移动端组列表（`settings-mobile-list`，外观/终端/AI/配置四行 56px 最小高，摘要 `settings-mobile-row-*-summary`，AI 未配置 chip `settings-mobile-ai-chip`，chevron）→ 点击 `openSettingsGroup` push 详情（`settings-mobile-detail`，复用桌面 `SettingGroup`/`SettingRow` testID）→ 应用栏返回；再点当前 Tab 由 `setView` pop 回列表根。桌面分支原样保留。导出 `SETTINGS_GROUP_TITLE` 供应用栏标题复用；终端摘要字号回退用 `token("term-font-size")`（`Default · 13 px`）。
+- **触控目标与菜单**：`app/ui/Menu.tsx` `MenuItem` 在移动端 `min-h-[44px] px-3`；`MenuIconTrigger` 新增 `touch`（移动端自动）`size-11`/18px 图标；`Menu` 在 compact/移动宽度下由 NSH `BaseMenu` 自动底部 sheet。`app/theme.json` 新增 `keybar-h` 34 / `keycap-w` 33 / `keycap-h` 26 / `fab-size` 52；`locales/app.yml` 新增 `appbar.back/sessions/newSession`、`keybar.*`、`settings.summaryAppearance/summaryTerminal/summaryAiUnconfigured`（en/zh-CN）。
+- **测试**：`app/terminal/MobileLayout.test.tsx` 8 项（键位映射纯函数；`sendTouchKey` overlay/视图门控；§7.6 容器几何：appbar 0/0/390/56、无 rail、无桌面 tab strip、keybar 0/718/390/34、键帽 33×26、FAB/palette 52 与位置；push 块详情覆盖 appbar 保留 Tab Bar 及返回；会话抽屉新建/切换、分屏创建、关闭窗格合并 tab 与再关闭合并 tab 回退；真实 PTY 字节与粘滞 Ctrl（`stty -icanon -isig` + `od` 验证 `1b 5b 41`、`1c`）；设置组列表摘要/push/返回/Tab pop；zh-CN 应用栏/键位栏/设置摘要）。
+- **门禁与证据**：
+  - `nsh check` 通过；`nsh build` 无 warning（544.7 KB js / 1.5 MB bytecode / 25 assets）；`nsh test` **197 项（196 通过 + 1 跳过 release 延迟基准）**。
+  - GTK 截图刷新未完成：本机 rustc 1.101.0 对任意 `-C debuginfo>0` 编译在 `dbg_scope_fn` SIGSEGV（最小复现 `rustc -C debuginfo=line-tables-only t.rs`），`nsh check`/`nsh build`/`nsh test` 不受影响；`docs/screenshots/` 保留上一批 20 张 GTK + 1 张 Web 截图（本批桌面代码路径未变，待环境修复后重跑 `.visual/Capture.test.tsx` 复核）。
+  - Reviewer：未完成（见 handoff）；已人工复核 diff 与状态转移。
+- **已知限制**：无 Android SDK/JDK/NDK，未产出 APK 或真机截图（GTK 只证明 Linux 桌面宿主）；移动命令面板仍为顶部卡片而非 `palette-mobile.html` 底部 sheet；物理键盘自动隐藏键位栏、键位集编辑器/TOML 键位集配置（特性 7）、双击 Tab 回根、长按/边缘滑返等触控手势未做；`TerminalRef.clearInput()` 未接入 `sendTouchKey`（直接发 PTY 字节，不经过终端隐藏输入合成状态）。
+- **文档同步**：`app/README.md`、`app/DESIGN.md`、`docs/STATUS.md`、`docs/gtd/next-actions.md`、`docs/handoff/current.md`。
+- **未改动**：`.zcode/workflows/uiux-regression-qa.dwf.ts`、`scanline-uiux/`、官方 `.claude/skills/nsh/`。
+
 ## 2026-12-30 — 🧱 M4 第二步 平台铺开首批：Web target 降级、Android 移动容器 chrome 骨架与 `chromeInsets()`
 
 - **范围**：接管并行会话 `scanline-f7` 的 Web target WIP 并补齐平台铺开首批——Linux 开发宿主（用户 2026-12-30 确认开发期以 Linux 为 target）、Web target 可编译与本地 PTY 降级、Android 移动容器（设计规格 §7.6，chrome 骨架）。按用户「所有里程碑连续推进、验证后提交推送 `main`」授权直接开发。

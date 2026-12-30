@@ -17,7 +17,7 @@ import type { AiProviderKind, AppConfig } from "../settings/config";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../ui/Menu";
-import { chromeInsets } from "../ui/platform";
+import { chromeInsets, isMobilePlatform } from "../ui/platform";
 import { aiErrorDetails, aiErrorMessage } from "./aiErrorText";
 import type { CommandBlock } from "./blocks";
 import {
@@ -68,6 +68,7 @@ interface TimelineItem {
 export function BlockDetail(props: BlockDetailProps) {
   const workspace = props.workspace;
   const compact = computed(() => horizontalSizeClass() === "compact");
+  const mobile = isMobilePlatform();
   const config = computed(() =>
     typeof props.config === "function" ? props.config() : props.config,
   );
@@ -354,10 +355,10 @@ export function BlockDetail(props: BlockDetailProps) {
   return (
     <View
       class="absolute right-0 flex-col bg-base"
-      style={{ zIndex: 15, ...chromeInsets() }}
+      style={{ zIndex: 15, ...chromeInsets(), ...(mobile ? { top: 0 } : {}) }}
       testID="block-detail-view"
     >
-      <View class="h-[44px] shrink-0 flex-row items-center gap-2.5 border-b border-sep px-4">
+      <View class={`${mobile ? "h-(--appbar-h)" : "h-[44px]"} shrink-0 flex-row items-center gap-2.5 border-b border-sep px-4`}>
         <View
           role="button"
           accessibilityLabel={t("blockDetail.back")}

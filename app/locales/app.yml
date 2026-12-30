@@ -1303,3 +1303,67 @@ settings.pathUnavailable:
 settings.statusView:
   en: Settings
   zh-CN: 设置
+
+appbar.back:
+  en: Back
+  zh-CN: 返回
+
+appbar.sessions:
+  en: Sessions
+  zh-CN: 会话
+
+appbar.newSession:
+  en: New terminal session
+  zh-CN: 新建终端会话
+
+keybar.label:
+  en: Touch key bar
+  zh-CN: 触控键位栏
+
+keybar.esc:
+  en: Esc
+  zh-CN: Esc
+
+keybar.ctrl:
+  en: Ctrl
+  zh-CN: Ctrl
+
+keybar.tab:
+  en: Tab
+  zh-CN: Tab
+
+keybar.left:
+  en: Left arrow
+  zh-CN: 左方向键
+
+keybar.up:
+  en: Up arrow
+  zh-CN: 上方向键
+
+keybar.down:
+  en: Down arrow
+  zh-CN: 下方向键
+
+keybar.right:
+  en: Right arrow
+  zh-CN: 右方向键
+
+keybar.minus:
+  en: Minus
+  zh-CN: 减号
+
+keybar.pipe:
+  en: Pipe
+  zh-CN: 竖线
+
+settings.summaryAppearance:
+  en: "%{theme} · Scanlines %{scanlines}"
+  zh-CN: "%{theme} · 扫描线 %{scanlines}"
+
+settings.summaryTerminal:
+  en: "%{font} · %{size}"
+  zh-CN: "%{font} · %{size}"
+
+settings.summaryAiUnconfigured:
+  en: Local first · BYOK endpoints
+  zh-CN: 本地优先 · BYOK 端点

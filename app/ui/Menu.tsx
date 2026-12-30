@@ -8,6 +8,7 @@ import {
 } from "nsh/base";
 
 import { Icon, type IconName } from "./Icon";
+import { isMobilePlatform } from "./platform";
 
 export interface MenuProps {
   /** What opens the menu; `Menu` makes it a button and owns its role, focus and presses. */
@@ -59,9 +60,11 @@ export interface MenuItemProps {
 
 /** One action in a `Menu`, styled from the app's tokens. */
 export function MenuItem(props: MenuItemProps) {
+  // Touch targets on the mobile container stay at least 44px (spec §7.6).
+  const touchClass = isMobilePlatform() ? "min-h-[44px] px-3" : "px-2 py-1.5";
   return (
     <BaseMenuItem
-      class="flex-row items-center gap-2 rounded-(--r-seg) px-2 py-1.5 text-(length:--text-caption) text-ink-1 hover:bg-tint focus:bg-tint active:bg-fill-search disabled:opacity-40 transition-colors duration-[120ms] motion-reduce:transition-none"
+      class={`flex-row items-center gap-2 rounded-(--r-seg) ${touchClass} text-(length:--text-caption) text-ink-1 hover:bg-tint focus:bg-tint active:bg-fill-search disabled:opacity-40 transition-colors duration-[120ms] motion-reduce:transition-none`}
       disabled={props.disabled}
       destructive={props.destructive}
       testID={props.testID}
@@ -102,6 +105,8 @@ export interface MenuIconTriggerProps {
   label: string;
   /** Edge length; defaults to `md` (32pt), matching `IconButton`. */
   controlSize?: "sm" | "md";
+  /** Force the 44px touch target (also automatic on mobile). */
+  touch?: boolean;
   disabled?: boolean;
   testID?: string;
 }
@@ -118,13 +123,14 @@ const TRIGGER_SIZE = {
  */
 export function MenuIconTrigger(props: MenuIconTriggerProps) {
   const size = TRIGGER_SIZE[props.controlSize ?? "md"];
+  const touch = props.touch === true || isMobilePlatform();
   return (
     <View
       accessibilityLabel={props.label}
       testID={props.testID}
-      class={`items-center justify-center ${size.root} rounded-(--r-seg) bg-transparent hover:bg-tint active:scale-95 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-base transition-[background-color,transform] duration-[120ms] motion-reduce:transition-none motion-reduce:active:scale-100 ${props.disabled ? "opacity-40" : ""}`}
+      class={`items-center justify-center ${touch ? "size-11" : size.root} rounded-(--r-seg) bg-transparent hover:bg-tint active:scale-95 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-base transition-[background-color,transform] duration-[120ms] motion-reduce:transition-none motion-reduce:active:scale-100 ${props.disabled ? "opacity-40" : ""}`}
     >
-      <Icon name={props.icon} size={size.icon} tone="ink-2" />
+      <Icon name={props.icon} size={touch ? 18 : size.icon} tone="ink-2" />
     </View>
   );
 }

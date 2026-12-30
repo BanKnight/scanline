@@ -1,10 +1,19 @@
 import { Button as BaseButton } from "nsh/base";
-import { computed, Scroll, signal, Text, View, type Accessor } from "nsh";
+import {
+  computed,
+  horizontalSizeClass,
+  Scroll,
+  signal,
+  Text,
+  View,
+  type Accessor,
+} from "nsh";
 import { t, type TranslationKey } from "nsh/i18n";
 
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { Menu, MenuItem, MenuIconTrigger } from "../ui/Menu";
+import { isMobilePlatform } from "../ui/platform";
 import { TextField } from "../ui/TextField";
 import {
   blockCommandDisplay,
@@ -51,6 +60,7 @@ export interface HistoryViewProps {
  */
 export function HistoryView(props: HistoryViewProps) {
   const workspace = props.workspace;
+  const mobile = isMobilePlatform();
   const query = signal("");
   const filter = signal<HistoryFilter>("all");
   const sessionFilter = signal("all");
@@ -131,12 +141,14 @@ export function HistoryView(props: HistoryViewProps) {
     >
       <View class="shrink-0 flex-col gap-2 border-b border-sep px-4 pt-3.5 pb-3">
         <View class="flex-row items-center gap-2">
-          <Text
-            class="text-(length:--text-callout) font-bold text-ink-title"
-            testID="history-title"
-          >
-            {t("history.title")}
-          </Text>
+          <If when={!mobile}>
+            <Text
+              class="text-(length:--text-callout) font-bold text-ink-title"
+              testID="history-title"
+            >
+              {t("history.title")}
+            </Text>
+          </If>
           <Text
             class="min-w-0 flex-1 truncate text-(length:--text-caption) text-ink-3 tabular-nums"
             style={{ minWidth: 0 }}
@@ -302,13 +314,14 @@ interface FilterChipProps {
 }
 
 function FilterChip(props: FilterChipProps) {
+  const compact = computed(() => horizontalSizeClass() === "compact");
   return (
     <BaseButton
       accessibilityLabel={props.label}
       selected={props.selected}
       onPress={props.onPress}
       testID={props.testID}
-      class={`min-h-[28px] flex-row items-center rounded-(--r-chip) px-2.5 transition-colors duration-[120ms] focus-visible:ring-2 focus-visible:ring-primary motion-reduce:transition-none ${props.selected ? "bg-tint" : "bg-card hover:bg-tint"}`}
+      class={`${compact() ? "min-h-[44px] px-3" : "min-h-[28px] px-2.5"} flex-row items-center rounded-(--r-chip) transition-colors duration-[120ms] focus-visible:ring-2 focus-visible:ring-primary motion-reduce:transition-none ${props.selected ? "bg-tint" : "bg-card hover:bg-tint"}`}
     >
       <Text
         class={`text-(length:--text-micro) ${props.selected ? "text-primary" : "text-ink-2"}`}
@@ -420,6 +433,7 @@ function HistoryCard(props: HistoryCardProps) {
           icon="copy"
           size="sm"
           variant="ghost"
+          compactTouch
           testID={`history-copy-${id()}`}
           onPress={() =>
             props.workspace.copyText(
@@ -432,6 +446,7 @@ function HistoryCard(props: HistoryCardProps) {
           icon="doc"
           size="sm"
           variant="ghost"
+          compactTouch
           testID={`history-detail-${id()}`}
           onPress={open}
         />

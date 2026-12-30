@@ -3,6 +3,7 @@ import { t } from "nsh/i18n";
 
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
+import { isMobilePlatform } from "../ui/platform";
 import type { TerminalWorkspace } from "./workspace";
 
 export interface HostsViewProps {
@@ -16,13 +17,15 @@ export interface HostsViewProps {
  * terminal view.
  */
 export function HostsView(props: HostsViewProps) {
+  const mobile = isMobilePlatform();
   return (
     <View
       class="absolute inset-0 flex-col bg-base"
       style={{ zIndex: 1 }}
       testID="hosts-view"
     >
-      <View class="shrink-0 flex-col gap-1 border-b border-sep px-4 pt-3.5 pb-3">
+      <If when={!mobile}>
+        <View class="shrink-0 flex-col gap-1 border-b border-sep px-4 pt-3.5 pb-3">
         <Text
           class="text-(length:--text-callout) font-bold text-ink-title"
           testID="hosts-title"
@@ -32,7 +35,8 @@ export function HostsView(props: HostsViewProps) {
         <Text class="text-(length:--text-caption) text-ink-3">
           {t("hosts.subtitle")}
         </Text>
-      </View>
+        </View>
+      </If>
       <View
         class="flex-1 items-center justify-center gap-2 px-6"
         testID="hosts-empty"

@@ -56,19 +56,31 @@ Every value in `app/theme.json` maps to those tokens (or, for `appbar-h`/`tabbar
   `TrustStore` file I/O return `null` (`Ok(None)`): trust rules and the audit log live in memory for
   the session only and reset on reload; `TrustRules` shows a warning-styled banner
   (`trust-rules-web-note`, `rules.webMemoryNote`) stating this. The **Android mobile
-  container** (design spec §7.6, chrome skeleton) switches when `platform.os === "android"`
-  (`ui/platform.ts` `isMobilePlatform()`): `TitleBar` renders the 56px app bar (session name as
-  title, no window drag/caption controls) and `TerminalScreen` swaps the 48px rail for a 64px bottom
-  Tab Bar (`MobileTabBar`, same `RAIL_ITEMS` source, 22px icon + 11px/600 label, `bg-elevated`,
-  bottom safe-area padding); the terminal workspace stays mounted across views. The desktop status
-  bar stays above the Tab Bar (it is not part of the mobile prototypes). Push views (`BlockDetail`,
-  `TrustRules`), the trust toast and the agent radar use `chromeInsets()` so they sit below the app
-  bar and stop above the status bar + Tab Bar, keeping the Tab Bar visible and reachable (`push 保留
-  Tab Bar`). Tokens `appbar-h` (56) and `tabbar-h` (64) mirror the prototype `.appbar` / `.tabbar`
-  heights. Not yet mapped for mobile (see follow-ups): the desktop tab strip and pane toolbar still
-  render inside the workspace, the app bar has no leading/actions (session drawer/⋯/split), there is
-  no FAB and no 34px touch key bar, `SettingsView`/`HistoryView` stay their desktop single-column
-  layouts, and iOS keeps the desktop container until its §7.0 style layer lands.
+  container** (design spec §7.6) switches when `platform.os === "android"` (`ui/platform.ts`
+  `isMobilePlatform()`): `MobileAppBar` (`terminal/MobileAppBar.tsx`) renders the 56px app bar
+  (left-aligned title = current session name on the terminal view or destination/settings-group
+  name, back button for pushed settings groups, sessions drawer and pane/split menu on the terminal
+  view with 44px touch triggers); `TerminalScreen` swaps the 48px rail for a 64px bottom Tab Bar
+  (`MobileTabBar`, same `RAIL_ITEMS` source, 22px icon + 11px/600 label, `bg-elevated`, bottom
+  safe-area padding) and hides the desktop session tab strip and pane toolbar (`tabBarClass="hidden"`
+  + `display: none`, `renderToolbar={undefined}`). The terminal workspace stays mounted across views.
+  The desktop status bar stays above the key bar/Tab Bar (it is not part of the mobile prototypes).
+  The terminal view adds two 52px floating actions (`MobileFabs`: palette ball above the new-session
+  FAB, clear of the key bar) and a 34px touch key bar (`MobileKeyBar`: Esc/Ctrl/Tab/arrows/`-`/`|`,
+  33×26 caps) above the status bar + Tab Bar; taps send bytes straight to the focused session via
+  `workspace.sendTouchKey()` without stealing focus, with a sticky Ctrl modifier (Esc or re-tap
+  cancels; arrows use xterm modifier 5 and symbols send C0 controls). `SettingsView` becomes a group
+  list whose rows push details (app bar back; re-tapping the active Tab pops to the list); `Menu`
+  renders as a bottom sheet with 44px rows; `BlockDetail`/`TrustRules` push views, the trust toast and
+  the agent radar use `chromeInsets()` and mobile push views take over the app bar area (`top: 0`)
+  while keeping the Tab Bar visible and reachable (`push 保留 Tab Bar`). `HistoryView` hides its
+  in-view title and uses 44px filter chips/card buttons on compact widths. Tokens `appbar-h` (56),
+  `tabbar-h` (64), `keybar-h` (34), `keycap-w`/`keycap-h` (33/26) and `fab-size` (52) mirror the
+  prototype `.appbar` / `.tabbar` / key-bar / FAB CSS. Not yet mapped (see follow-ups): the mobile
+  command palette is still the top-anchored palette card rather than the `palette-mobile.html` bottom
+  sheet; auto-hiding the key bar for a physical keyboard, the keybar editor/TOML key set
+  (`keybar-editor-mobile.html`), double-tap Tab pop, long-press/swipe gestures, and iOS (§7.0 style
+  layer) are pending.
 - Language: every user-visible string comes from `locales/app.yml` through `nsh/i18n` `t()`; currently
   `en` and `zh-CN`, following the user's preferred languages (`setLocale` overrides). Brand names
   (`Scanline`, `Phosphor CRT` / `Amber CRT` / `Ice CRT`) and OS/PTY error text stay as returned.
@@ -581,8 +593,13 @@ request still passes the feature-20 trust gate. The surfaces follow the design a
 | Agent pane compact back | `‹ Close` or Esc returns to the terminal in one step; header and cover unmount | instant (`If`); `min-h-[44px]` compact target |
 | Activity rail item hover / selection / press | Background and opacity crossfade between inactive (transparent/`ink-3`) and active (`bg-tint`/primary); press scales the 36px target to 0.95 | `transition-[background-color,opacity] duration-[120ms]`, NSH default `ease-between`, `active:scale-95`; `motion-reduce:transition-none motion-reduce:active:scale-100` |
 | Activity rail view switch | Whole view mounts/unmounts in place over the always-mounted terminal workspace (terminal hidden via `visibility: hidden`); status bar title swaps; focus moves to the view on open and back to the terminal on Esc/rail | instant (`If` mount/unmount); reduced motion unaffected; push views (`BlockDetail`/`TrustRules`) and floating overlays follow `chromeInsets()` (rail/caption/status on desktop; app bar + status bar + Tab Bar on Android) |
-| Mobile app bar | 56px app bar replaces the caption bar on Android; session title updates in place; no drag or caption controls | instant (`If` platform branch); no transition |
+| Mobile app bar | 56px app bar replaces the caption bar on Android; session/group title and back button update in place; no drag or caption controls | instant (`If` bindings); menus use `Menu` popup transition |
 | Mobile Tab Bar item hover / selection / press | Same destinations as the rail (shared `RAIL_ITEMS`); icon and 11px/600 label crossfade inactive (`ink-3`) ↔ active (`primary`); press scales the 64px item to 0.95 | `transition-[color,opacity] duration-[120ms]`, NSH default `ease-between`, `active:scale-95`; `motion-reduce:transition-none motion-reduce:active:scale-100` |
+| Mobile app bar menus | Sessions drawer and pane/split menu open as bottom sheets (`Menu` compact auto); rows are 44px; selecting closes the sheet and switches session/pane in place | `Menu` popup transition; instant view/geometry binding; reduced motion unaffected |
+| Mobile touch key bar | 34px bar above the status bar + Tab Bar; 33×26 caps crossfade inactive (`bg-fill-input`/`ink-2`) ↔ armed Ctrl (`border-brand/45 bg-brand-tint text-brand`); press scales the cap to 0.95 | `transition-[background-color,color,border-color,transform] duration-[120ms]`, `active:scale-95`; `motion-reduce:transition-none motion-reduce:active:scale-100` |
+| Mobile FABs | 52px new-session FAB and palette ball sit bottom-right above the key bar; hover wash and press scale | `transition-[background-color,opacity,transform] duration-[120ms]`, `active:scale-95`; `motion-reduce:transition-none motion-reduce:active:scale-100` |
+| Mobile settings group push | Group list row mounts detail Scroll in place; app bar title swaps to the group name and shows the back button | instant (`If` bindings); row hover/active `transition-colors duration-[120ms]`; `motion-reduce:transition-none` |
+| Mobile history chips / card actions | Compact filter chips and card Copy/Details use 44px touch targets; results update in place | instant bindings; `transition-colors duration-[120ms]`; `motion-reduce:transition-none` |
 | Block history search / filters | Query text, result cards, counts and empty/no-results states swap in place; filter chips and session menu selection update in place | instant bindings; chip hover `transition-colors duration-[120ms]`, `motion-reduce:transition-none`; `Menu` popup transition |
 | Block history card hover / press | Card body background wash on hover and active press | `transition-colors duration-[120ms]`; `motion-reduce:transition-none` |
 | Hosts / Settings views | Destinations mount in place; settings values update live on config reload; buttons share `Button` transitions | instant (`If`); no enter transition; reduced motion unaffected |
@@ -727,14 +744,19 @@ native `ShellIntegration` (no TSX `fs.write` capability).
   using the prototype's `.block`/`.blk-*` anatomy and `--term-*` tokens instead. Block history
   (`HistoryView.tsx`) and block detail (`BlockDetail.tsx`) are implemented as app-level rail view / push
   view; the inline block stream itself still awaits NSH grid capabilities.
-- Mobile container tokens (design spec §7.6): `appbar-h` 56 and `tabbar-h` 64 come from `components.css`
-  `.appbar`/`.tabbar`; `tokens.json` `component` has no such entries (its `tabbar-capsule: "64px @ bottom
-  12"` describes a floating capsule, while the app follows the prototype's full-width bottom bar). The
+- Mobile container tokens (design spec §7.6): `appbar-h` 56, `tabbar-h` 64, `keybar-h` 34,
+  `keycap-w`/`keycap-h` 33/26 and `fab-size` 52 come from the prototype CSS (`.appbar`/`.tabbar`/key
+  bar/FAB); `tokens.json` `component` has no such entries (its `tabbar-capsule: "64px @ bottom 12"`
+  describes a floating capsule, while the app follows the prototype's full-width bottom bar). The
   Tab Bar follows the prototype `.tabbar` `bg-elevated` rather than `bg-tabbar` (described as capsule
   78% + blur), uses `text-tab-label` 11px/600 and the prototype's 22px icon (`tokens.json`
   `icon.size-tab` is 24 and the prototype `.tbb` text is 10px/400), and `ink-3` for inactive items (no
-  `ink-4`). Web trust rules/audit are in-memory only (surfaced by the `TrustRules` memory banner); the Android
-  container is a chrome skeleton (see Targets for unmapped §7.6 items); iOS style layer is pending.
+  `ink-4`). On mobile `HistoryView` hides its in-view title (the app bar carries it), its filter chips
+  and card actions use 44px targets, and `HostsView` hides its in-view header; the desktop layout is
+  unchanged. The mobile command palette remains the top-anchored card (not the `palette-mobile.html`
+  bottom sheet), and the key bar auto-hide on physical keyboard, key set editor/TOML config, and
+  touch gestures are not implemented. Web trust rules/audit are in-memory only (surfaced by the
+  `TrustRules` memory banner); iOS style layer is pending.
 - Activity rail & destinations (design spec §3): inactive items use `ink-3` because the prototype's
   `ink-4` has no `theme.json` token. `HistoryView` searches command/output/session title rather than
   working directory (captured blocks carry no cwd field) and covers only blocks of sessions alive in the
