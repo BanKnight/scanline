@@ -3,6 +3,14 @@
 > 项目变更 / 交付 / 规则进化的**唯一流水账**（倒序追加）。
 > 当前状态快照见 [STATUS.md](STATUS.md)；待办见 [gtd/next-actions.md](gtd/next-actions.md)；会话交接见 [handoff/current.md](handoff/current.md)。
 
+## 2026-12-30 — ⌨️ M4 平台铺开：Android §7.6 键位集 TOML 配置（`[keybar]`）
+
+- **范围**：补齐 Android §7.6 键位集配置读取与实时生效（键位集编辑器 push 页与写回 TOML 仍待配置写能力）；开发期直接 `main` 开发、验证后提交推送。
+- **配置模型与解析**（`app/settings/config.ts`）：新增 `KeybarKeyId`（`esc`/`ctrl`/`tab`/`left`/`up`/`down`/`right`/`minus`/`pipe`）、`KEYBAR_KEY_IDS`、`KeybarConfig { visible, keys }`、`DEFAULT_KEYBAR_CONFIG`、`AppConfig.keybar` 与 `ConfigOverrides.keybar`；解析 `[keybar]` 小节：`visible` 必须布尔（错误 `keybar.visible`），`keys` 为单行字符串数组（1..12 项、去重、只接受已知九键 id；嵌套数组/尾逗号/未知 id/非字符串/空数组报 `keybar.keys` 行号与原因）；未知子 key 忽略（前向兼容）。`mergeConfig` 复制 `keys` 数组避免与默认配置共享引用。限制：不支持多行 TOML 数组。
+- **运行时与 UI**：`settings/runtime.ts` `sameConfig` 比较 `keybar.visible` 与 `keybar.keys`，配置热重载即时生效；`terminal/MobileKeyBar.tsx` 新增 `touchKeysFor(ids)`（按配置顺序映射键帽、丢弃未知 id、去重、空集回退默认九键）且 `MobileKeyBar` 接收 `config: Accessor<AppConfig>`；`terminal/TerminalScreen.tsx` 仅在 `config().keybar.visible` 为 true 时渲染键位栏，隐藏时终端区与 FAB 占满腾出的 34px。桌面端不受影响。
+- **测试**：`settings/Config.test.tsx` 新增 2 项（默认值/解析/部分合并/不共享引用；非法 `visible`、非数组、空数组、重复、未知 id、非字符串、尾逗号、行尾注释、12 项上限）；`terminal/MobileLayout.test.tsx` 新增 2 项（`touchKeysFor` 顺序/去重/未知丢弃/空集回退；`terminal/KeybarFixture.tsx` 注入配置验证实时重排、恢复默认与隐藏后终端/FAB 仍挂载）。全量 `nsh check` 通过、`nsh build` 无 warning（578.8 KB js / 1.6 MB bytecode / 25 assets）、`nsh test` **227 项（226 通过 + 1 跳过 release 延迟基准）**。
+- **文档**：`app/README.md` 配置与 Android 限制、`docs/STATUS.md`、`docs/gtd/next-actions.md`、`docs/handoff/current.md`。
+
 ## 2026-12-30 — 🧩 M4 特性 29 首批：TSX 插件宿主内核（registry / owner ledger / Host API）
 
 - **范围**：按 [ADR 0001](decisions/0001-plugin-architecture.md) / [ADR 0002](decisions/0002-plugin-host-contract.md) 落地微内核 + 全插件化首批 TSX 宿主内核与公共扩展 API；按用户「所有里程碑连续推进、验证后提交推送 `main`」授权直接开发。同 VM 信任模型：`owner` 仅为归属/诊断标签，不是安全边界；首批不暴露敏感业务能力。

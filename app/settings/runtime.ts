@@ -32,9 +32,23 @@ function sameConfig(a: AppConfig, b: AppConfig): boolean {
     a.fontSize === b.fontSize &&
     a.lineHeight === b.lineHeight &&
     a.scrollback === b.scrollback &&
+    a.keybar.visible === b.keybar.visible &&
+    sameKeybarKeys(a.keybar.keys, b.keybar.keys) &&
     sameAi(a.ai, b.ai) &&
     sameSnippets(a.snippets, b.snippets)
   );
+}
+
+function sameKeybarKeys(
+  a: readonly string[],
+  b: readonly string[],
+): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
 }
 
 function sameAi(a: AppConfig["ai"], b: AppConfig["ai"]): boolean {

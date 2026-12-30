@@ -3,6 +3,8 @@ import { expect, test } from "nsh/test";
 import {
   DEFAULT_AI_CONFIG,
   DEFAULT_CONFIG,
+  DEFAULT_KEYBAR_CONFIG,
+  KEYBAR_KEY_IDS,
   mergeConfig,
   parseConfigToml,
   parseSnippetParams,
@@ -421,4 +423,64 @@ command = "ls -la"
       defaults: { name: "alice", command: "ls -la" },
     },
   ]);
+});
+
+test("keybar table configures visibility and key order with defaults", () => {
+  expect(DEFAULT_CONFIG.keybar).toEqual(DEFAULT_KEYBAR_CONFIG);
+  expect(DEFAULT_CONFIG.keybar.visible).toBe(true);
+  expect(DEFAULT_CONFIG.keybar.keys).toEqual(KEYBAR_KEY_IDS);
+  expect(DEFAULT_CONFIG.keybar.keys.length).toBe(9);
+
+  const parsed = parseConfigToml(`
+[keybar]
+visible = false
+keys = ["ctrl", "esc", "pipe", "up"]
+`);
+  expect(parsed.errors).toEqual([]);
+  expect(parsed.overrides).toEqual({
+    keybar: { visible: false, keys: ["ctrl", "esc", "pipe", "up"] },
+  });
+  const merged = mergeConfig(DEFAULT_CONFIG, parsed.overrides);
+  expect(merged.keybar.visible).toBe(false);
+  expect(merged.keybar.keys).toEqual(["ctrl", "esc", "pipe", "up"]);
+  // A partial merge keeps the other keybar field and does not alias defaults.
+  const visibleOnly = mergeConfig(DEFAULT_CONFIG, { keybar: { visible: false } });
+  expect(visibleOnly.keybar.keys).toEqual(KEYBAR_KEY_IDS);
+  expect(visibleOnly.keybar.keys).not.toBe(DEFAULT_CONFIG.keybar.keys);
+  const keysOnly = mergeConfig(DEFAULT_CONFIG, { keybar: { keys: ["esc"] } });
+  expect(keysOnly.keybar.visible).toBe(true);
+  expect(keysOnly.keybar.keys).toEqual(["esc"]);
+  expect(mergeConfig(DEFAULT_CONFIG, {}).keybar).toEqual(DEFAULT_CONFIG.keybar);
+});
+
+test("keybar table rejects invalid values with qualified errors", () => {
+  const cases: Array<[string, string, string]> = [
+    [`[keybar]\nvisible = "yes"\n`, "keybar.visible", "expected true or false"],
+    [`[keybar]\nkeys = "esc"\n`, "keybar.keys", "expected an array of key names"],
+    [`[keybar]\nkeys = []\n`, "keybar.keys", "at least one key is required"],
+    [`[keybar]\nkeys = ["esc", "esc"]\n`, "keybar.keys", "duplicate key esc"],
+    [`[keybar]\nkeys = ["esc", "bogus"]\n`, "keybar.keys", "unknown key"],
+    [`[keybar]\nkeys = [esc]\n`, "keybar.keys", "expected a key name string"],
+    [`[keybar]\nkeys = [1]\n`, "keybar.keys", "expected a key name string"],
+    [`[keybar]\nkeys = ["esc",]\n`, "keybar.keys", "trailing comma"],
+    [`[keybar]\nkeys = ["esc"] # note\n`, "keybar.keys", ""],
+  ];
+  for (const [text, key, message] of cases) {
+    const parsed = parseConfigToml(text);
+    if (key === "keybar.keys" && message === "") {
+      // Trailing comments after a key array are stripped before parsing.
+      expect(parsed.errors).toEqual([]);
+      expect(parsed.overrides.keybar?.keys).toEqual(["esc"]);
+      continue;
+    }
+    expect(parsed.errors.length).toBe(1);
+    expect(parsed.errors[0].key).toBe(key);
+    expect(parsed.errors[0].message).toContain(message);
+  }
+  // The count limit is checked before duplicate-id validation.
+  const many = parseConfigToml(
+    `[keybar]\nkeys = [${Array.from({ length: 13 }, () => '"esc"').join(", ")}]\n`,
+  );
+  expect(many.errors[0].key).toBe("keybar.keys");
+  expect(many.errors[0].message).toContain("too many keys");
 });

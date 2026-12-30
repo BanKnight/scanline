@@ -89,6 +89,12 @@ font_size = 13
 line_height = 18
 scrollback = 1000
 
+# 移动端触控键位栏（Android §7.6；默认 9 键全显示）
+[keybar]
+visible = true             # false 时隐藏键位栏，终端与 FAB 使用腾出的空间
+keys = ["esc", "ctrl", "tab", "left", "up", "down", "right", "minus", "pipe"]
+                            # 最多 12 项；允许顺序调整/子集，id 不可重复，未知 id 报错
+
 # BYOK AI（密钥只写环境变量名，不写进配置文件）
 [ai]
 provider = "ollama"        # ollama | openai | anthropic
@@ -120,6 +126,7 @@ name = "alice"
 - 解析/校验错误不会应用：保留上一份有效配置，错误经 `console.warn` 输出并在 `appConfigErrors` 暴露；修好后自动恢复；读取错误恢复后即使文件内容未变也会重新解析并清除旧错误。
 - 文件防护：只接受常规文件（拒绝符号链接、目录等），最大 64 KiB；解析限制 2000 行（不计末尾换行产生的空行）、单行 4096 字符、最多显示 50 条错误；错误消息中的不可信值（含未知转义）经统一清洗并截断到 64 字符，清理控制字符/bidi/零宽字符。字体家族拒绝 C0/C1 控制、bidi、零宽与行/段分隔符。
 - 字体/行高/滚动缓冲未配置（`null`）时回退到 `theme.json` 的 `term-font-size` / `term-line-height` / `scrollback-default`。
+- 键位集配置：`[keybar]` 的 `visible`（布尔，默认 `true`）与 `keys`（字符串数组，1..12 项、去重，键 id 取 `KEYBAR_KEY_IDS`：`esc`/`ctrl`/`tab`/`left`/`up`/`down`/`right`/`minus`/`pipe`）；单行数组，不支持多行数组与嵌套数组，错误按 `keybar.visible`/`keybar.keys` 报行号并保留上一份有效配置。`MobileKeyBar` 按配置顺序渲染键帽、丢弃未知 id，空选择回退默认九键；`visible = false` 时隐藏键位栏（终端区与 FAB 占满原高度）。桌面端忽略该小节；键位集编辑器的 push 页面与写回 TOML 仍待配置写能力。
 - AI 配置：`provider` 为空是引导态（UI 提示如何配置，不发请求）；设置 `provider` 后 `model` 必填；`anthropic` 必须有 `api_key_env`。`api_key_env` 只能取 `AI_KEY_ENV_NAMES` 且必须与 provider 匹配（`OLLAMA_API_KEY`/`SCANLINE_OLLAMA_API_KEY`、`OPENAI_API_KEY`/`SCANLINE_OPENAI_API_KEY`、`ANTHROPIC_API_KEY`/`SCANLINE_ANTHROPIC_API_KEY`），密钥本身只从 `nsh.json` 已授权的环境变量读取，不入库、不写配置、不回显。`endpoint` 仅接受 http/https、无 userinfo/query/fragment；loopback（`localhost` / `127.0.0.1` / `::1`）任意 provider 可用，远程仅允许该 provider 的官方 host（`api.openai.com` / `api.anthropic.com`，且须在 `nsh.json` 的 `capabilities.network.hosts` 内置白名单内）；自定义远程代理既不被接受，也不能仅靠改 `nsh.json` 放行（不使用 `*`）。交叉字段在 `parseConfigToml` 末尾校验（provider 与 endpoint 远程 host、provider 与 api_key_env）。
 - 片段：`[snippets.<id>]` 最多 50 个，`id` 1..64 标识符字符且拒绝保留原型名（`__proto__` / `prototype` / `constructor`），`name` 1..128，`command` 1..512 单行可打印字符（可含 `{{param}}`，最多 20 个参数、参数名 ≤32 且拒绝保留原型名、默认值 ≤200；默认值只读 own 属性，不继承原型）。同一 section 内的其他标识符 key 是该参数的默认值；`name`/`command` 作为模板参数时，在 `[snippets.<id>.defaults]` 子表里写默认值（该表只含参数默认值，不允许 `name`/`command` 元数据覆盖）。未知字段忽略，非法模板/参数在解析期报错，不应用到运行配置。`TerminalScreen` 的默认 `snippets` 为空，测试夹具与 `M3App` 注入示例片段。
 
@@ -231,7 +238,7 @@ name = "alice"
   - **容器**：`MobileAppBar`（`terminal/MobileAppBar.tsx`）替换桌面标题栏，56px：左对齐标题（终端视图为当前会话名，其余为目标视图/设置组名）、设置组 push 时返回按钮（`mobile-appbar-back`）、终端视图右侧会话抽屉与窗格菜单（44px 触控目标）；`TerminalScreen` 以底部 64px Tab Bar（`MobileTabBar`，与活动栏共用 `RAIL_ITEMS`，22px 图标 + 11px/600 标签，`bg-elevated`，底部安全区）替换 48px 活动栏；终端工作区隐藏桌面会话标签条与窗格工具条（`tabBarClass="hidden"`/`display:none`，`renderToolbar={undefined}`），分屏/新建/切换改走应用栏菜单；状态条保留在键位栏/Tab Bar 上方；视图切换保持终端工作区挂载。
   - **FAB 与键位栏**：终端视图右下 52px FAB（新建会话，`mobile-fab`）与命令面板悬浮球（`mobile-palette-fab`，位于 FAB 上方 76px），避开键位栏；34px 触控键位栏（`MobileKeyBar`，`mobile-keybar`）位于状态条与 Tab Bar 之上：Esc / Ctrl / Tab / ←↑↓→ / `-` / `|` 九键（33×26 键帽），点按经 `workspace.sendTouchKey()` 直发聚焦会话字节、不抢输入焦点（overlay 打开或非终端视图拒绝）；Ctrl 粘滞（武装高亮、下一键组合、Esc 或再点解除；箭头带 xterm modifier 5，`-`/`|` 发 C0 `0x1f`/`0x1c`）。
   - **视图与 push**：设置页移动端为组列表（外观/终端/AI/配置，摘要 + 未配置 chip），点组 push 详情并显示应用栏返回；再点当前 Tab 回到列表根。`BlockDetail`/`TrustRules` push 视图、`TrustToast` 与 `AgentRadar` 统一用 `chromeInsets()` 定位；移动 push 视图接管应用栏区域（`top: 0`，保留 Tab Bar 可见可点）。`Menu` 与命令面板在移动端以底部 sheet 呈现（命令面板贴合舞台底边、顶部 20px 圆角、44px 输入/关闭/结果行，隐藏桌面快捷键与方向键提示，点 dim 或关闭键回终端）；历史筛选 chip 与卡片按钮、`MenuItem`/`MenuIconTrigger`/`IconButton` 使用 ≥44px 触控目标。
-  - **验证与限制**：headless 用 `open(..., { platform: "android" })` 验证几何与交互（`terminal/MobileLayout.test.tsx` 9 项：键位映射、`sendTouchKey` 门控、§7.6 容器几何、push 覆盖、会话/分屏/合并、PTY 键位字节与粘滞 Ctrl、设置组 push、zh-CN、命令面板底部 sheet 与触控目标；`terminal/Transport.test.tsx` 2 项）。未映射/偏差（已记 `app/DESIGN.md`）：物理键盘接入自动隐藏键位栏、键位集编辑器/TOML 键位配置、双击 Tab 返回、长按/滑动手势未做；Palette 悬浮球无独立移动截图。APK 构建与真机运行需要 Android SDK/JDK/NDK（当前开发机未安装），因此未产出 Android 安装包或 Android 截图；GTK 截图只证明 Linux 桌面宿主。
+  - **验证与限制**：headless 用 `open(..., { platform: "android" })` 验证几何与交互（`terminal/MobileLayout.test.tsx` 11 项：键位映射、`sendTouchKey` 门控、§7.6 容器几何、push 覆盖、会话/分屏/合并、PTY 键位字节与粘滞 Ctrl、设置组 push、zh-CN、命令面板底部 sheet 与触控目标、键位配置顺序与 fallback、配置实时重排/隐藏；`terminal/KeybarFixture.tsx` 为配置注入夹具；`terminal/Transport.test.tsx` 2 项）。未映射/偏差（已记 `app/DESIGN.md`）：物理键盘接入自动隐藏键位栏、键位集编辑器 push 页与写回 TOML、双击 Tab 返回、长按/滑动手势未做（`[keybar]` TOML 配置读取与实时生效已接入）；Palette 悬浮球无独立移动截图。APK 构建与真机运行需要 Android SDK/JDK/NDK（当前开发机未安装），因此未产出 Android 安装包或 Android 截图；GTK 截图只证明 Linux 桌面宿主。
 - **macOS**：与 Linux 共用同一代码库；当前无 macOS/Xcode 宿主，无法构建、截图或运行真机验证。默认 shell 为 `/bin/zsh -l`，zsh 的 OSC 133 集成尚未实现（当前仅 bash 集成已接）；AppKit 标题栏/窗口拖拽与 zsh 集成需在 macOS 宿主复核。
 - **Web 验证命令**（需要 `wasm32-unknown-unknown`、clang、llvm-ar 与 Chromium 可执行文件；当前无浏览器在 PATH，用 `--browser` 指定。本开发机容器内完整 Chrome 148 headless 启动后渲染页会 SEGV，改用 Playwright 的 `chromium_headless_shell-1223/chrome-headless-shell-linux64/chrome-headless-shell`）：
 

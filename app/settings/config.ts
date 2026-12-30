@@ -99,6 +99,41 @@ export const DEFAULT_AI_CONFIG: Readonly<AiConfig> = {
   timeoutMs: 20_000,
 };
 
+/** Touch key bar key ids (design spec §7.6; shared with `MobileKeyBar`). */
+export type KeybarKeyId =
+  | "esc"
+  | "ctrl"
+  | "tab"
+  | "left"
+  | "up"
+  | "down"
+  | "right"
+  | "minus"
+  | "pipe";
+
+export const KEYBAR_KEY_IDS: readonly KeybarKeyId[] = [
+  "esc",
+  "ctrl",
+  "tab",
+  "left",
+  "up",
+  "down",
+  "right",
+  "minus",
+  "pipe",
+];
+
+/** Touch key bar preferences (`[keybar]` in `scanline.toml`). */
+export interface KeybarConfig {
+  visible: boolean;
+  keys: KeybarKeyId[];
+}
+
+export const DEFAULT_KEYBAR_CONFIG: Readonly<KeybarConfig> = {
+  visible: true,
+  keys: [...KEYBAR_KEY_IDS],
+};
+
 /** The terminal preferences read from `scanline.toml`. `null` means unused. */
 export interface AppConfig {
   theme: CrtTheme;
@@ -108,6 +143,7 @@ export interface AppConfig {
   fontSize: number | null;
   lineHeight: number | null;
   scrollback: number | null;
+  keybar: KeybarConfig;
   ai: AiConfig;
   snippets: SnippetConfig[];
 }
@@ -119,6 +155,7 @@ export const DEFAULT_CONFIG: Readonly<AppConfig> = {
   fontSize: null,
   lineHeight: null,
   scrollback: null,
+  keybar: { visible: DEFAULT_KEYBAR_CONFIG.visible, keys: [...KEYBAR_KEY_IDS] },
   ai: { ...DEFAULT_AI_CONFIG },
   snippets: [],
 };
@@ -130,6 +167,7 @@ export interface ConfigOverrides {
   fontSize?: number | null;
   lineHeight?: number | null;
   scrollback?: number | null;
+  keybar?: Partial<KeybarConfig>;
   ai?: Partial<AiConfig>;
   snippets?: SnippetConfig[];
 }
@@ -170,6 +208,7 @@ const SNIPPET_ID_MAX = 64;
 const SNIPPET_NAME_MAX = 128;
 const SNIPPET_COMMAND_MAX = 512;
 const SNIPPET_DEFAULT_MAX = 200;
+const KEYBAR_MAX_KEYS = 12;
 const SNIPPET_PARAMS_MAX = 20;
 const SNIPPET_PARAM_NAME_MAX = 32;
 const CONFIG_MAX_LINES = 2000;
@@ -515,6 +554,8 @@ export function parseConfigToml(text: string): ConfigParseResult {
   let snippetSectionRejected = false;
   let activeDefaultsOnly = false;
   const snippetMap = new Map<string, SnippetDraft>();
+  const keybar: Partial<KeybarConfig> = {};
+  let keybarTouched = false;
   const ai: Partial<AiConfig> = {};
   const aiLines: Partial<Record<keyof AiConfig, number>> = {};
   let aiTouched = false;
@@ -623,6 +664,115 @@ export function parseConfigToml(text: string): ConfigParseResult {
     }
     draft.defaults[key] = value;
     draft.defaultLines[key] = lineNo;
+  };
+
+  const parseKeybarKey = (key: string, rawValue: string, lineNo: number): void => {
+    const qualified = `keybar.${key}`;
+    if (key === "visible") {
+      const scalar = parseScalar(rawValue);
+      if (!scalar.ok) {
+        errorAt(lineNo, qualified, scalar.error);
+        return;
+      }
+      if (scalar.value.kind !== "bool") {
+        errorAt(lineNo, qualified, "expected true or false");
+        return;
+      }
+      keybar.visible = scalar.value.value;
+      keybarTouched = true;
+      return;
+    }
+    if (key === "keys") {
+      const raw = rawValue.trim();
+      if (!raw.startsWith("[") || !raw.endsWith("]")) {
+        errorAt(lineNo, qualified, "expected an array of key names");
+        return;
+      }
+      const inner = raw.slice(1, -1).trim();
+      const parts: string[] = [];
+      if (inner.length > 0) {
+        let current = "";
+        let quote: '"' | "'" | null = null;
+        let escaped = false;
+        let closed = false;
+        for (const ch of inner) {
+          if (quote === '"') {
+            current += ch;
+            if (escaped) escaped = false;
+            else if (ch === "\\") escaped = true;
+            else if (ch === '"') quote = null;
+            continue;
+          }
+          if (quote === "'") {
+            current += ch;
+            if (ch === "'") quote = null;
+            continue;
+          }
+          if (ch === '"' || ch === "'") {
+            quote = ch;
+            current += ch;
+            continue;
+          }
+          if (ch === ",") {
+            parts.push(current.trim());
+            current = "";
+            continue;
+          }
+          if (ch === "]") {
+            closed = true;
+            break;
+          }
+          if (ch === "[") {
+            errorAt(lineNo, qualified, "nested arrays are not supported");
+            return;
+          }
+          current += ch;
+        }
+        if (closed || quote !== null) {
+          errorAt(lineNo, qualified, "invalid key array");
+          return;
+        }
+        if (current.trim().length > 0) parts.push(current.trim());
+        else if (parts.length > 0) {
+          errorAt(lineNo, qualified, "trailing comma is not supported");
+          return;
+        }
+      }
+      if (parts.length === 0) {
+        errorAt(lineNo, qualified, "at least one key is required");
+        return;
+      }
+      if (parts.length > KEYBAR_MAX_KEYS) {
+        errorAt(lineNo, qualified, `too many keys (max ${KEYBAR_MAX_KEYS})`);
+        return;
+      }
+      const keys: KeybarKeyId[] = [];
+      for (const part of parts) {
+        const scalar = parseScalar(part);
+        if (!scalar.ok || scalar.value.kind !== "string") {
+          errorAt(lineNo, qualified, "expected a key name string");
+          return;
+        }
+        const id = scalar.value.value;
+        if (!KEYBAR_KEY_IDS.includes(id as KeybarKeyId)) {
+          errorAt(
+            lineNo,
+            qualified,
+            `unknown key ${JSON.stringify(displayValue(id))} (expected ${KEYBAR_KEY_IDS.join(", ")})`,
+          );
+          return;
+        }
+        if (keys.includes(id as KeybarKeyId)) {
+          errorAt(lineNo, qualified, `duplicate key ${id}`);
+          return;
+        }
+        keys.push(id as KeybarKeyId);
+      }
+      keybar.keys = keys;
+      keybarTouched = true;
+      return;
+    }
+    // Unknown [keybar] keys are reserved for later settings.
   };
 
   const parseAiKey = (key: string, rawValue: string, lineNo: number): void => {
@@ -823,6 +973,10 @@ export function parseConfigToml(text: string): ConfigParseResult {
       parseAiKey(key, line.slice(equals + 1), lineNo);
       return;
     }
+    if (section === "keybar") {
+      parseKeybarKey(key, line.slice(equals + 1), lineNo);
+      return;
+    }
     if (section === "snippets" || section.startsWith("snippets.")) {
       if (snippetSectionRejected || activeSnippet === null) return;
       parseSnippetKey(
@@ -931,6 +1085,8 @@ export function parseConfigToml(text: string): ConfigParseResult {
     }
   });
 
+  if (keybarTouched) overrides.keybar = keybar;
+
   if (aiTouched) {
     if (ai.provider !== undefined) {
       if (ai.model === undefined) {
@@ -1026,6 +1182,10 @@ export function mergeConfig(
     fontSize: overrides.fontSize !== undefined ? overrides.fontSize : base.fontSize,
     lineHeight: overrides.lineHeight !== undefined ? overrides.lineHeight : base.lineHeight,
     scrollback: overrides.scrollback !== undefined ? overrides.scrollback : base.scrollback,
+    keybar: {
+      visible: overrides.keybar?.visible ?? base.keybar.visible,
+      keys: [...(overrides.keybar?.keys ?? base.keybar.keys)],
+    },
     ai: { ...base.ai, ...(overrides.ai ?? {}) },
     snippets: overrides.snippets !== undefined ? overrides.snippets : base.snippets,
   };

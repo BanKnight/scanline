@@ -1,6 +1,6 @@
 import { expect, open, test } from "nsh/test";
 
-import { keybarSequence, TOUCH_KEYS } from "./MobileKeyBar";
+import { keybarSequence, TOUCH_KEYS, touchKeysFor } from "./MobileKeyBar";
 import { TerminalWorkspace } from "./workspace";
 
 const NL = String.fromCharCode(10);
@@ -521,4 +521,49 @@ test("android command palette opens as a bottom sheet with touch rows", async ()
     () => app.shows("id:terminal-2") && !app.shows("id:palette"),
     { timeout: 5000 },
   );
+});
+
+test("touch key bar order follows the configured key set", () => {
+  expect(touchKeysFor(["ctrl", "esc", "pipe"]).map((key) => key.id)).toEqual([
+    "ctrl",
+    "esc",
+    "pipe",
+  ]);
+  // Unknown ids are dropped; an empty selection falls back to the defaults.
+  expect(touchKeysFor(["up", "bogus" as never, "up"]).map((key) => key.id)).toEqual([
+    "up",
+  ]);
+  expect(touchKeysFor([]).map((key) => key.id)).toEqual(TOUCH_KEYS.map((key) => key.id));
+});
+
+test("keybar settings hide or reorder the touch key bar", async () => {
+  const app = await open("./KeybarFixture.tsx", ANDROID);
+  await app.waitUntil(() => app.texts().includes("Running"), { timeout: 15000 });
+  expect(app.shows("id:mobile-key-esc")).toBe(true);
+
+  // Live settings updates reorder and filter the bar without a remount.
+  await app.press("id:fixture-keybar-ordered");
+  await app.waitUntil(() => !app.shows("id:mobile-key-esc"), {
+    timeout: 5000,
+  });
+  expect(app.shows("id:mobile-key-ctrl")).toBe(true);
+  expect(app.shows("id:mobile-key-tab")).toBe(true);
+  expect(app.shows("id:mobile-key-pipe")).toBe(true);
+  expect(app.shows("id:mobile-key-up")).toBe(false);
+
+  // Back to defaults restores all nine caps.
+  await app.press("id:fixture-keybar-default");
+  await app.waitUntil(() => app.shows("id:mobile-key-esc"), {
+    timeout: 5000,
+  });
+  expect(app.shows("id:mobile-key-pipe")).toBe(true);
+
+  // Hiding the bar frees its 34px row; the terminal and FABs stay mounted.
+  await app.press("id:fixture-keybar-hidden");
+  await app.waitUntil(() => !app.shows("id:mobile-keybar"), {
+    timeout: 5000,
+  });
+  expect(app.shows("id:terminal")).toBe(true);
+  expect(app.shows("id:mobile-fab")).toBe(true);
+  expect(app.shows("id:mobile-palette-fab")).toBe(true);
 });

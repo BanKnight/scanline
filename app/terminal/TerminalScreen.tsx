@@ -475,8 +475,14 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
                 />
               </If>
             </View>
-            <If when={mobile && agentPaneSessionId() === ""}>
-              <MobileKeyBar workspace={workspace} />
+            <If
+              when={
+                mobile &&
+                agentPaneSessionId() === "" &&
+                config().keybar.visible
+              }
+            >
+              <MobileKeyBar workspace={workspace} config={config} />
             </If>
           </View>
           <If when={workspace.view() === "history"}>

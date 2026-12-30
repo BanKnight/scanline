@@ -1,21 +1,13 @@
 import { Button as BaseButton } from "nsh/base";
-import { signal, Text, View, type Accessor } from "nsh";
+import { computed, signal, Text, View, type Accessor } from "nsh";
 import { t, type TranslationKey } from "nsh/i18n";
 
+import type { AppConfig, KeybarKeyId } from "../settings/config";
 import { Icon, type IconName } from "../ui/Icon";
 import type { TerminalWorkspace } from "./workspace";
 
 /** One key cap in the mobile touch key bar (design spec §7.6). */
-export type TouchKeyId =
-  | "esc"
-  | "ctrl"
-  | "tab"
-  | "left"
-  | "up"
-  | "down"
-  | "right"
-  | "minus"
-  | "pipe";
+export type TouchKeyId = KeybarKeyId;
 
 export interface TouchKeyDef {
   id: TouchKeyId;
@@ -73,6 +65,24 @@ const KEY_BY_ID = new Map<TouchKeyId, TouchKeyDef>(
 );
 
 /**
+ * Resolves configured key ids to touch key definitions in order. Unknown ids
+ * are dropped; an empty result falls back to the default key set so the bar
+ * never renders empty.
+ */
+export function touchKeysFor(ids: readonly TouchKeyId[]): readonly TouchKeyDef[] {
+  const ordered: TouchKeyDef[] = [];
+  const seen = new Set<TouchKeyId>();
+  for (const id of ids) {
+    if (seen.has(id)) continue;
+    const def = KEY_BY_ID.get(id);
+    if (def === undefined) continue;
+    seen.add(id);
+    ordered.push(def);
+  }
+  return ordered.length > 0 ? ordered : TOUCH_KEYS;
+}
+
+/**
  * The bytes a key sends; `ctrl` applies the sticky Ctrl modifier (xterm
  * modifier 5 for arrows, C0 controls for symbols). The Ctrl cap itself sends
  * nothing: it only arms/disarms the modifier.
@@ -85,6 +95,8 @@ export function keybarSequence(id: TouchKeyId, ctrl: boolean): string {
 
 export interface MobileKeyBarProps {
   workspace: TerminalWorkspace;
+  /** Live settings; `[keybar].keys` orders and selects key caps. */
+  config: Accessor<AppConfig>;
 }
 
 /**
@@ -109,6 +121,11 @@ export function MobileKeyBar(props: MobileKeyBarProps) {
     ctrlArmed.set(false);
     if (sequence.length > 0) props.workspace.sendTouchKey(sequence);
   };
+  // Configured keys keep their `[keybar].keys` order; unknown ids are dropped
+  // and an empty selection falls back to the default key set.
+  const keys = computed<readonly TouchKeyDef[]>(() =>
+    touchKeysFor(props.config().keybar.keys),
+  );
   return (
     <View
       role="toolbar"
@@ -116,7 +133,7 @@ export function MobileKeyBar(props: MobileKeyBarProps) {
       class="h-(--keybar-h) shrink-0 flex-row items-center gap-1 border-t border-sep bg-card px-2"
       testID="mobile-keybar"
     >
-      <Each of={TOUCH_KEYS} key={(key) => key.id}>
+      <Each of={keys()} key={(key) => key.id}>
         {(key) => (
           <TouchKeyCap
             key={key}
