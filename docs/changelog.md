@@ -3,6 +3,22 @@
 > 项目变更 / 交付 / 规则进化的**唯一流水账**（倒序追加）。
 > 当前状态快照见 [STATUS.md](STATUS.md)；待办见 [gtd/next-actions.md](gtd/next-actions.md)；会话交接见 [handoff/current.md](handoff/current.md)。
 
+## 2026-12-30 — 🔎 M4 特性 29 第八批：只读状态命名空间（terminals / transports / ai / plugins）
+
+- **范围**：补齐剩余四个业务命名空间的只读状态访问，统一走 `AuthorizationKernel` 默认拒绝、策略检查与决策审计；不暴露任何写入、命令执行、端点或密钥信息。
+- **`app/kernel/namespaces.ts`**：
+  - 新增 `HostAiStatus`、`HostTransportStatus`、`HostTerminalStatus`、`HostPluginInfo` 与默认值 `DEFAULT_AI_STATUS` / `DEFAULT_TRANSPORT_STATUS` / `DEFAULT_TERMINAL_STATUS`；`HostNamespaceProvider` 增加可选 `readAiStatus?()` / `readTransportStatus?()` / `readTerminalStatus?()` / `listPlugins?()`（空 provider 返回安全默认/空数组）。
+  - `terminalStatus(owner)`：`terminals.read`；`focusedSession` 严格会话 id 校验或 `null`，`approvalPending` 严格布尔。
+  - `transportStatus(owner)`：`transports.read`；`kind` 白名单 `pty/web` 回落 `web`，`platform` 白名单（linux/windows/macos/web/android/ios/unknown）回落 `unknown`，`remote` 严格布尔。
+  - `aiStatus(owner)`：`ai.read`；`provider` 白名单 `ollama/openai/anthropic` 或 `null`，`model` 128 单行或 `null`，`ghostCompletion`/`explain` 严格布尔，`timeoutMs` 夹取 1000..120000（非法回落 20000）；**不返回 endpoint 或 apiKeyEnv**。
+  - `pluginsList(owner)`：`plugins.read`；owner id 校验去重、最多 32，`trusted` 严格布尔，`commands/ui/diagnostics` 计数夹取 0..1e9；非法条目跳过。
+  - 四个方法均在授权通过后调用 provider，provider 异常/恶意对象安全回退默认值或空数组。
+- **`app/kernel/hostApi.ts`**：`ExtensionApi` 增加冻结 `terminals.status(owner)` / `transports.status(owner)` / `ai.status(owner)` / `plugins.list(owner)`，先 `requireLoadedOwner`（未知 owner `ERR_KERNEL_UNKNOWN_OWNER`）。
+- **`app/terminal/workspace.ts`**：provider 注入聚焦会话与审批状态、`platform.os` 推导的传输状态、`config.ai`（不含端点/密钥）与 kernel snapshot 的 owner 贡献计数。
+- **测试**：`app/kernel/Namespaces.test.tsx` 新增第 4 项（四命名空间默认拒绝与审计、未知 owner、允许后净化、hostile/异常 provider 回退默认与超时夹取）；`app/terminal/PluginUi.test.tsx` 新增第 5 项（workspace 接入聚焦会话、传输、配置后的 AI 状态、插件 owner 计数与授权审计；断言不暴露 endpoint/apiKeyEnv）。全量 `nsh check` 通过、`nsh build` 无 warning（646.8 KB js / 1.7 MB bytecode / 25 assets）、`nsh test` **266 项（265 通过 + 1 跳过 release 延迟基准）**。
+- **已知限制**：仅只读状态命名空间；终端写入/执行等敏感写操作与审批/信任审计写链路未接入；策略与审计仅存内存；GTK 截图仍因本机 rustc 1.101.0 SIGSEGV 未刷新（无渲染改动）。
+- **文档**：`app/README.md`、`docs/STATUS.md`、`docs/gtd/next-actions.md`、`docs/handoff/current.md`。
+
 ## 2026-12-30 — 🛡️ M4 特性 29 第七批：信任规则与审计命名空间（trust / audit）
 
 - **范围**：在 sessions/blocks 之后把 `trust.rules` 与 `audit.recent` 两个只读业务命名空间接入授权检查与审计，返回净化有界副本；不新增写能力或审批 UI。

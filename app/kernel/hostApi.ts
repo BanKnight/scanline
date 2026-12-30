@@ -30,10 +30,14 @@ import {
 } from "./authorization";
 import {
   NamespaceHost,
+  type HostAiStatus,
   type HostAuditEvent,
   type HostBlockSnapshot,
   type HostNamespaceProvider,
+  type HostPluginInfo,
   type HostSessionSummary,
+  type HostTerminalStatus,
+  type HostTransportStatus,
   type HostTrustRule,
 } from "./namespaces";
 
@@ -119,6 +123,18 @@ export interface ExtensionApi {
   };
   readonly audit: {
     recent(owner: string, limit?: number): HostAuditEvent[];
+  };
+  readonly terminals: {
+    status(owner: string): HostTerminalStatus;
+  };
+  readonly transports: {
+    status(owner: string): HostTransportStatus;
+  };
+  readonly ai: {
+    status(owner: string): HostAiStatus;
+  };
+  readonly plugins: {
+    list(owner: string): HostPluginInfo[];
   };
 }
 
@@ -251,6 +267,30 @@ export function createExtensionApi(
       recent(owner: string, limit?: number): HostAuditEvent[] {
         requireLoadedOwner(kernel, owner);
         return namespaces.auditRecent(owner, limit);
+      },
+    }),
+    terminals: Object.freeze({
+      status(owner: string): HostTerminalStatus {
+        requireLoadedOwner(kernel, owner);
+        return namespaces.terminalStatus(owner);
+      },
+    }),
+    transports: Object.freeze({
+      status(owner: string): HostTransportStatus {
+        requireLoadedOwner(kernel, owner);
+        return namespaces.transportStatus(owner);
+      },
+    }),
+    ai: Object.freeze({
+      status(owner: string): HostAiStatus {
+        requireLoadedOwner(kernel, owner);
+        return namespaces.aiStatus(owner);
+      },
+    }),
+    plugins: Object.freeze({
+      list(owner: string): HostPluginInfo[] {
+        requireLoadedOwner(kernel, owner);
+        return namespaces.pluginsList(owner);
       },
     }),
   });

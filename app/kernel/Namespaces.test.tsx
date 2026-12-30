@@ -368,3 +368,175 @@ test("trust rules and audit namespaces authorize, sanitize and bound host data",
   expect(empty.api.trust.rules("demo")).toEqual([]);
   expect(empty.api.audit.recent("demo")).toEqual([]);
 });
+
+test("terminal, transport, ai and plugin namespaces authorize and sanitize status", () => {
+  const provider: HostNamespaceProvider = {
+    listSessions: () => [],
+    readBlocks: () => undefined,
+    readTerminalStatus: () => ({ focusedSession: "s1", approvalPending: true }),
+    readTransportStatus: () => ({ kind: "pty", platform: "linux", remote: false }),
+    readAiStatus: () => ({
+      provider: "openai",
+      model: " gpt\u0007 4o ",
+      ghostCompletion: true,
+      explain: false,
+      timeoutMs: 30_000,
+    }),
+    listPlugins: () => [
+      { id: "core", trusted: true, commands: 2, ui: 1, diagnostics: 3 },
+      { id: "demo", trusted: false, commands: -4, ui: 9_999_999_999_999, diagnostics: NaN },
+      { id: "bad id", trusted: true, commands: 0, ui: 0, diagnostics: 0 },
+      { id: "core", trusted: false, commands: 9, ui: 9, diagnostics: 9 },
+      null as never,
+    ],
+  };
+  const host = new PluginHost(undefined, undefined, undefined, provider);
+  host.kernel.syncOwners([{ id: "core", trusted: true }, { id: "demo" }]);
+
+  expect(codeOf(() => host.api.terminals.status("demo"))).toBe("ERR_KERNEL_DENIED");
+  expect(host.authorization.audit("demo").at(-1)).toMatchObject({
+    capability: "terminals.read",
+    decision: "deny",
+  });
+  expect(codeOf(() => host.api.transports.status("demo"))).toBe("ERR_KERNEL_DENIED");
+  expect(host.authorization.audit("demo").at(-1)).toMatchObject({
+    capability: "transports.read",
+    decision: "deny",
+  });
+  expect(codeOf(() => host.api.ai.status("demo"))).toBe("ERR_KERNEL_DENIED");
+  expect(host.authorization.audit("demo").at(-1)).toMatchObject({
+    capability: "ai.read",
+    decision: "deny",
+  });
+  expect(codeOf(() => host.api.plugins.list("demo"))).toBe("ERR_KERNEL_DENIED");
+  expect(host.authorization.audit("demo").at(-1)).toMatchObject({
+    capability: "plugins.read",
+    decision: "deny",
+  });
+  expect(codeOf(() => host.api.ai.status("ghost"))).toBe("ERR_KERNEL_UNKNOWN_OWNER");
+
+  host.authorization.allow("demo", "terminals.read");
+  host.authorization.allow("demo", "transports.read");
+  host.authorization.allow("demo", "ai.read");
+  host.authorization.allow("demo", "plugins.read");
+  expect(host.api.terminals.status("demo")).toEqual({
+    focusedSession: "s1",
+    approvalPending: true,
+  });
+  expect(host.api.transports.status("demo")).toEqual({
+    kind: "pty",
+    platform: "linux",
+    remote: false,
+  });
+  expect(host.api.ai.status("demo")).toEqual({
+    provider: "openai",
+    model: "gpt 4o",
+    ghostCompletion: true,
+    explain: false,
+    timeoutMs: 30_000,
+  });
+  expect(host.api.plugins.list("demo")).toEqual([
+    { id: "core", trusted: true, commands: 2, ui: 1, diagnostics: 3 },
+    { id: "demo", trusted: false, commands: 0, ui: 1_000_000_000, diagnostics: 0 },
+  ]);
+  const audit = host.authorization.audit("demo");
+  for (const capability of [
+    "terminals.read",
+    "transports.read",
+    "ai.read",
+    "plugins.read",
+  ]) {
+    expect(
+      audit.some(
+        (event) =>
+          event.capability === capability && event.decision === "allow",
+      ),
+    ).toBe(true);
+  }
+  host.dispose();
+
+  const hostile = new PluginHost(undefined, undefined, undefined, {
+    listSessions: () => [],
+    readBlocks: () => undefined,
+    readTerminalStatus: () => ({
+      focusedSession: "../bad",
+      approvalPending: "yes" as never,
+    }),
+    readTransportStatus: () => ({
+      kind: "ssh" as never,
+      platform: "Linux\u0007" as never,
+      remote: "yes" as never,
+    }),
+    readAiStatus: () => ({
+      provider: "bogus",
+      model: 7 as never,
+      ghostCompletion: "yes" as never,
+      explain: 1 as never,
+      timeoutMs: 999_999,
+    }),
+    listPlugins: () => [
+      { id: "../x", trusted: true, commands: 1, ui: 1, diagnostics: 1 },
+    ],
+  });
+  hostile.kernel.syncOwners([{ id: "demo" }]);
+  hostile.authorization.allow("demo", "terminals.read");
+  hostile.authorization.allow("demo", "transports.read");
+  hostile.authorization.allow("demo", "ai.read");
+  hostile.authorization.allow("demo", "plugins.read");
+  expect(hostile.api.terminals.status("demo")).toEqual({
+    focusedSession: null,
+    approvalPending: false,
+  });
+  expect(hostile.api.transports.status("demo")).toEqual({
+    kind: "web",
+    platform: "unknown",
+    remote: false,
+  });
+  expect(hostile.api.ai.status("demo")).toEqual({
+    provider: null,
+    model: null,
+    ghostCompletion: false,
+    explain: false,
+    timeoutMs: NAMESPACE_LIMITS.aiTimeoutMax,
+  });
+  expect(hostile.api.plugins.list("demo")).toEqual([]);
+
+  const failing = new PluginHost(undefined, undefined, undefined, {
+    listSessions: () => [],
+    readBlocks: () => undefined,
+    readTerminalStatus: () => {
+      throw new Error("no terminal");
+    },
+    readTransportStatus: () => {
+      throw new Error("no transport");
+    },
+    readAiStatus: () => {
+      throw new Error("no ai");
+    },
+    listPlugins: () => {
+      throw new Error("no plugins");
+    },
+  });
+  failing.kernel.syncOwners([{ id: "demo" }]);
+  failing.authorization.allow("demo", "terminals.read");
+  failing.authorization.allow("demo", "transports.read");
+  failing.authorization.allow("demo", "ai.read");
+  failing.authorization.allow("demo", "plugins.read");
+  expect(failing.api.terminals.status("demo")).toEqual({
+    focusedSession: null,
+    approvalPending: false,
+  });
+  expect(failing.api.transports.status("demo")).toEqual({
+    kind: "web",
+    platform: "unknown",
+    remote: false,
+  });
+  expect(failing.api.ai.status("demo")).toEqual({
+    provider: null,
+    model: null,
+    ghostCompletion: false,
+    explain: false,
+    timeoutMs: NAMESPACE_LIMITS.aiTimeoutDefault,
+  });
+  expect(failing.api.plugins.list("demo")).toEqual([]);
+});

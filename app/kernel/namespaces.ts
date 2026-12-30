@@ -29,6 +29,12 @@ export const NAMESPACE_LIMITS = {
   patternChars: 200,
   detailChars: 160,
   auditCommandChars: 512,
+  plugins: 32,
+  modelChars: 128,
+  platformChars: 32,
+  aiTimeoutMin: 1_000,
+  aiTimeoutMax: 120_000,
+  aiTimeoutDefault: 20_000,
 } as const;
 
 export interface HostSessionSummary {
@@ -75,6 +81,37 @@ export interface HostAuditEvent {
   channel?: string;
 }
 
+/** AI configuration state visible to extensions; never includes endpoints or keys. */
+export interface HostAiStatus {
+  provider: string | null;
+  model: string | null;
+  ghostCompletion: boolean;
+  explain: boolean;
+  timeoutMs: number;
+}
+
+/** Transport availability summary; no connection details or credentials. */
+export interface HostTransportStatus {
+  kind: "pty" | "web";
+  platform: string;
+  remote: boolean;
+}
+
+/** Host runtime summary for the focused terminal view. */
+export interface HostTerminalStatus {
+  focusedSession: string | null;
+  approvalPending: boolean;
+}
+
+/** Kernel owner summary exposed through the read-only plugins namespace. */
+export interface HostPluginInfo {
+  id: string;
+  trusted: boolean;
+  commands: number;
+  ui: number;
+  diagnostics: number;
+}
+
 /** Host-owned data source wired by the workspace (or a test fixture). */
 export interface HostNamespaceProvider {
   listSessions(): HostSessionSummary[];
@@ -83,13 +120,40 @@ export interface HostNamespaceProvider {
   listTrustRules?(): HostTrustRule[];
   /** Newest-first trust audit events; the host applies the cap. */
   readTrustAudit?(limit: number): HostAuditEvent[];
+  readAiStatus?(): HostAiStatus;
+  readTransportStatus?(): HostTransportStatus;
+  readTerminalStatus?(): HostTerminalStatus;
+  listPlugins?(): HostPluginInfo[];
 }
+
+export const DEFAULT_AI_STATUS: Readonly<HostAiStatus> = {
+  provider: null,
+  model: null,
+  ghostCompletion: false,
+  explain: false,
+  timeoutMs: NAMESPACE_LIMITS.aiTimeoutDefault,
+};
+
+export const DEFAULT_TRANSPORT_STATUS: Readonly<HostTransportStatus> = {
+  kind: "web",
+  platform: "unknown",
+  remote: false,
+};
+
+export const DEFAULT_TERMINAL_STATUS: Readonly<HostTerminalStatus> = {
+  focusedSession: null,
+  approvalPending: false,
+};
 
 export const EMPTY_NAMESPACE_PROVIDER: HostNamespaceProvider = {
   listSessions: () => [],
   readBlocks: () => undefined,
   listTrustRules: () => [],
   readTrustAudit: () => [],
+  readAiStatus: () => ({ ...DEFAULT_AI_STATUS }),
+  readTransportStatus: () => ({ ...DEFAULT_TRANSPORT_STATUS }),
+  readTerminalStatus: () => ({ ...DEFAULT_TERMINAL_STATUS }),
+  listPlugins: () => [],
 };
 
 const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
@@ -104,6 +168,17 @@ const RULE_ORIGINS = new Set(["approval", "manual"]);
 const AUDIT_KINDS = new Set(["approval", "rule-hit", "deny", "ai"]);
 const AUDIT_DECISIONS = new Set(["allow", "allowlist", "deny"]);
 const AUDIT_SOURCES = new Set(["agent", "plugin", "ai"]);
+const AI_PROVIDERS = new Set(["ollama", "openai", "anthropic"]);
+const TRANSPORT_KINDS = new Set(["pty", "web"]);
+const TRANSPORT_PLATFORMS = new Set([
+  "linux",
+  "windows",
+  "macos",
+  "web",
+  "android",
+  "ios",
+  "unknown",
+]);
 const MAX_COUNTER = 1_000_000_000;
 
 function cleanLine(text: string, max: number): string {
@@ -348,6 +423,114 @@ export class NamespaceHost {
       }
       if (entry.channel === "in-band") next.channel = "in-band";
       result.push(next);
+    }
+    return result;
+  }
+
+  /** Authorized AI configuration summary (no endpoint or key metadata). */
+  aiStatus(owner: string): HostAiStatus {
+    this.require(owner, "ai.read");
+    let raw: HostAiStatus | undefined;
+    try {
+      raw = this.provider.readAiStatus?.();
+    } catch {
+      raw = undefined;
+    }
+    if (typeof raw !== "object" || raw === null) return { ...DEFAULT_AI_STATUS };
+    const provider =
+      typeof raw.provider === "string" && AI_PROVIDERS.has(raw.provider)
+        ? raw.provider
+        : null;
+    const model =
+      typeof raw.model === "string"
+        ? cleanLine(raw.model, NAMESPACE_LIMITS.modelChars)
+        : "";
+    return {
+      provider,
+      model: model.length > 0 ? model : null,
+      ghostCompletion: raw.ghostCompletion === true,
+      explain: raw.explain === true,
+      timeoutMs: clampInt(
+        raw.timeoutMs,
+        NAMESPACE_LIMITS.aiTimeoutDefault,
+        NAMESPACE_LIMITS.aiTimeoutMin,
+        NAMESPACE_LIMITS.aiTimeoutMax,
+      ),
+    };
+  }
+
+  /** Authorized transport summary (local PTY vs. web placeholder). */
+  transportStatus(owner: string): HostTransportStatus {
+    this.require(owner, "transports.read");
+    let raw: HostTransportStatus | undefined;
+    try {
+      raw = this.provider.readTransportStatus?.();
+    } catch {
+      raw = undefined;
+    }
+    if (typeof raw !== "object" || raw === null) {
+      return { ...DEFAULT_TRANSPORT_STATUS };
+    }
+    return {
+      kind:
+        typeof raw.kind === "string" && TRANSPORT_KINDS.has(raw.kind)
+          ? raw.kind
+          : DEFAULT_TRANSPORT_STATUS.kind,
+      platform:
+        typeof raw.platform === "string" && TRANSPORT_PLATFORMS.has(raw.platform)
+          ? raw.platform
+          : DEFAULT_TRANSPORT_STATUS.platform,
+      remote: raw.remote === true,
+    };
+  }
+
+  /** Authorized terminal view status: focused session and approval gate. */
+  terminalStatus(owner: string): HostTerminalStatus {
+    this.require(owner, "terminals.read");
+    let raw: HostTerminalStatus | undefined;
+    try {
+      raw = this.provider.readTerminalStatus?.();
+    } catch {
+      raw = undefined;
+    }
+    if (typeof raw !== "object" || raw === null) {
+      return { ...DEFAULT_TERMINAL_STATUS };
+    }
+    return {
+      focusedSession:
+        typeof raw.focusedSession === "string" &&
+        SESSION_ID.test(raw.focusedSession)
+          ? raw.focusedSession
+          : null,
+      approvalPending: raw.approvalPending === true,
+    };
+  }
+
+  /** Authorized plugin owner summaries with bounded contribution counts. */
+  pluginsList(owner: string): HostPluginInfo[] {
+    this.require(owner, "plugins.read");
+    let raw: HostPluginInfo[];
+    try {
+      raw = this.provider.listPlugins?.() ?? [];
+    } catch {
+      raw = [];
+    }
+    if (!Array.isArray(raw)) return [];
+    const result: HostPluginInfo[] = [];
+    const seen = new Set<string>();
+    for (const entry of raw) {
+      if (result.length >= NAMESPACE_LIMITS.plugins) break;
+      if (typeof entry !== "object" || entry === null) continue;
+      if (typeof entry.id !== "string" || !SESSION_ID.test(entry.id)) continue;
+      if (seen.has(entry.id)) continue;
+      seen.add(entry.id);
+      result.push({
+        id: entry.id,
+        trusted: entry.trusted === true,
+        commands: clampInt(entry.commands, 0, 0, MAX_COUNTER),
+        ui: clampInt(entry.ui, 0, 0, MAX_COUNTER),
+        diagnostics: clampInt(entry.diagnostics, 0, 0, MAX_COUNTER),
+      });
     }
     return result;
   }

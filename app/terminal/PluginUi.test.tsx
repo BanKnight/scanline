@@ -1,6 +1,7 @@
 import { expect, test } from "nsh/test";
 
 import { KernelError } from "../kernel/registry";
+import { DEFAULT_CONFIG } from "../settings/config";
 import { TerminalWorkspace } from "./workspace";
 
 function codeOf(fn: () => unknown): string {
@@ -214,3 +215,102 @@ test("workspace wires trust rules and audit namespaces to live trust state", () 
     workspace.dispose();
   }
 });
+test("workspace wires terminal, transport, ai and plugin status namespaces", () => {
+  const workspace = new TerminalWorkspace({
+    trustPersistence: null,
+    historyPersistence: null,
+  });
+  try {
+    workspace.plugins.kernel.syncOwners([
+      { id: "core", trusted: true },
+      { id: "demo" },
+    ]);
+    for (const call of [
+      () => workspace.plugins.api.terminals.status("demo"),
+      () => workspace.plugins.api.transports.status("demo"),
+      () => workspace.plugins.api.ai.status("demo"),
+      () => workspace.plugins.api.plugins.list("demo"),
+    ]) {
+      expect(codeOf(call)).toBe("ERR_KERNEL_DENIED");
+    }
+    workspace.plugins.authorization.allow("demo", "terminals.read");
+    workspace.plugins.authorization.allow("demo", "transports.read");
+    workspace.plugins.authorization.allow("demo", "ai.read");
+    workspace.plugins.authorization.allow("demo", "plugins.read");
+
+    expect(workspace.plugins.api.terminals.status("demo")).toEqual({
+      focusedSession: "s1",
+      approvalPending: false,
+    });
+    const transport = workspace.plugins.api.transports.status("demo");
+    expect(transport.kind).toBe(transport.platform === "web" ? "web" : "pty");
+    expect(transport.remote).toBe(false);
+
+    workspace.configure({
+      ...DEFAULT_CONFIG,
+      ai: {
+        provider: "openai",
+        endpoint: "https://api.openai.com/v1",
+        model: "gpt-test",
+        apiKeyEnv: "OPENAI_API_KEY",
+        ghostCompletion: false,
+        explain: true,
+        timeoutMs: 15_000,
+      },
+    });
+    const ai = workspace.plugins.api.ai.status("demo");
+    expect(ai).toEqual({
+      provider: "openai",
+      model: "gpt-test",
+      ghostCompletion: false,
+      explain: true,
+      timeoutMs: 15_000,
+    });
+    expect("endpoint" in ai).toBe(false);
+    expect("apiKeyEnv" in ai).toBe(false);
+
+    workspace.plugins.kernel.registerCommand("demo", {
+      id: "demo-cmd",
+      run() {},
+    });
+    workspace.plugins.kernel.registerUi("demo", "status.left", {
+      id: "demo-ui",
+      data: { label: "Demo" },
+    });
+    workspace.plugins.kernel.report("demo", "warn", "demo note");
+    const plugins = workspace.plugins.api.plugins.list("demo");
+    expect(plugins).toContainEqual({
+      id: "core",
+      trusted: true,
+      commands: 0,
+      ui: 0,
+      diagnostics: 0,
+    });
+    expect(plugins).toContainEqual({
+      id: "demo",
+      trusted: false,
+      commands: 1,
+      ui: 1,
+      diagnostics: 1,
+    });
+
+    const audit = workspace.plugins.authorization.audit("demo");
+    for (const capability of [
+      "terminals.read",
+      "transports.read",
+      "ai.read",
+      "plugins.read",
+    ]) {
+      expect(
+        audit.some(
+          (event) =>
+            event.capability === capability &&
+            event.decision === "allow",
+        ),
+      ).toBe(true);
+    }
+  } finally {
+    workspace.dispose();
+  }
+});
+

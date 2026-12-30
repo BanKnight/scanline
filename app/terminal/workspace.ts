@@ -1,4 +1,4 @@
-import { Clipboard, signal } from "nsh";
+import { Clipboard, platform, signal } from "nsh";
 import type { DockAreaLayout } from "nsh/base";
 
 import { aiProviderName, chatComplete, isLocalAiConfig, resolveAi } from "../ai/client";
@@ -59,7 +59,14 @@ import {
 } from "./search";
 import { TerminalSession } from "./session";
 import { PluginHost } from "../kernel/hostApi";
-import type { HostBlockSnapshot, HostSessionSummary } from "../kernel/namespaces";
+import type {
+  HostAiStatus,
+  HostBlockSnapshot,
+  HostPluginInfo,
+  HostSessionSummary,
+  HostTerminalStatus,
+  HostTransportStatus,
+} from "../kernel/namespaces";
 import {
   readStatusSlots,
   runStatusItem,
@@ -404,6 +411,10 @@ export class TerminalWorkspace {
       readBlocks: (sessionId, limit) => this.hostSessionBlocks(sessionId, limit),
       listTrustRules: () => this.trustRules(),
       readTrustAudit: (limit) => this.auditEvents().slice(-limit).reverse(),
+      readAiStatus: () => this.hostAiStatus(),
+      readTransportStatus: () => this.hostTransportStatus(),
+      readTerminalStatus: () => this.hostTerminalStatus(),
+      listPlugins: () => this.hostPluginList(),
     });
     this.plugins.syncOwners([{ id: "core", trusted: true }]);
     this.unsubscribePluginUi = this.plugins.kernel.subscribe(() =>
@@ -2776,6 +2787,44 @@ export class TerminalWorkspace {
       output: block.output,
       startedAt: block.startedAt,
       endedAt: block.endedAt,
+    }));
+  }
+
+  private hostAiStatus(): HostAiStatus {
+    const ai = this.config.ai;
+    return {
+      provider: ai.provider,
+      model: ai.model,
+      ghostCompletion: ai.ghostCompletion,
+      explain: ai.explain,
+      timeoutMs: ai.timeoutMs,
+    };
+  }
+
+  private hostTransportStatus(): HostTransportStatus {
+    return {
+      kind: platform.os === "web" ? "web" : "pty",
+      platform: platform.os,
+      remote: false,
+    };
+  }
+
+  private hostTerminalStatus(): HostTerminalStatus {
+    const focused = this.sessionFor(this.focusedPanel());
+    return {
+      focusedSession: focused?.id ?? null,
+      approvalPending: this.approvalRequest() !== null,
+    };
+  }
+
+  private hostPluginList(): HostPluginInfo[] {
+    const snapshot = this.plugins.kernel.snapshot();
+    return snapshot.owners.map((owner) => ({
+      id: owner.id,
+      trusted: owner.trusted,
+      commands: snapshot.commands.filter((item) => item.owner === owner.id).length,
+      ui: snapshot.ui.filter((item) => item.owner === owner.id).length,
+      diagnostics: this.plugins.kernel.diagnostics(owner.id).length,
     }));
   }
 
