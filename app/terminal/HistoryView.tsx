@@ -157,6 +157,14 @@ export function HistoryView(props: HistoryViewProps) {
             {summary()}
           </Text>
         </View>
+        <If when={workspace.historyStorageFailed()}>
+          <Text
+            class="text-(length:--text-micro) text-warning"
+            testID="history-storage-warning"
+          >
+            {t("history.storageWarning")}
+          </Text>
+        </If>
         <View class="flex-row items-center gap-2">
           <TextField
             value={query()}

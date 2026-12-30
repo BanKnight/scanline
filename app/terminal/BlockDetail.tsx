@@ -73,18 +73,15 @@ export function BlockDetail(props: BlockDetailProps) {
     typeof props.config === "function" ? props.config() : props.config,
   );
   const target = computed(() => workspace.blockDetail());
-  const session = computed(() => {
+  // Resolves live session blocks and persisted history snapshots alike;
+  // `blockDetailEntry` reads the block revision and history records signals.
+  const detail = computed(() => {
     const current = target();
-    return current === null ? undefined : workspace.sessionFor(current.panelId);
+    return current === null
+      ? null
+      : workspace.blockDetailEntry(current.panelId, current.blockId);
   });
-  const block = computed<CommandBlock | null>(() => {
-    const current = target();
-    const active = session();
-    if (current === null || active === undefined) return null;
-    // Reading the revision re-runs this snapshot on captured metadata changes.
-    active.blocksRevision();
-    return active.blockById(current.blockId);
-  });
+  const block = computed<CommandBlock | null>(() => detail()?.block ?? null);
 
   const title = computed(() => {
     const current = block();
@@ -112,7 +109,7 @@ export function BlockDetail(props: BlockDetailProps) {
     return current !== null && isBlockFailure(current);
   });
   const sessionLabel = computed(() => {
-    const label = sanitizeInlineText(session()?.title() ?? "");
+    const label = sanitizeInlineText(detail()?.sessionTitle ?? "");
     return label.length > 0 ? label : t("terminal.label");
   });
   const status = computed(() => {

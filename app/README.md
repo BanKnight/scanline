@@ -13,7 +13,7 @@ DESIGN.md               应用侧设计标准、组件表、motion inventory 与
 ui/                     ui 层：Icon / Button / IconButton / Menu / TextField / Surface / TitleBar（桌面标题栏）/ StatusBar / platform.ts（Android 移动容器判定与 chromeInsets）
 settings/               scanline.toml：解析校验（config.ts）、轮询热重载（watcher.ts）与运行时（runtime.ts）
 kernel/                 插件宿主内核（M4 特性 29，首批）：registry.ts（PluginKernel：owner ledger、commands/ui slot/events/settings/diagnostics、资源上限、disposer/替换回滚）、hostApi.ts（冻结的共享 ExtensionApi、LifecycleGate 串行化/重入拒绝、PluginHost 激活失败回滚与 uninstall）
-terminal/               TerminalScreen（真实 shell/PTY/粘贴与复制/CRT 主题、活动栏或移动 Tab Bar/视图切换、移动应用栏与键位栏、FAB、agent pane/radar/tab 进度集成）、ActivityRail.tsx（48px 应用级活动栏 + 共用同一导航单源的移动底部 Tab Bar）、MobileAppBar.tsx（Android 56px 应用栏：标题、设置返回、会话抽屉、窗格/分屏菜单）、MobileKeyBar.tsx（34px 触控键位栏与粘滞 Ctrl 的字节映射）、transport.ts（TerminalTransport 接缝：原生 PtyTransport / Web 降级 WebTerminalTransport）、HistoryView.tsx（跨会话块历史视图）、HostsView.tsx（主机库引导态）、SettingsView.tsx（设置只读摘要；移动端组列表 + push 详情）、layout.ts（DockArea 纯函数布局）、session.ts（单 PTY 多视图会话）、workspace.ts（标签/分屏/焦点模型、搜索状态、块抽屉/粘贴/重跑确认状态、ghost 与命令面板状态、审批/白名单/审计/信任视图状态、agent 状态/inline 审批/radar 状态、应用视图与历史条目）、search.ts（回滚搜索纯逻辑）、SearchOverlay.tsx（搜索浮层）、paste.ts、safeText.ts（不可信文本净化与重跑校验）、pump.ts、blocks.ts、blockView.ts（块卡纯函数）、BlocksPanel.tsx（命令块抽屉，含五态筛选与运行块进度）、BlockAiExplain.tsx（块内 AI 解释与修复入口）、BlockDetail.tsx（块详情与审计时间线）、ApprovalOverlay.tsx（执行审批浮层）、TrustRules.tsx（信任规则 push 视图）、TrustToast.tsx（信任操作 toast）、trust.ts（规则校验/匹配/影响分析/审计序列化纯逻辑）、trustStorage.ts（信任持久化后端：原生 TrustStore / Web NSH Storage，按平台选择并校验文件名）、trustText.ts（信任 UI 文案辅助）、agent.ts（五态协议与 OSC 9;4 / 1337;Scanline 解析、agent 状态辅助纯逻辑）、AgentPane.tsx（agent 分屏窗格）、AgentRadar.tsx（Agent 活动板浮层）、PasteConfirm.tsx（多行粘贴与重跑确认）、Palette.tsx / commands.ts（Ctrl+K 命令面板与内置命令）、inputLine.ts（提示符输入行/历史跟踪）、aiErrorText.ts、shell.ts、crt.ts（CRT 主题覆盖与光标规格）、AiFixture.tsx（M3 UI 测试夹具）、TrustFixture.tsx（M4 特性 20 UI 测试夹具）、AgentFixture.tsx（M4 特性 21 UI 测试夹具）、Crt.test.tsx 与测试夹具
+terminal/               TerminalScreen（真实 shell/PTY/粘贴与复制/CRT 主题、活动栏或移动 Tab Bar/视图切换、移动应用栏与键位栏、FAB、agent pane/radar/tab 进度集成）、ActivityRail.tsx（48px 应用级活动栏 + 共用同一导航单源的移动底部 Tab Bar）、MobileAppBar.tsx（Android 56px 应用栏：标题、设置返回、会话抽屉、窗格/分屏菜单）、MobileKeyBar.tsx（34px 触控键位栏与粘滞 Ctrl 的字节映射）、transport.ts（TerminalTransport 接缝：原生 PtyTransport / Web 降级 WebTerminalTransport）、HistoryView.tsx（跨会话块历史视图，含持久化记录与存储失败警示）、historyStore.ts（块历史持久化模型：最多 100 条、单块 output 4096 字符、512 KiB 上限、不可信 JSON 字段校验、NSH Storage 后端）、HostsView.tsx（主机库引导态）、SettingsView.tsx（设置只读摘要；移动端组列表 + push 详情）、layout.ts（DockArea 纯函数布局）、session.ts（单 PTY 多视图会话）、workspace.ts（标签/分屏/焦点模型、搜索状态、块抽屉/粘贴/重跑确认状态、ghost 与命令面板状态、审批/白名单/审计/信任视图状态、agent 状态/inline 审批/radar 状态、应用视图与历史条目）、search.ts（回滚搜索纯逻辑）、SearchOverlay.tsx（搜索浮层）、paste.ts、safeText.ts（不可信文本净化与重跑校验）、pump.ts、blocks.ts、blockView.ts（块卡纯函数）、BlocksPanel.tsx（命令块抽屉，含五态筛选与运行块进度）、BlockAiExplain.tsx（块内 AI 解释与修复入口）、BlockDetail.tsx（块详情与审计时间线）、ApprovalOverlay.tsx（执行审批浮层）、TrustRules.tsx（信任规则 push 视图）、TrustToast.tsx（信任操作 toast）、trust.ts（规则校验/匹配/影响分析/审计序列化纯逻辑）、trustStorage.ts（信任持久化后端：原生 TrustStore / Web NSH Storage，按平台选择并校验文件名）、trustText.ts（信任 UI 文案辅助）、agent.ts（五态协议与 OSC 9;4 / 1337;Scanline 解析、agent 状态辅助纯逻辑）、AgentPane.tsx（agent 分屏窗格）、AgentRadar.tsx（Agent 活动板浮层）、PasteConfirm.tsx（多行粘贴与重跑确认）、Palette.tsx / commands.ts（Ctrl+K 命令面板与内置命令）、inputLine.ts（提示符输入行/历史跟踪）、aiErrorText.ts、shell.ts、crt.ts（CRT 主题覆盖与光标规格）、AiFixture.tsx（M3 UI 测试夹具）、TrustFixture.tsx（M4 特性 20 UI 测试夹具）、AgentFixture.tsx（M4 特性 21 UI 测试夹具）、Crt.test.tsx 与测试夹具
 ai/                     BYOK AI 客户端：client.ts（provider 解析、端点/密钥校验、请求构建、有界流式响应与错误映射）、prompts.ts（解释/修复/ghost/自然语言提示与命令提取）
 assets/icons/           SVG 图标（经 ui/Icon 以语义 tone 着色）
 ext/scanline-native/    Rust nshm：Pty（spawn / nextOutput / waitExit / write / resize / close / shellInForeground；wasm32 构建切到等 API 的 pty_web.rs 降级桩）、ShellIntegration（安全写 bash rc；wasm 无文件系统返回 null）、TrustStore（异步原子持久化信任规则与审计；wasm 返回 null，浏览器端改由 terminal/trustStorage.ts 经 NSH Storage）、fs_private 共享私有文件辅助与延迟基准
@@ -32,7 +32,7 @@ ext/scanline-native/    Rust nshm：Pty（spawn / nextOutput / waitExit / write 
 . "$HOME/.cargo/env"
 nsh check                    # cargo check + TypeScript 类型检查（唯一类型门）
 nsh build                    # 打包 App.tsx；unknown class / 未文档化导出会告警
-nsh test                     # Rust 单测 + *.test.tsx（headless）；当前 228 项（227 通过 + 1 跳过基准）
+nsh test                     # Rust 单测 + *.test.tsx（headless）；当前 235 项（234 通过 + 1 跳过基准）
 xvfb-run -a nsh test --target linux --headless   # Linux 无头 GTK 截图/交互验证
 nsh run                      # 本机桌面后端；--target linux / macos / windows
 nsh package --target windows # 或 linux / macos（发布前按平台处理）
@@ -213,13 +213,21 @@ name = "alice"
   全部停用；切走时关闭临时终端浮层；全局审批或粘贴确认打开时拒绝切换；再次点激活的非终端活动栏项从 push
   视图（块详情/信任规则）回到该视图根；视图根按 Esc 回终端。`BlockDetail` / `TrustRules` push 视图左缘对齐
   活动栏右侧（`left-(--rail-w)`）。
-- 块历史视图（`terminal/HistoryView.tsx`，设计规格 §5）：跨当前所有存活会话的块库（每会话去重，按
+- 块历史视图（`terminal/HistoryView.tsx`，设计规格 §5）：跨当前存活会话与持久化快照的块库（按
   `executedAt ?? startedAt` 倒序，上限 100 条），顶部计数 `N blocks · M sessions`、搜索框（命令/输出/会话
   标题，大小写不敏感）、会话筛选 Menu（全部会话 + 每个会话，含勾选态）、结果筛选 chips（全部/成功/失败/收藏）；
   卡片使用 `.block` 视觉语言（状态点、标题、相对时间 · 会话、命令、输出预览 2 行/240 字符、状态/退出码/耗时/
   收藏、Copy 与 Details）；点击卡片或 Details 打开块详情 push 视图。空库（引导 + 打开终端 CTA）与检索无结果
-  （保留查询 + 清除筛选 CTA）两态分离。已知限制：块仅在内存中，历史只覆盖本次运行存活会话；块无 cwd 字段，
-  所以不按目录检索。
+  （保留查询 + 清除筛选 CTA）两态分离。已知限制：块无 cwd 字段，所以不按目录检索。
+- 块历史持久化（`terminal/historyStore.ts` + `workspace.ts`，M4 活动栏后续）：每个会话分配稳定 `historyKey`；
+  会话完成块经 `SessionAgentHooks.onBlocksChanged` 节流触发 workspace 300ms debounce 快照并写入，`dispose` /
+  关闭最后一个面板前同步 flush。持久化记录最多 100 条、单块 output 4096 字符（超出标记 `outputTruncated`）、
+  command 1024、会话标题 160、AI 解释 6000、文件 512 KiB（超出丢最旧）；读取按不可信 JSON 严格校验字段、去重并
+  限量。持久化会话在历史视图使用 `history-<historyKey>` 合成面板与负数块 id，可在块详情中收藏/删除/记录 AI 解释；
+  实时会话存在时以实时块为准，不重复展示其持久化副本；同步/异步读写后端可注入（测试用内存），默认在 web 与有
+  `dataDir` 的原生宿主用 NSH Storage（`scanline.history.v1`），headless 测试（无 `dataDir`）禁用以防串扰；读写
+  失败置 `historyStorageFailed` 并在 `HistoryView` 显示 `history-storage-warning`，历史仍可在内存中使用。
+  已知限制：仅快照已完成（`done`）块，运行中块不落盘；Web 为按源 localStorage 明文，无 0600 文件保护。
 - 主机库视图（`terminal/HostsView.tsx`，设计规格 §6.2 / 特性 26）：v1.0 前的诚实引导态（图标 + 说明 + 打开
   终端 CTA），不提供死控件；真正的 SSH 主机/密钥库与快速连接在特性 26 实现。
 - 设置视图（`terminal/SettingsView.tsx`，设计规格 §3.1）：当前为单列只读实时摘要，展示 `AppConfig` 的
@@ -227,13 +235,16 @@ name = "alice"
   配置文件路径（`configFilePath()`）；值随 `scanline.toml` 热重载即时更新。双栏分组导航与页内编辑
   （需要配置写能力）推迟，当前编辑仍通过 `scanline.toml` 完成。
 - 测试：`terminal/RailUi.test.tsx` 4 项（活动栏布局/可访问状态与视图切换、块历史搜索/筛选/详情 push/返回、
-  会话筛选 Menu、终端会话跨视图保持、设置只读摘要、compact 布局、zh-CN 文案）；`App.test.tsx` 等原终端测试改用
+  会话筛选 Menu、终端会话跨视图保持、设置只读摘要、compact 布局、zh-CN 文案）；`terminal/HistoryStorage.test.tsx`
+  6 项（字段裁剪与序列化往返、损坏/恶意 JSON 拒绝、条数/字节上限与最新优先、持久化历史恢复与详情收藏/解释/
+  删除、异步加载、读写失败警示）；`terminal/HistoryPersistFixture.tsx` 与 `terminal/HistoryUi.test.tsx` 1 项
+  （真实 shell 块经 workspace 重启后从持久化恢复，可打开详情、收藏并删除）；`App.test.tsx` 等原终端测试改用
   `id:terminal` 选择器避免与活动栏可访问名称冲突。
 
 ## 平台铺开（M4 第二步）
 
 - **Linux（当前开发宿主）**：`nsh check` / `nsh build` / `nsh test` 与 `.visual/Capture.test.tsx`（GTK Xvfb 真实渲染）构成 Linux 证据；无头 Linux 不证明 Windows ConPTY/DirectWrite 或 macOS AppKit 行为。
-- **Web 目标**：`terminal/transport.ts` 抽出 `TerminalTransport` 接缝；`platform.os === "web"` 时 `createTerminalTransport()` 返回 `WebTerminalTransport`（`spawn`/`write` 抛本地化 `terminal.webUnavailable`，`nextOutput` 返回空、`waitExit` 为 `null`、`shellInForeground` 为 false），`TerminalSession.start` 捕获后进入 failed 并在状态条显示说明；`TerminalPane` 的终端网格仍渲染但无本地 shell。活动栏、块历史、设置只读摘要与主机库引导态在浏览器中可用。Rust 侧 `cfg(target_arch = "wasm32")` 以等 API 的 `pty_web.rs` 替换 `portable-pty`，`fs_private`、`ShellIntegration` 与 `TrustStore` 的文件 I/O 在 wasm 下返回 `null`/`Ok(None)`；Web 端信任规则与审计改由 `terminal/trustStorage.ts` 的 `STORAGE_TRUST_PERSISTENCE` 经 NSH `Storage`（web 为 localStorage，按源持久化、5 MB 上限、明文可被同源脚本/其他标签页读取）读写 `scanline.trust.rules.json` / `scanline.trust.audit.json`，文件名白名单与 512 KiB 单文件上限校验；`workspace` 支持异步读（启动后应用并与启动期改动合并，不丢弃已持久化历史）、`Storage.on("change")` 跨标签页同步（他页撤销/清除规则立即应用，陈旧标签页下次写入不会复活已撤销规则）、异步写失败置 `trustStorageFailed` 信号并在 `TrustRules` 显示 `trust-rules-storage-warning` 警示条（改动仅留内存），另以 `trust-rules-web-note` 说明浏览器站点存储边界。远程会话（WebSocket/SSH）与块历史持久化仍待后续。
+- **Web 目标**：`terminal/transport.ts` 抽出 `TerminalTransport` 接缝；`platform.os === "web"` 时 `createTerminalTransport()` 返回 `WebTerminalTransport`（`spawn`/`write` 抛本地化 `terminal.webUnavailable`，`nextOutput` 返回空、`waitExit` 为 `null`、`shellInForeground` 为 false），`TerminalSession.start` 捕获后进入 failed 并在状态条显示说明；`TerminalPane` 的终端网格仍渲染但无本地 shell。活动栏、块历史、设置只读摘要与主机库引导态在浏览器中可用。Rust 侧 `cfg(target_arch = "wasm32")` 以等 API 的 `pty_web.rs` 替换 `portable-pty`，`fs_private`、`ShellIntegration` 与 `TrustStore` 的文件 I/O 在 wasm 下返回 `null`/`Ok(None)`；Web 端信任规则与审计改由 `terminal/trustStorage.ts` 的 `STORAGE_TRUST_PERSISTENCE` 经 NSH `Storage`（web 为 localStorage，按源持久化、5 MB 上限、明文可被同源脚本/其他标签页读取）读写 `scanline.trust.rules.json` / `scanline.trust.audit.json`，文件名白名单与 512 KiB 单文件上限校验；`workspace` 支持异步读（启动后应用并与启动期改动合并，不丢弃已持久化历史）、`Storage.on("change")` 跨标签页同步（他页撤销/清除规则立即应用，陈旧标签页下次写入不会复活已撤销规则）、异步写失败置 `trustStorageFailed` 信号并在 `TrustRules` 显示 `trust-rules-storage-warning` 警示条（改动仅留内存），另以 `trust-rules-web-note` 说明浏览器站点存储边界。块历史已改由 `terminal/historyStore.ts` 经同一 NSH `Storage` 持久化（`scanline.history.v1`，512 KiB 上限）；远程会话（WebSocket/SSH）仍待后续。
 - **Android 移动容器（设计规格 §7.6，TSX 可验证部分）**：`ui/platform.ts` 的 `isMobilePlatform()` 在 `platform.os === "android"` 时切换移动容器（iOS 待 §7.0 风格层后铺开，目前保持桌面容器）。
   - **容器**：`MobileAppBar`（`terminal/MobileAppBar.tsx`）替换桌面标题栏，56px：左对齐标题（终端视图为当前会话名，其余为目标视图/设置组名）、设置组 push 时返回按钮（`mobile-appbar-back`）、终端视图右侧会话抽屉与窗格菜单（44px 触控目标）；`TerminalScreen` 以底部 64px Tab Bar（`MobileTabBar`，与活动栏共用 `RAIL_ITEMS`，22px 图标 + 11px/600 标签，`bg-elevated`，底部安全区）替换 48px 活动栏；终端工作区隐藏桌面会话标签条与窗格工具条（`tabBarClass="hidden"`/`display:none`，`renderToolbar={undefined}`），分屏/新建/切换改走应用栏菜单；状态条保留在键位栏/Tab Bar 上方；视图切换保持终端工作区挂载。
   - **FAB 与键位栏**：终端视图右下 52px FAB（新建会话，`mobile-fab`）与命令面板悬浮球（`mobile-palette-fab`，位于 FAB 上方 76px），避开键位栏；34px 触控键位栏（`MobileKeyBar`，`mobile-keybar`）位于状态条与 Tab Bar 之上：Esc / Ctrl / Tab / ←↑↓→ / `-` / `|` 九键（33×26 键帽），点按经 `workspace.sendTouchKey()` 直发聚焦会话字节、不抢输入焦点（overlay 打开或非终端视图拒绝）；Ctrl 粘滞（武装高亮、下一键组合、Esc 或再点解除；箭头带 xterm modifier 5，`-`/`|` 发 C0 `0x1f`/`0x1c`）。

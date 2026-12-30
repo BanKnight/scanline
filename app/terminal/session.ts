@@ -67,6 +67,8 @@ export interface SessionAgentHooks {
   onAgentAsk?: (sessionId: string, command: string, inBand: boolean) => void;
   /** An agent reported token usage for the daily counter. */
   onTokens?: (count: number) => void;
+  /** Captured command blocks changed (throttled revision bump). */
+  onBlocksChanged?: (sessionId: string) => void;
 }
 
 /**
@@ -719,7 +721,10 @@ export class TerminalSession {
   private bumpBlocksRevision() {
     if (this.stopped || this.blockRevisionTimer !== null) return;
     const revision = this.pipeline.blocks.revision;
-    if (revision !== this.blocksRevision()) this.blocksRevision.set(revision);
+    if (revision !== this.blocksRevision()) {
+      this.blocksRevision.set(revision);
+      this.hooks.onBlocksChanged?.(this.id);
+    }
   }
 
   private clearBlockRevisionTimer() {

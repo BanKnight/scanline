@@ -33,6 +33,19 @@ import {
   type ProgramStatus,
 } from "./agent";
 import type { BlockAiExplain, BlockApproval, CommandBlock } from "./blocks";
+import {
+  boundHistoryRecords,
+  defaultHistoryPersistence,
+  historyKeyFromPanelId,
+  historyPanelId,
+  historyRecordBlock,
+  MAX_PERSISTED_HISTORY,
+  parseHistory,
+  recordFromBlock,
+  serializeHistory,
+  type HistoryPersistence,
+  type PersistedHistoryRecord,
+} from "./historyStore";
 import { historyCompletion, type InputUpdate } from "./inputLine";
 import { needsPasteConfirmation, pasteSummary } from "./paste";
 import { isRerunAllowed, sanitizeInlineText } from "./safeText";
@@ -113,6 +126,8 @@ export type ConfirmKind = "paste" | "rerun" | "ai-command";
 const TRUST_TOAST_MS = 6000;
 /** Coalesce trust file writes so bursts of rule hits do not fsync per event. */
 const TRUST_PERSIST_DEBOUNCE_MS = 300;
+/** Coalesce history snapshots so streaming output does not rewrite per block. */
+const HISTORY_PERSIST_DEBOUNCE_MS = 300;
 
 let workspaceSeq = 0;
 
@@ -214,6 +229,8 @@ function isPromiseLike<T>(value: T | Promise<T>): value is Promise<T> {
 export interface TerminalWorkspaceOptions {
   /** Overrides the native TrustStore (tests); `null` disables persistence. */
   trustPersistence?: TrustPersistence | null;
+  /** Overrides NSH Storage history persistence (tests); `null` disables it. */
+  historyPersistence?: HistoryPersistence | null;
 }
 
 /** The workspace holds at most this many panes (design spec §4.4). */
@@ -282,6 +299,8 @@ export class TerminalWorkspace {
   readonly trustToast = signal<TrustToast | null>(null);
   /** True when trust persistence failed; changes stay in memory only. */
   readonly trustStorageFailed = signal(false);
+  /** True when history persistence failed; history stays in memory only. */
+  readonly historyStorageFailed = signal(false);
   /** Whether the cross-session Agent activity radar overlay is open. */
   readonly agentRadarOpen = signal(false);
   /** Today's reported agent token usage (resets on the local calendar day). */
@@ -302,6 +321,14 @@ export class TerminalWorkspace {
   /** Host-owned plugin kernel (M4 feature 29); the built-in core owner is preloaded. */
   readonly plugins = new PluginHost();
   private readonly trustPersistence: TrustPersistence | null;
+  private readonly historyPersistence: HistoryPersistence | null;
+  private readonly sessionHistoryKeys = new Map<string, string>();
+  private readonly historyRecords = signal<PersistedHistoryRecord[]>([]);
+  private historyPersistTimer: ReturnType<typeof setTimeout> | null = null;
+  private historyDirty = false;
+  private historyModified = false;
+  private historyIdSeq = 0;
+  private historyKeySeq = 0;
   private auditSeq = 0;
   private ruleSeq = 0;
   private trustToastTimer: ReturnType<typeof setTimeout> | null = null;
@@ -343,6 +370,10 @@ export class TerminalWorkspace {
       options.trustPersistence === undefined
         ? defaultTrustPersistence()
         : options.trustPersistence;
+    this.historyPersistence =
+      options.historyPersistence === undefined
+        ? defaultHistoryPersistence()
+        : options.historyPersistence;
     const sessionId = this.createSession();
     const panelId = this.mintPanelId();
     this.panelSessions.set(panelId, sessionId);
@@ -352,6 +383,7 @@ export class TerminalWorkspace {
     this.focusedPanel.set(panelId);
     this.loadTrust();
     this.subscribeTrust();
+    this.loadHistory();
   }
 
   sessionFor(panelId: string): TerminalSession | undefined {
@@ -406,11 +438,14 @@ export class TerminalWorkspace {
     this.layout();
     const entries: HistoryEntry[] = [];
     const seen = new Set<string>();
+    const liveKeys = new Set<string>();
     for (const [panelId, sessionId] of this.panelSessions) {
       if (seen.has(sessionId)) continue;
       seen.add(sessionId);
       const session = this.sessions.get(sessionId);
       if (session === undefined) continue;
+      const historyKey = this.sessionHistoryKeys.get(sessionId);
+      if (historyKey !== undefined) liveKeys.add(historyKey);
       session.blocksRevision();
       const sessionTitle = session.title();
       for (const block of session.recentBlocks(cap)) {
@@ -418,12 +453,45 @@ export class TerminalWorkspace {
         entries.push({ panelId, sessionTitle, block });
       }
     }
+    // Persisted snapshots from earlier runs (live sessions are represented by
+    // their current blocks above, so their persisted copies are skipped).
+    for (const record of this.historyRecords()) {
+      if (liveKeys.has(record.historyKey)) continue;
+      entries.push({
+        panelId: historyPanelId(record.historyKey),
+        sessionTitle: record.sessionTitle,
+        block: historyRecordBlock(record),
+      });
+    }
     entries.sort(
       (left, right) =>
         (right.block.executedAt ?? right.block.startedAt) -
         (left.block.executedAt ?? left.block.startedAt),
     );
     return entries.slice(0, cap);
+  }
+
+  /**
+   * Resolves one block detail target from a live session or persisted history.
+   * Persisted blocks use synthetic negative ids and `history-<key>` panels.
+   */
+  blockDetailEntry(
+    panelId: string,
+    blockId: number,
+  ): { block: CommandBlock; sessionTitle: string } | null {
+    const session = this.sessionFor(panelId);
+    if (session !== undefined) {
+      // Reading the revision re-runs dependent snapshots on metadata changes.
+      session.blocksRevision();
+      const block = session.blockById(blockId);
+      return block === null
+        ? null
+        : { block, sessionTitle: session.title() };
+    }
+    const record = this.findPersistedRecord(panelId, blockId);
+    return record === undefined
+      ? null
+      : { block: historyRecordBlock(record), sessionTitle: record.sessionTitle };
   }
 
   activeSession(): TerminalSession | null {
@@ -1759,7 +1827,6 @@ export class TerminalWorkspace {
   ) {
     if (this.disposed) return;
     const session = this.sessionFor(panelId);
-    if (session === undefined) return;
     const explanation: BlockAiExplain = {
       provider,
       model,
@@ -1767,7 +1834,18 @@ export class TerminalWorkspace {
       createdAt: Date.now(),
       local,
     };
-    if (!session.updateBlock(blockId, { aiExplain: explanation })) return;
+    if (session !== undefined) {
+      if (!session.updateBlock(blockId, { aiExplain: explanation })) return;
+    } else {
+      const record = this.findPersistedRecord(panelId, blockId);
+      if (record === undefined) return;
+      this.historyRecords.set(
+        this.historyRecords().map((entry) =>
+          entry === record ? { ...entry, aiExplain: explanation } : entry,
+        ),
+      );
+      this.markHistoryDirty();
+    }
     const label = `${aiProviderName(provider)}${local ? " (local)" : ""}`;
     this.recordAudit({
       kind: "ai",
@@ -1812,9 +1890,11 @@ export class TerminalWorkspace {
       return false;
     }
     const session = this.sessionFor(panelId);
-    if (session === undefined || session.blockById(blockId) === null) {
-      return false;
-    }
+    const exists =
+      session !== undefined
+        ? session.blockById(blockId) !== null
+        : this.findPersistedRecord(panelId, blockId) !== undefined;
+    if (!exists) return false;
     if (this.paletteOpen()) this.closePalette(false);
     if (this.searchPanel() !== "") this.closeSearch(false);
     if (this.agentRadarOpen()) this.agentRadarOpen.set(false);
@@ -1836,17 +1916,36 @@ export class TerminalWorkspace {
   toggleBlockStar(panelId: string, blockId: number): boolean {
     if (this.disposed) return false;
     const session = this.sessionFor(panelId);
-    const block = session?.blockById(blockId) ?? null;
-    if (session === undefined || block === null) return false;
-    return session.updateBlock(blockId, { starred: !block.starred });
+    if (session !== undefined) {
+      const block = session.blockById(blockId);
+      if (block === null) return false;
+      return session.updateBlock(blockId, { starred: !block.starred });
+    }
+    const record = this.findPersistedRecord(panelId, blockId);
+    if (record === undefined) return false;
+    this.historyRecords.set(
+      this.historyRecords().map((entry) =>
+        entry === record ? { ...entry, starred: !entry.starred } : entry,
+      ),
+    );
+    this.markHistoryDirty();
+    return true;
   }
 
   /** Deletes a finished captured block; closes detail when it showed it. */
   deleteBlock(panelId: string, blockId: number): boolean {
     if (this.disposed) return false;
     const session = this.sessionFor(panelId);
-    if (session === undefined) return false;
-    if (!session.removeBlock(blockId)) return false;
+    if (session !== undefined) {
+      if (!session.removeBlock(blockId)) return false;
+    } else {
+      const record = this.findPersistedRecord(panelId, blockId);
+      if (record === undefined) return false;
+      this.historyRecords.set(
+        this.historyRecords().filter((entry) => entry !== record),
+      );
+      this.markHistoryDirty();
+    }
     const detail = this.blockDetail();
     if (detail !== null && detail.panelId === panelId && detail.blockId === blockId) {
       this.blockDetail.set(null);
@@ -2447,6 +2546,7 @@ export class TerminalWorkspace {
       this.unsubscribeTrust = null;
     }
     this.flushTrust();
+    this.flushHistory();
     this.clearSearchTimer();
     this.searchSeq += 1;
     this.searchPanel.set("");
@@ -2464,6 +2564,7 @@ export class TerminalWorkspace {
     for (const session of this.sessions.values()) session.dispose();
     this.sessions.clear();
     this.panelSessions.clear();
+    this.sessionHistoryKeys.clear();
     this.plugins.dispose();
     this.inputGateKeys.clear();
   }
@@ -2596,15 +2697,24 @@ export class TerminalWorkspace {
   private createSession(): string {
     this.sessionSeq += 1;
     const id = `s${this.sessionSeq}`;
+    this.sessionHistoryKeys.set(id, this.mintHistoryKey());
     this.sessions.set(
       id,
       new TerminalSession(id, {
         onAgentAsk: (sessionId, command, inBand) =>
           this.handleAgentAsk(sessionId, command, inBand),
         onTokens: (count) => this.addAgentTokens(count),
+        onBlocksChanged: () => this.scheduleHistoryPersist(),
       }),
     );
     return id;
+  }
+
+  private mintHistoryKey(): string {
+    this.historyKeySeq += 1;
+    const rand = Math.floor(Math.random() * 0x100000000).toString(36);
+    const key = `h${Date.now().toString(36)}-${this.workspaceId}-${this.historyKeySeq}-${rand}`;
+    return key.slice(0, 64);
   }
 
   private mintPanelId(): string {
@@ -2682,7 +2792,259 @@ export class TerminalWorkspace {
       if (other === sessionId) return;
     }
     const session = this.sessions.get(sessionId);
+    // Snapshot the closing session's finished blocks before it disappears.
+    this.syncHistory();
     this.sessions.delete(sessionId);
+    this.sessionHistoryKeys.delete(sessionId);
     session?.dispose();
+    this.scheduleHistoryPersist();
   }
+
+  // ---- Persistent command history ----
+
+  private findPersistedRecord(
+    panelId: string,
+    blockId: number,
+  ): PersistedHistoryRecord | undefined {
+    const historyKey = historyKeyFromPanelId(panelId);
+    if (historyKey === null) return undefined;
+    return this.historyRecords().find(
+      (record) => record.historyKey === historyKey && record.id === blockId,
+    );
+  }
+
+  private nextHistoryId(): number {
+    this.historyIdSeq -= 1;
+    return this.historyIdSeq;
+  }
+
+  private noteHistoryIds(records: readonly PersistedHistoryRecord[]) {
+    for (const record of records) {
+      if (record.id < this.historyIdSeq) this.historyIdSeq = record.id;
+    }
+  }
+
+  private markHistoryDirty() {
+    this.historyModified = true;
+    this.historyDirty = true;
+    this.scheduleHistoryPersist();
+  }
+
+  private scheduleHistoryPersist() {
+    if (this.disposed || this.historyPersistence === null) return;
+    if (this.historyPersistTimer !== null) return;
+    this.historyPersistTimer = setTimeout(() => {
+      this.historyPersistTimer = null;
+      this.flushHistory();
+    }, HISTORY_PERSIST_DEBOUNCE_MS);
+  }
+
+  private loadHistory() {
+    const persistence = this.historyPersistence;
+    if (persistence === null) return;
+    let text: string | null | Promise<string | null>;
+    try {
+      text = persistence.read();
+    } catch {
+      this.historyStorageFailed.set(true);
+      return;
+    }
+    if (isPromiseLike(text)) {
+      void Promise.resolve(text).then(
+        (value) => this.applyLoadedHistory(value),
+        () => this.historyStorageFailed.set(true),
+      );
+    } else {
+      this.applyLoadedHistory(text);
+    }
+  }
+
+  private applyLoadedHistory(text: string | null) {
+    if (this.disposed) return;
+    const loaded = parseHistory(text);
+    if (loaded.length === 0) return;
+    if (!this.historyModified) {
+      const bounded = boundHistoryRecords(loaded);
+      this.historyRecords.set(bounded);
+      this.noteHistoryIds(bounded);
+      return;
+    }
+    // Blocks were captured before the async read resolved: keep both the
+    // persisted records and the current run's snapshots (deduped by key).
+    const current = this.historyRecords();
+    const usedIds = new Set(current.map((record) => record.id));
+    const seenKeys = new Set(
+      current.map((record) => `${record.historyKey}\u0000${record.sourceBlockId}`),
+    );
+    let floor = Math.min(0, ...usedIds);
+    const additions: PersistedHistoryRecord[] = [];
+    for (const record of loaded) {
+      const key = `${record.historyKey}\u0000${record.sourceBlockId}`;
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
+      let id = record.id;
+      if (usedIds.has(id)) {
+        do {
+          floor -= 1;
+        } while (usedIds.has(floor));
+        id = floor;
+      }
+      usedIds.add(id);
+      additions.push(id === record.id ? record : { ...record, id });
+    }
+    if (additions.length === 0) return;
+    const merged = boundHistoryRecords([...current, ...additions]);
+    this.historyRecords.set(merged);
+    this.noteHistoryIds(merged);
+    this.historyDirty = true;
+    this.scheduleHistoryPersist();
+  }
+
+  /** Reconciles persisted records with live sessions' finished blocks. */
+  private syncHistory() {
+    if (this.historyPersistence === null) return;
+    const current = this.historyRecords();
+    const existingByKey = new Map(
+      current.map((record) => [
+        `${record.historyKey}\u0000${record.sourceBlockId}`,
+        record,
+      ]),
+    );
+    const liveKeys = new Set<string>();
+    const nextLive = new Map<string, PersistedHistoryRecord>();
+    for (const [sessionId, session] of this.sessions) {
+      const historyKey = this.sessionHistoryKeys.get(sessionId);
+      if (historyKey === undefined) continue;
+      liveKeys.add(historyKey);
+      session.blocksRevision();
+      const sessionTitle = session.title();
+      for (const block of session.recentBlocks(MAX_PERSISTED_HISTORY)) {
+        if (block.state !== "done") continue;
+        const key = `${historyKey}\u0000${block.id}`;
+        const existing = existingByKey.get(key);
+        nextLive.set(
+          key,
+          recordFromBlock(
+            existing?.id ?? this.nextHistoryId(),
+            historyKey,
+            sessionTitle,
+            block,
+          ),
+        );
+      }
+    }
+    const merged: PersistedHistoryRecord[] = [];
+    const seen = new Set<string>();
+    for (const record of current) {
+      const key = `${record.historyKey}\u0000${record.sourceBlockId}`;
+      if (seen.has(key)) continue;
+      if (liveKeys.has(record.historyKey)) {
+        const replacement = nextLive.get(key);
+        if (replacement === undefined) continue;
+        merged.push(replacement);
+        seen.add(key);
+        continue;
+      }
+      merged.push(record);
+      seen.add(key);
+    }
+    for (const [key, record] of nextLive) {
+      if (seen.has(key)) continue;
+      merged.push(record);
+      seen.add(key);
+    }
+    const bounded = boundHistoryRecords(merged);
+    if (sameHistoryRecords(current, bounded)) return;
+    this.historyRecords.set(bounded);
+    this.historyModified = true;
+    this.historyDirty = true;
+  }
+
+  private flushHistory() {
+    const persistence = this.historyPersistence;
+    if (persistence === null) return;
+    if (this.historyPersistTimer !== null) {
+      clearTimeout(this.historyPersistTimer);
+      this.historyPersistTimer = null;
+    }
+    this.syncHistory();
+    if (!this.historyDirty) return;
+    this.historyDirty = false;
+    try {
+      const result = persistence.write(serializeHistory(this.historyRecords()));
+      if (isPromiseLike(result)) {
+        void Promise.resolve(result).then(
+          () => this.historyStorageFailed.set(false),
+          () => {
+            this.historyStorageFailed.set(true);
+            this.historyDirty = true;
+          },
+        );
+      } else {
+        this.historyStorageFailed.set(false);
+      }
+    } catch {
+      this.historyStorageFailed.set(true);
+      this.historyDirty = true;
+    }
+  }
+}
+
+function sameHistoryRecords(
+  left: readonly PersistedHistoryRecord[],
+  right: readonly PersistedHistoryRecord[],
+): boolean {
+  if (left.length !== right.length) return false;
+  for (let i = 0; i < left.length; i += 1) {
+    const a = left[i]!;
+    const b = right[i]!;
+    if (
+      a.id !== b.id ||
+      a.historyKey !== b.historyKey ||
+      a.sourceBlockId !== b.sourceBlockId ||
+      a.sessionTitle !== b.sessionTitle ||
+      a.command !== b.command ||
+      a.output !== b.output ||
+      a.outputTruncated !== b.outputTruncated ||
+      a.exitCode !== b.exitCode ||
+      a.startedAt !== b.startedAt ||
+      a.executedAt !== b.executedAt ||
+      a.endedAt !== b.endedAt ||
+      a.origin !== b.origin ||
+      a.starred !== b.starred ||
+      !sameApproval(a.approval, b.approval) ||
+      !sameExplain(a.aiExplain, b.aiExplain)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function sameApproval(
+  left: BlockApproval | null,
+  right: BlockApproval | null,
+): boolean {
+  if (left === right) return true;
+  if (left === null || right === null) return false;
+  return (
+    left.decision === right.decision &&
+    left.actor === right.actor &&
+    left.at === right.at
+  );
+}
+
+function sameExplain(
+  left: BlockAiExplain | null,
+  right: BlockAiExplain | null,
+): boolean {
+  if (left === right) return true;
+  if (left === null || right === null) return false;
+  return (
+    left.provider === right.provider &&
+    left.model === right.model &&
+    left.text === right.text &&
+    left.createdAt === right.createdAt &&
+    left.local === right.local
+  );
 }

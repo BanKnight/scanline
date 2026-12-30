@@ -3,6 +3,16 @@
 > 项目变更 / 交付 / 规则进化的**唯一流水账**（倒序追加）。
 > 当前状态快照见 [STATUS.md](STATUS.md)；待办见 [gtd/next-actions.md](gtd/next-actions.md)；会话交接见 [handoff/current.md](handoff/current.md)。
 
+## 2026-12-30 — 🗂️ M4 活动栏后续：块历史持久化（跨重启快照）
+
+- **范围**：补齐活动栏块历史「仅内存、只覆盖存活会话」的已知限制，让已完成命令块经 NSH Storage 跨重启保留，并在历史视图/块详情中继续收藏、删除与记录 AI 解释；Web 远程会话仍待后续。
+- **存储模型**（`app/terminal/historyStore.ts`，新）：`PersistedHistoryRecord`、`HistoryPersistence`、`STORAGE_HISTORY_PERSISTENCE`（NSH Storage `scanline.history.v1`）、`defaultHistoryPersistence()`（web 与有 `dataDir` 原生宿主启用，headless 无 `dataDir` 禁用避免测试串扰）、`recordFromBlock`/`historyRecordBlock`/`boundHistoryRecords`/`serializeHistory`/`parseHistory`/`historyPanelId`/`historyKeyFromPanelId`。上限：最多 100 条、单块 output 4096 字符（超出置 `outputTruncated`）、command 1024、会话标题 160、AI 解释 6000、文件 512 KiB（超出丢最旧）。存储 JSON 视为不可信输入：版本/数组、负数 id、`historyKey` 正则、块 id、枚举 origin/decision、有限时间戳、字段类型校验；重复 id/键与非法记录丢弃。
+- **会话与 workspace 接入**：`session.ts` 的 `SessionAgentHooks` 新增 `onBlocksChanged`（节流 revision bump 时通知）；`workspace.ts` 新增 `historyPersistence` 选项、每会话稳定 `historyKey`、`historyRecords`/`historyStorageFailed` 信号、300ms debounce 快照写入与 `dispose`/关闭最后一个面板前 flush、异步加载与启动期快照合并（按 `historyKey + sourceBlockId` 去重，id 冲突重编号）；`historyEntries()` 合并实时会话与持久化快照（持久化使用 `history-<historyKey>` 面板与负数块 id，实时会话不重复展示其快照）；新增 `blockDetailEntry()` 统一 live/persisted 查询；`openBlockDetail`/`toggleBlockStar`/`deleteBlock`/`recordAiExplain` 支持持久化记录并立即更新信号与持久化；读写异常不破坏内存历史，置 `historyStorageFailed` 供 UI 警示。
+- **UI 与本地化**：`BlockDetail.tsx` 改用 `blockDetailEntry()`（标题取自会话或持久化 `sessionTitle`，审计事件不误关联 live 块）；`HistoryView.tsx` 顶部在存储失败时显示 `history-storage-warning`；`locales/app.yml` 新增 `history.storageWarning`（en/zh-CN）。
+- **测试**：新增 `app/terminal/HistoryStorage.test.tsx` 6 项（字段裁剪与序列化往返、损坏/恶意 JSON 拒绝、条数/字节上限与最新优先、持久化恢复与详情收藏/解释/删除、异步加载、读写失败警示）与 `app/terminal/HistoryPersistFixture.tsx`、`app/terminal/HistoryUi.test.tsx` 1 项（真实 shell 完成块经 workspace 重启后从持久化恢复，历史卡片可打开详情、收藏并删除）。全量 `nsh check` 通过、`nsh build` 无 warning（597.0 KB js / 1.6 MB bytecode / 25 assets）、`nsh test` **235 项（234 通过 + 1 跳过 release 延迟基准）**。
+- **已知限制**：仅快照已完成（`done`）块，运行中块不落盘；Web 持久化在 localStorage（按源、5 MB 配额、512 KiB 上限、明文可由同源脚本读取）；持久化 output 截断至 4096 字符；块无 cwd 字段，仍不按目录检索；GTK 截图仍因本机 rustc SIGSEGV 未刷新。
+- **文档**：`app/README.md`（历史视图/持久化/Web 目标/测试）、`docs/STATUS.md`、`docs/gtd/next-actions.md`、`docs/handoff/current.md`。
+
 ## 2026-12-30 — 🧩 M4 特性 29：插件命令接入命令面板（Plugin commands）
 
 - **范围**：补齐特性 29 首批宿主内核遗留的「命令贡献渲染到命令面板」，让 `kernel.registerCommand` 注册的命令在 Ctrl+K 面板中可搜索、可执行；UI slot / events / settings 贡献仍待后续视图批次。

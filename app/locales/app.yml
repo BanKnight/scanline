@@ -1120,6 +1120,10 @@ history.searchPlaceholder:
   en: Search commands, output or session…
   zh-CN: 检索命令 / 输出 / 会话…
 
+history.storageWarning:
+  en: Block history could not be saved; it is kept in memory only.
+  zh-CN: 块历史无法保存，目前仅保留在内存中。
+
 history.searchLabel:
   en: Search block history
   zh-CN: 检索块历史
