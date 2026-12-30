@@ -62,6 +62,13 @@ type PaletteItem =
       command: BuiltinCommand;
     }
   | {
+      kind: "plugin";
+      id: string;
+      title: string;
+      subtitle: string;
+      commandId: string;
+    }
+  | {
       kind: "snippet";
       id: string;
       title: string;
@@ -219,6 +226,26 @@ export function Palette(props: PaletteProps) {
         command: def,
       });
     }
+    const pluginItems: PaletteItem[] = [];
+    for (const def of workspace.plugins.kernel.listCommands()) {
+      const title = sanitizeInlineText(clipTextEnd(def.title, 120)).trim();
+      const displayTitle = title.length > 0 ? title : def.id;
+      if (
+        q.length > 0 &&
+        !displayTitle.toLowerCase().includes(q) &&
+        !def.id.toLowerCase().includes(q) &&
+        !def.owner.toLowerCase().includes(q)
+      ) {
+        continue;
+      }
+      pluginItems.push({
+        kind: "plugin",
+        id: `plugin-${def.id}`,
+        title: displayTitle,
+        subtitle: t("palette.pluginCommand", { owner: def.owner }),
+        commandId: def.id,
+      });
+    }
     const snippetItems: PaletteItem[] = [];
     for (const snippet of config.snippets) {
       if (snippetItems.length >= MAX_PALETTE_SNIPPETS) break;
@@ -307,6 +334,7 @@ export function Palette(props: PaletteProps) {
     const sections: Array<{ key: string; title: string; items: PaletteItem[] }> = [
       { key: "ai", title: t("palette.sectionAi"), items: [aiItem] },
       { key: "commands", title: t("palette.sectionCommands"), items: commandItems },
+      { key: "plugins", title: t("palette.sectionPlugins"), items: pluginItems },
       { key: "snippets", title: t("palette.sectionSnippets"), items: snippetItems },
       { key: "blocks", title: t("palette.sectionBlocks"), items: blockItems },
     ];
@@ -582,6 +610,11 @@ export function Palette(props: PaletteProps) {
     switch (item.kind) {
       case "command":
         item.command.run(workspace, props.onFocusChanged);
+        break;
+      case "plugin":
+        workspace.closePalette(false);
+        // Command failures are isolated and reported to kernel diagnostics.
+        void workspace.plugins.kernel.runCommand(item.commandId);
         break;
       case "snippet":
         openSnippetForm(item.snippet);

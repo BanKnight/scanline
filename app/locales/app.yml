@@ -388,6 +388,14 @@ palette.sectionCommands:
   en: Commands
   zh-CN: 命令
 
+palette.sectionPlugins:
+  en: Plugin commands
+  zh-CN: 插件命令
+
+palette.pluginCommand:
+  en: Plugin · %{owner}
+  zh-CN: 插件 · %{owner}
+
 palette.sectionSnippets:
   en: Snippets
   zh-CN: 片段

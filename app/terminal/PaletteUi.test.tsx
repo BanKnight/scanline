@@ -23,6 +23,7 @@ test("Ctrl+K lists sections, runs commands and closes back to the focused pane",
   await app.waitUntil(() => app.shows("id:palette"), { timeout: 5000 });
   expect(app.shows("id:palette-header-ai")).toBe(true);
   expect(app.shows("id:palette-header-commands")).toBe(true);
+  expect(app.shows("id:palette-header-plugins")).toBe(false);
   expect(app.shows("id:palette-header-snippets")).toBe(true);
   expect(texts(app)).toContain("Commands");
   expect(texts(app)).toContain("Snippets");
@@ -465,4 +466,49 @@ test("AI run reports a clear-prompt error while the prompt has text", async () =
     "clear the prompt",
   );
   expect(texts(app)).not.toContain("NL_GATED_42");
+});
+
+test("plugin commands appear in the palette, filter and run through the kernel", async () => {
+  const app = await open("./PluginPaletteFixture.tsx", DESKTOP);
+  await app.waitUntil(() => app.texts().includes("Running"), { timeout: 10000 });
+
+  await app.keyboard.press("mod+k");
+  await app.waitUntil(() => app.shows("id:palette"), { timeout: 5000 });
+  expect(app.shows("id:palette-header-plugins")).toBe(true);
+  await app.waitUntil(() => app.shows("id:palette-row-plugin-demo-hello"), {
+    timeout: 5000,
+  });
+  // The plugin title is sanitized before display; the owner labels the row.
+  expect(app.texts("id:palette-row-plugin-demo-hello").join("")).toContain(
+    "Plugin hello",
+  );
+  expect(app.texts("id:palette-row-plugin-demo-hello").join("")).not.toContain(
+    "\u0007",
+  );
+  expect(app.texts("id:palette-row-plugin-demo-hello").join("")).toContain(
+    "Plugin · demo",
+  );
+
+  // Search matches title, id and owner; a mismatching query hides the row.
+  await app.type("id:palette-input", "demo");
+  await app.waitUntil(() => app.shows("id:palette-row-plugin-demo-hello"), {
+    timeout: 5000,
+  });
+  await app.type("id:palette-input", "zzz-no-match");
+  await app.waitUntil(() => !app.shows("id:palette-row-plugin-demo-hello"), {
+    timeout: 5000,
+  });
+  await app.press("id:palette-close");
+  await app.waitUntil(() => !app.shows("id:palette"), { timeout: 5000 });
+  await app.keyboard.press("mod+k");
+  await app.waitUntil(() => app.shows("id:palette"), { timeout: 5000 });
+  await app.type("id:palette-input", "plugin hello");
+  await app.waitUntil(() => app.shows("id:palette-row-plugin-demo-hello"), {
+    timeout: 5000,
+  });
+
+  // Running closes the palette and invokes the registered handler.
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => app.shows("id:terminal-2"), { timeout: 5000 });
+  expect(app.shows("id:palette")).toBe(false);
 });

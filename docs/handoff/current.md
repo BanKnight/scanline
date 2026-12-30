@@ -1,20 +1,21 @@
 # 当前状态（current.md — 滚动更新）
 
-> 最后更新：2026-12-30（Android §7.6 `[keybar]` 键位集 TOML 配置与实时生效；`nsh check`/`nsh build`/`nsh test` 227 项通过，提交推送 `main`；GTK 截图仍因本机 rustc SIGSEGV 未刷新）
+> 最后更新：2026-12-30（特性 29 插件命令接入命令面板；`nsh check`/`nsh build`/`nsh test` 228 项通过，提交推送 `main`；GTK 截图仍因本机 rustc SIGSEGV 未刷新）
 
 ## 一句话状态
 
-M1、M2 Alpha B、M3 Alpha C、M4 Beta 特性 20/21/23、48px 活动栏与三目标视图、平台铺开首批、Android §7.6 容器、移动命令面板底部 sheet + Web 信任/审计持久化、特性 29 首批插件宿主内核，以及本批 **Android §7.6 键位集 TOML 配置** 已落地 `main`：
+M1、M2 Alpha B、M3 Alpha C、M4 Beta 特性 20/21/23、48px 活动栏与三目标视图、平台铺开首批、Android §7.6 容器与 `[keybar]` 配置、移动命令面板底部 sheet + Web 信任/审计持久化、特性 29 首批插件宿主内核，以及本批 **特性 29 插件命令接入命令面板** 已落地 `main`：
 
-- **键位集配置**：`app/settings/config.ts` 新增 `KeybarKeyId`/`KEYBAR_KEY_IDS`/`KeybarConfig`/`DEFAULT_KEYBAR_CONFIG` 与 `AppConfig.keybar`，解析 `[keybar]` 的 `visible` 与 `keys`（单行字符串数组 1..12、去重、已知九键 id，错误报 `keybar.visible`/`keybar.keys` 行号）；`mergeConfig` 复制 keys；`runtime.ts` `sameConfig` 并入热重载；`MobileKeyBar` 用 `touchKeysFor` 按配置排序/过滤并空集回退默认九键，接收 `config` Accessor；`TerminalScreen` 在 `visible=false` 时隐藏键位栏并释放 34px。
-- **测试**：`settings/Config.test.tsx` 新增 2 项、`terminal/MobileLayout.test.tsx` 新增 2 项（含 `terminal/KeybarFixture.tsx` 配置注入夹具）；全量 `nsh test` **227 项（226 通过 + 1 跳过 release 延迟基准）**。
+- **插件命令接入命令面板**：`app/terminal/Palette.tsx` 新增 `plugin` item 与 Plugin commands 分组，读取 `workspace.plugins.kernel.listCommands()`；标题净化/空标题回退 id，副标题 `Plugin · <owner>`，按标题/id/owner 过滤；Enter 关闭面板后 `void kernel.runCommand(id)`（失败隔离诊断）。`locales/app.yml` 新增 `palette.sectionPlugins`/`palette.pluginCommand`；`terminal/PluginPaletteFixture.tsx` 夹具与 `PaletteUi.test.tsx` 新增 1 项。
+- **测试**：全量 `nsh test` **228 项（227 通过 + 1 跳过 release 延迟基准）**；`nsh build` 579.8 KB js / 1.6 MB bytecode / 25 assets。
 
 ## 本 session 焦点
 
-- 实现 `[keybar]` TOML 配置解析/合并/热重载与移动键位栏实时重排/隐藏；全量门禁；文档同步（README/STATUS/GTD/changelog/handoff）；提交推送 `main`。
+- 特性 29 命令贡献接入命令面板（Palette 分组/过滤/执行、标题净化、locale、夹具与 UI 测试）；全量门禁；文档同步；提交推送 `main`。（同 session 前一批：`[keybar]` TOML 配置，commit `f201515`。）
 
 ## 关键决策 / 限制
 
+- 插件命令：`Palette` 打开时读取 `listCommands()` 快照，不订阅内核注册变更（当前扩展仅启动期加载；动态安装/卸载刷新随扩展加载批次）；UI slot / events / settings 贡献尚未消费。
 - `[keybar]` 小节：`visible` 布尔默认 `true`；`keys` 单行字符串数组 1..12 项、去重、仅九键 id（`esc`/`ctrl`/`tab`/`left`/`up`/`down`/`right`/`minus`/`pipe`），空集报错；未知子 key 忽略；不支持多行 TOML 数组。
 - 键位栏隐藏时终端区与 FAB 占满腾出的 34px（FAB 仍相对终端区底部定位）；`touchKeysFor` 对程序化空/未知输入回退默认九键。
 - 仍未做：物理键盘接入自动隐藏键位栏（NSH 无检测 API）、键位集编辑器 push 页与写回 TOML（需 `nsh.json` `fs.write` 与安全写回）、双击 Tab 返回/长按/边缘滑返手势；vi 预设/自定义键定义未定案；Web 块历史持久化与远程会话；iOS §7.0。
@@ -22,7 +23,7 @@ M1、M2 Alpha B、M3 Alpha C、M4 Beta 特性 20/21/23、48px 活动栏与三目
 
 ## 进度
 
-- **已完成**：`[keybar]` TOML 配置与键位栏实时重排/隐藏（含测试与夹具）；全量门禁；文档同步；commit/push `main`。
+- **已完成**：特性 29 插件命令接入命令面板（含夹具与 UI 测试）；此前 `[keybar]` TOML 配置（commit `f201515`）；全量门禁；文档同步；commit/push `main`。
 - **进行中**：无。
 - **待办**：见 `docs/gtd/next-actions.md`（平台铺开收尾：macOS/zsh、Android APK/真机与未映射细节、Web 远程会话/块历史持久化；特性 29 后续批次；活动栏后续：设置编辑/配置写能力、块历史持久化、主机库/密钥库特性 26）。
 
@@ -37,9 +38,9 @@ M1、M2 Alpha B、M3 Alpha C、M4 Beta 特性 20/21/23、48px 活动栏与三目
 
 ## 易丢的关键上下文
 
-- 本批修改 `app/settings/config.ts`、`app/settings/runtime.ts`、`app/terminal/MobileKeyBar.tsx`、`app/terminal/TerminalScreen.tsx`、`app/settings/Config.test.tsx`、`app/terminal/MobileLayout.test.tsx`；新增 `app/terminal/KeybarFixture.tsx`；文档 README/STATUS/GTD/changelog。
-- 关键导出：`KeybarKeyId`、`KEYBAR_KEY_IDS`、`KeybarConfig`、`DEFAULT_KEYBAR_CONFIG`、`AppConfig.keybar`、`touchKeysFor`；`MobileKeyBar` 需 `config: Accessor<AppConfig>`。
-- 测试夹具模式：`open("./KeybarFixture.tsx", ANDROID)`，`TerminalScreen config={config}` 跳过 `startSettings()` 监听，夹具按钮通过 `signal.set` 切换配置。
+- 本批修改 `app/terminal/Palette.tsx`、`app/locales/app.yml`、`app/terminal/PaletteUi.test.tsx`；新增 `app/terminal/PluginPaletteFixture.tsx`；文档 README/STATUS/GTD/changelog。
+- 测试夹具模式：`open("./PluginPaletteFixture.tsx", DESKTOP)`，夹具预注册 `demo` owner 的 `demo-hello` 命令；`app.type` 是向输入框追加，复用同一打开面板切换查询需先 close 再 `mod+k` 重置 query。
+- 关键 API：`kernel.listCommands()` 返回 `{id, owner, title}[]`；`kernel.runCommand(id, args?)` 异步返回 boolean；`palette-row-plugin-<commandId>` 为行 testID。
 
 ## 下一步
 
@@ -49,4 +50,4 @@ M1、M2 Alpha B、M3 Alpha C、M4 Beta 特性 20/21/23、48px 活动栏与三目
 4. 活动栏后续：设置页页内编辑（配置写能力）、块历史持久化、主机库/密钥库（特性 26）。
 5. 发布前再议：Windows 真机验收与打包、app id 定案。
 
-_最后更新：2026-12-30 · 触发原因：阶段收尾（键位集 TOML 配置完成，/handoff save）_
+_最后更新：2026-12-30 · 触发原因：阶段收尾（插件命令接入命令面板完成，/handoff save）_

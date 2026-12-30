@@ -3,6 +3,14 @@
 > 项目变更 / 交付 / 规则进化的**唯一流水账**（倒序追加）。
 > 当前状态快照见 [STATUS.md](STATUS.md)；待办见 [gtd/next-actions.md](gtd/next-actions.md)；会话交接见 [handoff/current.md](handoff/current.md)。
 
+## 2026-12-30 — 🧩 M4 特性 29：插件命令接入命令面板（Plugin commands）
+
+- **范围**：补齐特性 29 首批宿主内核遗留的「命令贡献渲染到命令面板」，让 `kernel.registerCommand` 注册的命令在 Ctrl+K 面板中可搜索、可执行；UI slot / events / settings 贡献仍待后续视图批次。
+- **实现**（`app/terminal/Palette.tsx`）：`PaletteItem` 新增 `plugin` 分支（`commandId` + `owner` 来源由内核提供）；构建分组时遍历 `workspace.plugins.kernel.listCommands()`，标题 `sanitizeInlineText(clipTextEnd(title, 120)).trim()` 且空标题回退 id，副标题 `palette.pluginCommand`（`Plugin · <owner>`），按标题/id/owner 大小写不敏感过滤；新增 `Plugin commands` 分组位于 Commands 之后、Snippets 之前。`activate` 关闭面板后 `void kernel.runCommand(id)`，异步失败由内核隔离为 `ERR_KERNEL_COMMAND_FAILED` 诊断并返回 false，不阻塞 UI。限制：面板打开期间不订阅内核注册变更（当前扩展仅启动期加载，动态安装/卸载刷新随扩展加载批次）。
+- **本地化**（`app/locales/app.yml`）：新增 `palette.sectionPlugins`（Commands/插件命令）与 `palette.pluginCommand`（`Plugin · %{owner}` / `插件 · %{owner}`）。
+- **测试**：新增 `app/terminal/PluginPaletteFixture.tsx`（注入 workspace、`demo` owner 注册带控制字符标题的 `demo-hello` 命令）；`terminal/PaletteUi.test.tsx` 新增 1 项（分组展示、标题净化、owner 副标题、按 owner/标题过滤、Enter 运行打开新标签并关闭面板），并在 AiFixture 用例断言无插件命令时分组隐藏。全量 `nsh check` 通过、`nsh build` 无 warning（579.8 KB js / 1.6 MB bytecode / 25 assets）、`nsh test` **228 项（227 通过 + 1 跳过 release 延迟基准）**。
+- **文档**：`app/README.md`（命令面板与插件宿主内核章节）、`docs/STATUS.md`、`docs/gtd/next-actions.md`、`docs/handoff/current.md`。
+
 ## 2026-12-30 — ⌨️ M4 平台铺开：Android §7.6 键位集 TOML 配置（`[keybar]`）
 
 - **范围**：补齐 Android §7.6 键位集配置读取与实时生效（键位集编辑器 push 页与写回 TOML 仍待配置写能力）；开发期直接 `main` 开发、验证后提交推送。

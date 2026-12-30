@@ -32,7 +32,7 @@ ext/scanline-native/    Rust nshm：Pty（spawn / nextOutput / waitExit / write 
 . "$HOME/.cargo/env"
 nsh check                    # cargo check + TypeScript 类型检查（唯一类型门）
 nsh build                    # 打包 App.tsx；unknown class / 未文档化导出会告警
-nsh test                     # Rust 单测 + *.test.tsx（headless）；当前 191 项（190 通过 + 1 跳过基准）
+nsh test                     # Rust 单测 + *.test.tsx（headless）；当前 228 项（227 通过 + 1 跳过基准）
 xvfb-run -a nsh test --target linux --headless   # Linux 无头 GTK 截图/交互验证
 nsh run                      # 本机桌面后端；--target linux / macos / windows
 nsh package --target windows # 或 linux / macos（发布前按平台处理）
@@ -426,7 +426,10 @@ OpenAI `Authorization: Bearer`；Anthropic `x-api-key` + `anthropic-version: 202
   AI 自然语言生成行固定在首位（空 query 也常驻显示；未配置时引导，已配置时调用 `buildNlCommandMessages`
   得到单条命令预览，显示来源与模型；Insert 只放入提示符，Run… 走粘贴/命令确认浮层），其后是
   Commands（内置：New terminal tab `mod+t`、Split right `mod+\`、Split down `mod+shift+\`、Command blocks、
-  Search terminal `mod+f`，定义在 `commands.ts`，形状与未来插件命令注册一致）、Snippets（最多显示 12 个，
+  Search terminal `mod+f`，定义在 `commands.ts`）、Plugin commands（来自 `workspace.plugins.kernel.listCommands()`：
+  标题经 `sanitizeInlineText` 清洗、空标题回退 id，副标题标明 `Plugin · <owner>`，按标题/id/owner 过滤；Enter 关闭面板后
+  `void kernel.runCommand(id)`，失败由内核隔离并写入诊断；面板打开期间不订阅内核变更，当前扩展仅在启动期加载，动态
+  安装/卸载后的刷新待扩展加载批次）、Snippets（最多显示 12 个，
   `renderSnippet` 参数化；带参数片段进入表单，实时预览，空参数禁用插入；生成的命令上限
   `MAX_PALETTE_COMMAND_CHARS = 1024`，超限显示 `palette.insertInvalid`）、最近 Blocks（最多 8 个，按当前
   查询过滤；Enter 打开命令块抽屉）。query 非空且命中具体命令/片段/块时默认选中首个命中项，否则选中顶部 AI 行；
@@ -598,9 +601,9 @@ Agent 分屏只**承载**第三方 CLI（Claude Code / Codex CLI），不做自�
   回落）；`.visual/
   AgentPaneApp.tsx` 与 `AgentRadarApp.tsx` 为截图夹具；`current-agent-pane.png` / `current-agent-radar.png`。
 
-## 插件宿主内核（M4 特性 29，首批）
+## 插件宿主内核（M4 特性 29）
 
-按 [ADR 0001](../docs/decisions/0001-plugin-architecture.md) / [ADR 0002](../docs/decisions/0002-plugin-host-contract.md) 落地的 TSX 侧宿主 registry 与公共扩展 API。**同 VM 信任模型**：`owner` 只是归属与诊断标签，不是安全边界；敏感业务授权必须在宿主 API 层逐次判定（首批尚未暴露敏感能力）。当前仅提供内核与测试，尚未接入既有第一方视图/命令面板（下一批接入）。
+按 [ADR 0001](../docs/decisions/0001-plugin-architecture.md) / [ADR 0002](../docs/decisions/0002-plugin-host-contract.md) 落地的 TSX 侧宿主 registry 与公共扩展 API。**同 VM 信任模型**：`owner` 只是归属与诊断标签，不是安全边界；敏感业务授权必须在宿主 API 层逐次判定（当前尚未暴露敏感能力）。命令贡献已接入命令面板；UI slot / events / settings 贡献仍待视图与扩展加载批次消费。
 
 - **`kernel/registry.ts`**：
   - `PluginKernel` 维护 loaded owner 集合（`syncOwners` 校验/去重/上限 `KERNEL_LIMITS.maxOwners = 32`，移除的 owner 自动回滚并清理 settings）、per-owner ledger、command / UI slot / event listener / settings 注册表与有界诊断（200 条、去除控制字符、300 字符截断）。
@@ -614,7 +617,7 @@ Agent 分屏只**承载**第三方 CLI（Claude Code / Codex CLI），不做自�
 - **`kernel/hostApi.ts`**：
   - `createExtensionApi(kernel)` 返回冻结的共享 `ExtensionApi`（`version = KERNEL_API_VERSION = 1`；命名空间 `commands.register`、`ui.slot`、`events.on`、`settings.{get,set,remove}`、`diagnostics.report`），按 ADR 0002 以 `register(owner, ...)` 自报并校验。
   - `LifecycleGate` 串行化 install/uninstall/enable/disable/reload；任务回调执行期间重入 `run` 立即以 `ERR_KERNEL_REENTRANT` reject。
-  - `TerminalWorkspace` 持有 `plugins: PluginHost`（`terminal/workspace.ts`），启动时预载受信任内置 `core` owner，`dispose()` 时释放；命令/UI 贡献尚未渲染到命令面板或视图。
+  - `TerminalWorkspace` 持有 `plugins: PluginHost`（`terminal/workspace.ts`），启动时预载受信任内置 `core` owner，`dispose()` 时释放；`Palette` 的 Plugin commands 分组读取 `kernel.listCommands()` 并执行 `kernel.runCommand()`；UI slot 贡献尚未渲染到视图。
   - `PluginHost`：持有 `kernel` + 单一 `api`；`syncOwners` 对账 loaded 集合；`activate(owner, activate)` 在 gate 内激活，返回 cleanup disposer（可选），抛错时清理残留注册、移除 owner、诊断 `ERR_KERNEL_ACTIVATE_FAILED` 并返回 `false`（不阻塞宿主/终端启动）；已激活 owner 重复激活被拒绝（`ERR_KERNEL_CONFLICT`）；`uninstall(owner)` 先跑 cleanup（异常记 `ERR_KERNEL_CLEANUP_FAILED`，不阻断回滚）再 `disposeOwner` 并移除 owner；`dispose()` 尽力调用 active owner 的 cleanup（异常同样记诊断）后清空内核。
 - **测试**：`kernel/Kernel.test.tsx` 18 项（owner 校验/上限/对账、未知 owner 诊断、command 注册/执行/失败隔离/disposer、冲突与 trusted 替换恢复、command/UI/listener/settings 上限、UI slot 排序与跨 slot 独立 id、事件同步/异步错误隔离、settings 命名空间/上限/清理/keepSettings/总值上限、host 激活回滚/uninstall/重复激活/dispose cleanup、LifecycleGate 串行/重入、cleanup 异常不阻断回滚、共享冻结 API、诊断有界净化与 snapshot、kernel dispose 后重建、workspace 持有/释放 host 与未知第三方 owner）。
 - **未做 / 下一批**：组合内核 Cordis `service/inject/effects`、themes/sessions/terminals/transports/blocks/ai/trust/audit 等命名空间、业务授权与审计事件接入、扩展宿主加载/禁用/重载 UI 与安全模式、`nshpkg` 安装/签名与 `updates::extensions_to_run` 启动路径、既有第一方功能迁移到公开 API。
