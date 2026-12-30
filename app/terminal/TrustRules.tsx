@@ -75,6 +75,7 @@ export function TrustRules(props: TrustRulesProps) {
   const workspace = props.workspace;
   const compact = computed(() => horizontalSizeClass() === "compact");
   const mobile = isMobilePlatform();
+  const web = platform.os === "web";
   const rules = computed(() => workspace.trustRules());
   const draft = signal<RuleDraft | null>(null);
   const error = signal<TrustRuleError | "">("");
@@ -246,13 +247,24 @@ export function TrustRules(props: TrustRulesProps) {
           </Text>
         </View>
 
-        <If when={platform.os === "web"}>
+        <If when={workspace.trustStorageFailed()}>
           <View
             class="mt-2 rounded-(--r-input) border border-warning/35 bg-warning/10 px-3.5 py-2.5"
-            testID="trust-rules-web-note"
+            testID="trust-rules-storage-warning"
           >
             <Text class="text-(length:--text-footnote) text-warning-text">
-              {t("rules.webMemoryNote")}
+              {t("rules.storageFailed")}
+            </Text>
+          </View>
+        </If>
+
+        <If when={web}>
+          <View
+            class="mt-2 rounded-(--r-input) border border-sep bg-card px-3.5 py-2.5"
+            testID="trust-rules-web-note"
+          >
+            <Text class="text-(length:--text-footnote) text-ink-2">
+              {t("rules.webStorageNote")}
             </Text>
           </View>
         </If>

@@ -2,6 +2,7 @@ import { Button as BaseButton } from "nsh/base";
 import { computed } from "nsh";
 
 import { Icon, type IconName, type IconTone } from "./Icon";
+import { isMobilePlatform } from "./platform";
 
 export type IconButtonVariant = "ghost" | "secondary" | "term-ghost";
 export type IconButtonSize = "xs" | "sm" | "md" | "lg";
@@ -18,6 +19,8 @@ export interface IconButtonProps {
   /** Edge length; defaults to `md` (32pt). */
   size?: IconButtonSize;
   disabled?: boolean;
+  /** Force the 44px touch target (also automatic on mobile). */
+  touch?: boolean;
   onPress?: () => void;
   testID?: string;
 }
@@ -39,6 +42,7 @@ const SIZE: Record<IconButtonSize, { root: string; icon: number }> = {
 export function IconButton(props: IconButtonProps) {
   const size = computed(() => SIZE[props.size ?? "md"]);
   const variant = computed(() => VARIANT[props.variant ?? "ghost"]);
+  const touch = props.touch === true || isMobilePlatform();
   return (
     <BaseButton
       accessibilityLabel={props.label}
@@ -46,9 +50,9 @@ export function IconButton(props: IconButtonProps) {
       disabled={props.disabled}
       onPress={props.onPress}
       testID={props.testID}
-      class={`items-center justify-center transition-[background-color,border-color,opacity,transform] duration-[120ms] focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-base active:scale-95 disabled:opacity-40 motion-reduce:transition-none motion-reduce:active:scale-100 ${size().root} ${variant().root}`}
+      class={`items-center justify-center transition-[background-color,border-color,opacity,transform] duration-[120ms] focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-base active:scale-95 disabled:opacity-40 motion-reduce:transition-none motion-reduce:active:scale-100 ${touch ? "size-11" : size().root} ${variant().root}`}
     >
-      <Icon name={props.icon} size={size().icon} tone={variant().tone} />
+      <Icon name={props.icon} size={touch ? 18 : size().icon} tone={variant().tone} />
     </BaseButton>
   );
 }

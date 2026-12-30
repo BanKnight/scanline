@@ -1,6 +1,5 @@
 import { Clipboard, signal } from "nsh";
 import type { DockAreaLayout } from "nsh/base";
-import { TrustStore } from "scanline-native";
 
 import { aiProviderName, chatComplete, isLocalAiConfig, resolveAi } from "../ai/client";
 import {
@@ -46,6 +45,7 @@ import {
   type SearchMatch,
 } from "./search";
 import { TerminalSession } from "./session";
+import { defaultTrustPersistence } from "./trustStorage";
 import {
   allowlistPatternForCommand,
   analyzeCommand,
@@ -186,16 +186,29 @@ export interface BlockDetailTarget {
   blockId: number;
 }
 
-/** Storage seam for trust rules and the audit log (tests inject memory). */
+/**
+ * Storage seam for trust rules and the audit log (tests inject memory).
+ * Reads may be async (NSH Storage on web); the workspace applies them when
+ * they resolve and merges them with changes made meanwhile. A backend that
+ * can observe changes from another tab (web Storage) also implements
+ * `subscribe`, so a revoked rule is applied instead of being revived by a
+ * stale tab's next flush.
+ */
 export interface TrustPersistence {
-  read(name: string): string | null;
+  read(name: string): string | null | Promise<string | null>;
   write(name: string, content: string): string | null | Promise<string | null>;
+  subscribe?(
+    listener: (name: string, content: string | null) => void,
+  ): () => void;
 }
 
-const NATIVE_TRUST_PERSISTENCE: TrustPersistence = {
-  read: (name) => TrustStore.read(name),
-  write: (name, content) => TrustStore.write(name, content),
-};
+function isPromiseLike<T>(value: T | Promise<T>): value is Promise<T> {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof (value as PromiseLike<T>).then === "function"
+  );
+}
 
 export interface TerminalWorkspaceOptions {
   /** Overrides the native TrustStore (tests); `null` disables persistence. */
@@ -266,6 +279,8 @@ export class TerminalWorkspace {
   readonly settingsGroup = signal<SettingsGroupId | "">("");
   /** Trust toast shown after allowlist/export/restore. */
   readonly trustToast = signal<TrustToast | null>(null);
+  /** True when trust persistence failed; changes stay in memory only. */
+  readonly trustStorageFailed = signal(false);
   /** Whether the cross-session Agent activity radar overlay is open. */
   readonly agentRadarOpen = signal(false);
   /** Today's reported agent token usage (resets on the local calendar day). */
@@ -288,8 +303,11 @@ export class TerminalWorkspace {
   private ruleSeq = 0;
   private trustToastTimer: ReturnType<typeof setTimeout> | null = null;
   private trustPersistTimer: ReturnType<typeof setTimeout> | null = null;
+  private unsubscribeTrust: (() => void) | null = null;
   private rulesDirty = false;
   private auditDirty = false;
+  private rulesModified = false;
+  private auditModified = false;
   private tokensDay = localDayKey(Date.now());
 
   private readonly sessions = new Map<string, TerminalSession>();
@@ -319,7 +337,7 @@ export class TerminalWorkspace {
   constructor(options: TerminalWorkspaceOptions = {}) {
     this.trustPersistence =
       options.trustPersistence === undefined
-        ? NATIVE_TRUST_PERSISTENCE
+        ? defaultTrustPersistence()
         : options.trustPersistence;
     const sessionId = this.createSession();
     const panelId = this.mintPanelId();
@@ -329,6 +347,7 @@ export class TerminalWorkspace {
     });
     this.focusedPanel.set(panelId);
     this.loadTrust();
+    this.subscribeTrust();
   }
 
   sessionFor(panelId: string): TerminalSession | undefined {
@@ -1108,25 +1127,143 @@ export class TerminalWorkspace {
 
   private loadTrust() {
     if (this.trustPersistence === null) return;
-    let rulesText: string | null = null;
-    let auditText: string | null = null;
+    let rulesText: string | null | Promise<string | null> = null;
+    let auditText: string | null | Promise<string | null> = null;
     try {
       rulesText = this.trustPersistence.read("rules.json");
     } catch {
       // A broken or unreadable store falls back to defaults; the next write
       // replaces the file atomically.
+      this.trustStorageFailed.set(true);
     }
     try {
       auditText = this.trustPersistence.read("audit.json");
     } catch {
       // Same fallback for the audit log.
+      this.trustStorageFailed.set(true);
     }
-    const rules = parseRules(rulesText);
-    const events = parseAudit(auditText);
-    this.trustRules.set(rules);
-    this.auditEvents.set(events);
-    for (const rule of rules) this.noteRuleId(rule.id);
-    for (const event of events) this.noteAuditId(event.id);
+    if (isPromiseLike(rulesText)) {
+      void Promise.resolve(rulesText).then(
+        (text) => this.applyLoadedRules(text),
+        () => {
+          // Read failure keeps the defaults and tells the user.
+          this.trustStorageFailed.set(true);
+        },
+      );
+    } else {
+      this.applyLoadedRules(rulesText);
+    }
+    if (isPromiseLike(auditText)) {
+      void Promise.resolve(auditText).then(
+        (text) => this.applyLoadedAudit(text),
+        () => {
+          this.trustStorageFailed.set(true);
+        },
+      );
+    } else {
+      this.applyLoadedAudit(auditText);
+    }
+  }
+
+  private subscribeTrust() {
+    const persistence = this.trustPersistence;
+    if (persistence === null || persistence.subscribe === undefined) return;
+    try {
+      this.unsubscribeTrust = persistence.subscribe((name, content) => {
+        this.applyExternalTrust(name, content);
+      });
+    } catch {
+      this.trustStorageFailed.set(true);
+    }
+  }
+
+  /** Another tab or window changed or cleared a trust file: apply it. */
+  private applyExternalTrust(name: string, content: string | null) {
+    if (this.disposed) return;
+    if (name === "rules.json") {
+      const rules = parseRules(content);
+      this.rulesDirty = false;
+      this.trustRules.set(rules);
+      for (const rule of rules) this.noteRuleId(rule.id);
+    } else if (name === "audit.json") {
+      const events = parseAudit(content);
+      this.auditDirty = false;
+      this.auditEvents.set(events);
+      for (const event of events) this.noteAuditId(event.id);
+    }
+  }
+
+  private applyLoadedRules(text: string | null) {
+    if (this.disposed) return;
+    const rules = parseRules(text);
+    if (!this.rulesModified) {
+      this.trustRules.set(rules);
+      for (const rule of rules) this.noteRuleId(rule.id);
+      return;
+    }
+    // Rules were changed before the async read resolved: keep the user's
+    // changes and merge any stored rules that do not conflict (deduped by
+    // scope + pattern; a colliding id is renumbered).
+    if (rules.length === 0) return;
+    const current = this.trustRules();
+    const seen = new Set(
+      current.map((rule) => `${rule.scope}\u0000${rule.pattern}`),
+    );
+    const usedIds = new Set(current.map((rule) => rule.id));
+    const additions: TrustRule[] = [];
+    for (const rule of rules) {
+      const key = `${rule.scope}\u0000${rule.pattern}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const copy = usedIds.has(rule.id)
+        ? { ...rule, id: this.uniqueRuleId(usedIds) }
+        : rule;
+      usedIds.add(copy.id);
+      additions.push(copy);
+    }
+    if (additions.length === 0) return;
+    const merged = [...additions, ...current];
+    this.trustRules.set(merged);
+    for (const rule of merged) this.noteRuleId(rule.id);
+    this.rulesDirty = true;
+    this.scheduleTrustPersist();
+  }
+
+  private uniqueRuleId(used: Set<string>): string {
+    let max = 0;
+    for (const id of used) {
+      const match = /^r(\d+)$/.exec(id);
+      if (match !== null) max = Math.max(max, Number(match[1]));
+    }
+    let value = max + 1;
+    while (used.has(`r${value}`)) value += 1;
+    return `r${value}`;
+  }
+
+  private applyLoadedAudit(text: string | null) {
+    if (this.disposed) return;
+    const events = parseAudit(text);
+    if (!this.auditModified) {
+      this.auditEvents.set(events);
+      for (const event of events) this.noteAuditId(event.id);
+      return;
+    }
+    // Audit events were recorded before the async read resolved: keep both
+    // sets (deduped by id) and retain the newest bounded window.
+    if (events.length === 0) return;
+    const current = this.auditEvents();
+    const ids = new Set(current.map((event) => event.id));
+    const additions = events.filter((event) => !ids.has(event.id));
+    if (additions.length === 0) return;
+    const combined = [...additions, ...current];
+    const merged =
+      combined.length > MAX_AUDIT_EVENTS
+        ? combined.slice(combined.length - MAX_AUDIT_EVENTS)
+        : combined;
+    this.auditEvents.set(merged);
+    for (const event of merged) this.noteAuditId(event.id);
+    this.auditDirty = true;
+    this.scheduleTrustPersist();
   }
 
   private noteRuleId(id: string) {
@@ -1157,12 +1294,14 @@ export class TerminalWorkspace {
 
   private persistRules() {
     if (this.trustPersistence === null) return;
+    this.rulesModified = true;
     this.rulesDirty = true;
     this.scheduleTrustPersist();
   }
 
   private persistAudit() {
     if (this.trustPersistence === null) return;
+    this.auditModified = true;
     this.auditDirty = true;
     this.scheduleTrustPersist();
   }
@@ -1179,16 +1318,22 @@ export class TerminalWorkspace {
     if (this.trustPersistence === null) return;
     try {
       const result = this.trustPersistence.write(name, content);
-      if (
-        typeof result === "object" &&
-        result !== null &&
-        typeof (result as PromiseLike<unknown>).then === "function"
-      ) {
-        void (result as PromiseLike<unknown>).then(undefined, onFailure);
+      if (isPromiseLike(result)) {
+        void Promise.resolve(result).then(
+          () => this.trustStorageFailed.set(false),
+          () => {
+            this.trustStorageFailed.set(true);
+            onFailure();
+          },
+        );
+      } else {
+        this.trustStorageFailed.set(false);
       }
     } catch {
       // Persistence failures must never break the approval flow; the rules
-      // and audit stay active in memory and stay dirty for the next flush.
+      // and audit stay active in memory and stay dirty for the next flush,
+      // and the rules view surfaces that they are memory-only.
+      this.trustStorageFailed.set(true);
       onFailure();
     }
   }
@@ -2289,6 +2434,14 @@ export class TerminalWorkspace {
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
+    if (this.unsubscribeTrust !== null) {
+      try {
+        this.unsubscribeTrust();
+      } catch {
+        // The backend is gone; nothing left to unsubscribe from.
+      }
+      this.unsubscribeTrust = null;
+    }
     this.flushTrust();
     this.clearSearchTimer();
     this.searchSeq += 1;

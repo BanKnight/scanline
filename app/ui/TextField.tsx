@@ -21,21 +21,23 @@ export interface TextFieldProps {
   onSubmit?: () => void;
   testID?: string;
   class?: string;
-  /** Control height: `sm` (default 24) or `md` (agent pane input, 38). */
-  size?: "sm" | "md";
+  /** Control height: `sm` (default 24), `md` (agent pane input, 38) or `lg` (44 touch target). */
+  size?: "sm" | "md" | "lg";
 }
 
 /** Single-line styled text input; behavior comes from `nsh/base` Input. */
 export function TextField(props: TextFieldProps) {
   const root = computed(() =>
-    props.size === "md"
-      ? "h-[38px] flex-row items-center gap-2 rounded-(--r-input) bg-fill-input px-3"
-      : "h-(--control-sm) flex-row items-center gap-1.5 rounded-(--r-seg) bg-fill-input px-2.5",
+    props.size === "lg"
+      ? "h-11 flex-row items-center gap-2 rounded-(--r-input) bg-fill-input px-3"
+      : props.size === "md"
+        ? "h-[38px] flex-row items-center gap-2 rounded-(--r-input) bg-fill-input px-3"
+        : "h-(--control-sm) flex-row items-center gap-1.5 rounded-(--r-seg) bg-fill-input px-2.5",
   );
   return (
     <View class={`${root()} ${props.class ?? ""}`}>
       <If when={props.icon}>
-        {(name) => <Icon name={name()} size={14} tone="ink-3" />}
+        {(name) => <Icon name={name()} size={props.size === "lg" ? 16 : 14} tone="ink-3" />}
       </If>
       <Input
         value={props.value}

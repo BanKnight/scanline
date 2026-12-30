@@ -479,3 +479,46 @@ test("android container localizes the container in zh-CN", async () => {
   expect(app.accessibility("id:mobile-appbar-back")?.label).toBe("返回");
   expect(app.texts("id:mobile-appbar-title").join("")).toBe("AI");
 });
+
+test("android command palette opens as a bottom sheet with touch rows", async () => {
+  const app = await open("./../App.tsx", ANDROID);
+  await app.waitUntil(() => app.texts().includes("Running"), { timeout: 15000 });
+
+  await app.press("id:mobile-palette-fab");
+  await app.waitUntil(() => app.shows("id:palette-card"), { timeout: 5000 });
+  const card = app.layout("id:palette-card");
+  expect(card).not.toBe(null);
+  // The sheet is full-width and anchored to the bottom edge of the stage.
+  expect(card!.x).toBe(0);
+  expect(card!.width).toBe(390);
+  expect(card!.y).toBeGreaterThan(0);
+  expect(card!.y + card!.height).toBe(844);
+  expect(app.shows("id:palette")).toBe(true);
+
+  // The close button and result rows meet the 44px touch target.
+  const close = app.layout("id:palette-close");
+  expect(close).not.toBe(null);
+  expect(close!.width).toBe(44);
+  expect(close!.height).toBe(44);
+  await app.waitUntil(() => app.shows("id:palette-row-cmd-new-tab"), {
+    timeout: 5000,
+  });
+  const row = app.layout("id:palette-row-cmd-new-tab");
+  expect(row).not.toBe(null);
+  expect(row!.height).toBeGreaterThanOrEqual(44);
+
+  await app.press("id:palette-close");
+  await app.waitUntil(() => !app.shows("id:palette"), { timeout: 5000 });
+  expect(app.shows("id:terminal")).toBe(true);
+
+  // A command row runs from the sheet and closes it back to the new pane.
+  await app.press("id:mobile-palette-fab");
+  await app.waitUntil(() => app.shows("id:palette-row-cmd-new-tab"), {
+    timeout: 5000,
+  });
+  await app.press("id:palette-row-cmd-new-tab");
+  await app.waitUntil(
+    () => app.shows("id:terminal-2") && !app.shows("id:palette"),
+    { timeout: 5000 },
+  );
+});

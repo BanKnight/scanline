@@ -53,9 +53,12 @@ Every value in `app/theme.json` maps to those tokens (or, for `appbar-h`/`tabbar
   `terminal/transport.ts` selects `WebTerminalTransport`, which throws the localized
   `terminal.webUnavailable` message and leaves the session failed with that message in the status
   bar; rail, history, settings and hosts views still work). On the web, `ShellIntegration` and
-  `TrustStore` file I/O return `null` (`Ok(None)`): trust rules and the audit log live in memory for
-  the session only and reset on reload; `TrustRules` shows a warning-styled banner
-  (`trust-rules-web-note`, `rules.webMemoryNote`) stating this. The **Android mobile
+  Rust `TrustStore` file I/O return `null` (`Ok(None)`); trust rules and the audit log persist
+  through NSH `Storage` instead (`terminal/trustStorage.ts`: keys `scanline.trust.rules.json` /
+  `scanline.trust.audit.json`, per-origin, 5 MB cap, 512 KiB per-file cap, plain text readable by
+  same-origin scripts; async reads applied after startup and merged with changes made meanwhile;
+  `Storage.on("change")` propagates other tabs' edits and `trustStorageFailed` surfaces failed
+  writes in `TrustRules`; a web note `trust-rules-web-note` states the site-storage boundary). The **Android mobile
   container** (design spec §7.6) switches when `platform.os === "android"` (`ui/platform.ts`
   `isMobilePlatform()`): `MobileAppBar` (`terminal/MobileAppBar.tsx`) renders the 56px app bar
   (left-aligned title = current session name on the terminal view or destination/settings-group
@@ -76,11 +79,13 @@ Every value in `app/theme.json` maps to those tokens (or, for `appbar-h`/`tabbar
   while keeping the Tab Bar visible and reachable (`push 保留 Tab Bar`). `HistoryView` hides its
   in-view title and uses 44px filter chips/card buttons on compact widths. Tokens `appbar-h` (56),
   `tabbar-h` (64), `keybar-h` (34), `keycap-w`/`keycap-h` (33/26) and `fab-size` (52) mirror the
-  prototype `.appbar` / `.tabbar` / key-bar / FAB CSS. Not yet mapped (see follow-ups): the mobile
-  command palette is still the top-anchored palette card rather than the `palette-mobile.html` bottom
-  sheet; auto-hiding the key bar for a physical keyboard, the keybar editor/TOML key set
-  (`keybar-editor-mobile.html`), double-tap Tab pop, long-press/swipe gestures, and iOS (§7.0 style
-  layer) are pending.
+  prototype `.appbar` / `.tabbar` / key-bar / FAB CSS. On mobile the command palette follows
+  `palette-mobile.html`: a full-width bottom sheet anchored to the stage bottom edge, 20px top
+  radius + top border (no side/bottom border), `px-3.5 pb-3.5 pt-3`, a 44px search field (`TextField
+  size="lg"`), 44px close button and 44px result rows, with the desktop `mod+k` chip and arrow-key
+  footer hint hidden. Not yet mapped (see follow-ups): auto-hiding the key bar for a physical
+  keyboard, the keybar editor/TOML key set (`keybar-editor-mobile.html`), double-tap Tab pop,
+  long-press/swipe gestures, and iOS (§7.0 style layer) are pending.
 - Language: every user-visible string comes from `locales/app.yml` through `nsh/i18n` `t()`; currently
   `en` and `zh-CN`, following the user's preferred languages (`setLocale` overrides). Brand names
   (`Scanline`, `Phosphor CRT` / `Amber CRT` / `Ice CRT`) and OS/PTY error text stay as returned.
@@ -335,7 +340,10 @@ The M3 surfaces extend the terminal chrome without replacing the design system: 
 - **Command palette (`terminal/Palette.tsx`)**: modal overlay over the focused pane, `absolute inset-0`
   centered with `px-3 pt-10`; scrim `token("term")` at 0.45; card `w-[640px] max-w-full` (compact `w-full`),
   `bg-elevated`, `sep` border, `r-btn` (14), `p-2`, `transition-[opacity,transform] duration-[120ms]`,
-  reduced-motion class. Top row: `TextField` with `command` icon (`fill-input`, `r-seg`,
+  reduced-motion class. On mobile (`isMobilePlatform()`) the overlay is `flex-col justify-end` and the card
+  is a full-width bottom sheet (`rounded-t-[20px]`, `border-t border-sep`, `px-3.5 pb-3.5 pt-3`; 20px is a
+  literal from `palette-mobile.html` — no radius token) with a 44px `TextField size="lg"` and 44px rows
+  (`min-h-[44px] px-3 py-2`); the `mod+k` chip and `palette.navigateHint` are hidden. Top row: `TextField` with `command` icon (`fill-input`, `r-seg`,
   `autoFocus`), `mod+k` keycap chip (`r-chip`), close `IconButton sm`. List: `Scroll` `max-h-[360px]` with
   AI pinned first (the NL row stays visible even with an empty query), then section headers Commands /
   Snippets / Blocks (`text-micro` 600 `ink-3`); rows `rounded-(--r-seg)` with icon, title (`text-caption`
@@ -567,7 +575,7 @@ request still passes the feature-20 trust gate. The surfaces follow the design a
 | AI explanation expand / collapse | Panel mounts/unmounts inside the block card; the card reflows in place; only the last card follows the drawer scroll end | instant (`If` + `onLayout`); inner buttons share `Button` transitions; reduced motion unaffected |
 | AI explain loading / done / error | Text, source line, error color and action rows swap in place; no crossfade | instant bindings; action buttons share `Button` transitions |
 | Ghost strip appear / dismiss | Full-width bottom strip appears/disappears in place as the tracked line changes; no layout animation | instant (`If`); pointer-events none; reduced motion unaffected |
-| Command palette open / close | Overlay and card mount/unmount in place; card carries opacity/transform transition | `transition-[opacity,transform] duration-[120ms]`, NSH default `ease-between`; `motion-reduce:transition-none` |
+| Command palette open / close | Overlay and card mount/unmount in place; card carries opacity/transform transition (on mobile the sheet mounts bottom-anchored full width) | `transition-[opacity,transform] duration-[120ms]`, NSH default `ease-between`; `motion-reduce:transition-none` |
 | Command palette row hover / selection | Background color crossfade on hover and selection; AI pinned row moves none | `transition-colors duration-[120ms]`; `motion-reduce:transition-none` |
 | Command palette AI request states | Loading, preview card and error text swap in place; buttons share `Button` transitions | instant bindings; no transition |
 | AI status bar chips | Provider/completion source text updates in place outside the live region | instant; no transition |
@@ -753,10 +761,13 @@ native `ShellIntegration` (no TSX `fs.write` capability).
   `icon.size-tab` is 24 and the prototype `.tbb` text is 10px/400), and `ink-3` for inactive items (no
   `ink-4`). On mobile `HistoryView` hides its in-view title (the app bar carries it), its filter chips
   and card actions use 44px targets, and `HostsView` hides its in-view header; the desktop layout is
-  unchanged. The mobile command palette remains the top-anchored card (not the `palette-mobile.html`
-  bottom sheet), and the key bar auto-hide on physical keyboard, key set editor/TOML config, and
-  touch gestures are not implemented. Web trust rules/audit are in-memory only (surfaced by the
-  `TrustRules` memory banner); iOS style layer is pending.
+  unchanged. The mobile command palette follows `palette-mobile.html` as a full-width bottom sheet
+  (20px top radius literal; 44px input/close/rows; desktop keycap and arrow-key hint hidden); the key
+  bar auto-hide on physical keyboard, key set editor/TOML config, and touch gestures are not
+  implemented. Native trust rules/audit use the Rust `TrustStore`; on the web they persist through
+  NSH `Storage` (`scanline.trust.*` keys, 5 MB cap, 512 KiB per file, plain site storage with a
+  `trust-rules-web-note` banner; cross-tab changes applied; failed writes show
+  `trust-rules-storage-warning`) — block history remains in-memory; iOS style layer is pending.
 - Activity rail & destinations (design spec §3): inactive items use `ink-3` because the prototype's
   `ink-4` has no `theme.json` token. `HistoryView` searches command/output/session title rather than
   working directory (captured blocks carry no cwd field) and covers only blocks of sessions alive in the

@@ -30,6 +30,7 @@ import {
 import { Button } from "../ui/Button";
 import { Icon, type IconName, type IconTone } from "../ui/Icon";
 import { IconButton } from "../ui/IconButton";
+import { isMobilePlatform } from "../ui/platform";
 import { TextField } from "../ui/TextField";
 import { aiErrorDetails, aiErrorMessage } from "./aiErrorText";
 import {
@@ -124,6 +125,7 @@ export interface PaletteProps {
 export function Palette(props: PaletteProps) {
   const workspace = props.workspace;
   const compact = computed(() => horizontalSizeClass() === "compact");
+  const mobile = isMobilePlatform();
   const query = signal("");
   const selected = signal(0);
   const snippetId = signal("");
@@ -617,7 +619,11 @@ export function Palette(props: PaletteProps) {
 
   return (
     <View
-      class="absolute inset-0 flex-col items-center px-3 pt-10"
+      class={
+        mobile
+          ? "absolute inset-0 flex-col justify-end"
+          : "absolute inset-0 flex-col items-center px-3 pt-10"
+      }
       testID="palette"
     >
       <View
@@ -628,7 +634,11 @@ export function Palette(props: PaletteProps) {
       <View
         role="dialog"
         accessibilityLabel={t("palette.title")}
-        class={`${compact() ? "w-full" : "w-[640px]"} max-w-full flex-col gap-2 rounded-(--r-btn) border border-sep bg-elevated p-2 transition-[opacity,transform] duration-[120ms] motion-reduce:transition-none`}
+        class={
+          mobile
+            ? "w-full max-w-full flex-col gap-2 rounded-t-[20px] border-t border-sep bg-elevated px-3.5 pb-3.5 pt-3 transition-[opacity,transform] duration-[120ms] motion-reduce:transition-none"
+            : `${compact() ? "w-full" : "w-[640px]"} max-w-full flex-col gap-2 rounded-(--r-btn) border border-sep bg-elevated p-2 transition-[opacity,transform] duration-[120ms] motion-reduce:transition-none`
+        }
         testID="palette-card"
       >
         <View class="flex-row items-center gap-2">
@@ -645,11 +655,14 @@ export function Palette(props: PaletteProps) {
             onChange={(value) => onQueryChange(value)}
             onSubmit={() => activateSelected()}
             testID="palette-input"
+            size={mobile ? "lg" : "sm"}
             class="flex-1 min-w-0"
           />
-          <Text class="shrink-0 rounded-(--r-chip) border border-sep bg-card px-1.5 py-0.5 text-(length:--text-micro) text-ink-3">
-            {keymap.label("mod+k")}
-          </Text>
+          <If when={!mobile}>
+            <Text class="shrink-0 rounded-(--r-chip) border border-sep bg-card px-1.5 py-0.5 text-(length:--text-micro) text-ink-3">
+              {keymap.label("mod+k")}
+            </Text>
+          </If>
           <IconButton
             icon="close"
             size="sm"
@@ -768,6 +781,7 @@ export function Palette(props: PaletteProps) {
                 <PaletteRowView
                   row={row}
                   selected={selectedSafe}
+                  mobile={mobile}
                   onActivate={activate}
                 />
               )}
@@ -864,9 +878,11 @@ export function Palette(props: PaletteProps) {
             </Text>
           </If>
           <View class="flex-row items-center justify-between gap-2 px-0.5 pt-0.5">
-            <Text class="text-(length:--text-micro) text-ink-3">
-              {t("palette.navigateHint")}
-            </Text>
+            <If when={!mobile}>
+              <Text class="text-(length:--text-micro) text-ink-3">
+                {t("palette.navigateHint")}
+              </Text>
+            </If>
             <Text
               class="truncate text-(length:--text-micro) text-ink-3"
               testID="palette-footer-ai"
@@ -883,6 +899,7 @@ export function Palette(props: PaletteProps) {
 interface PaletteRowViewProps {
   row: Accessor<PaletteRow>;
   selected: Accessor<number>;
+  mobile: boolean;
   onActivate: (item: PaletteItem) => void;
 }
 
@@ -927,11 +944,14 @@ function PaletteRowView(props: PaletteRowViewProps) {
     const current = item();
     return current !== null && current.kind === "ai" && current.guidance;
   });
-  const rowClass = computed(() =>
-    rowSelected()
-      ? "flex-row items-center gap-2 rounded-(--r-seg) border border-transparent bg-tint px-2 py-1.5"
-      : "flex-row items-center gap-2 rounded-(--r-seg) border border-transparent bg-transparent px-2 py-1.5 hover:bg-tint active:bg-fill-search transition-colors duration-[120ms] motion-reduce:transition-none",
-  );
+  const rowClass = computed(() => {
+    const base = props.mobile
+      ? "flex-row items-center gap-2 rounded-(--r-seg) border border-transparent min-h-[44px] px-3 py-2"
+      : "flex-row items-center gap-2 rounded-(--r-seg) border border-transparent px-2 py-1.5";
+    return rowSelected()
+      ? `${base} bg-tint`
+      : `${base} bg-transparent hover:bg-tint active:bg-fill-search transition-colors duration-[120ms] motion-reduce:transition-none`;
+  });
   const rowLabel = computed(() => {
     const current = item();
     if (current === null) return "";
@@ -948,7 +968,7 @@ function PaletteRowView(props: PaletteRowViewProps) {
     <View class="flex-col">
       <If when={!isItem()}>
         <Text
-          class="px-2 pb-0.5 pt-1.5 text-(length:--text-micro) font-semibold text-ink-3"
+          class={`${props.mobile ? "px-3 pb-1 pt-2" : "px-2 pb-0.5 pt-1.5"} text-(length:--text-micro) font-semibold text-ink-3`}
           testID={testId()}
         >
           {headerTitle()}

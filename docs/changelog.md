@@ -3,6 +3,23 @@
 > 项目变更 / 交付 / 规则进化的**唯一流水账**（倒序追加）。
 > 当前状态快照见 [STATUS.md](STATUS.md)；待办见 [gtd/next-actions.md](gtd/next-actions.md)；会话交接见 [handoff/current.md](handoff/current.md)。
 
+## 2026-12-30 — 📱 M4 第二步 移动命令面板底部 sheet + 🌐 Web 信任/审计持久化（NSH Storage）
+
+- **范围**：补齐 Android §7.6 移动命令面板底部 sheet（`palette-mobile.html`），并用 NSH `Storage` 为 Web 构建补上信任规则与审计日志的跨刷新持久化（此前 wasm 下 `TrustStore` 返回 `null`，仅内存并显示提示条）。按用户「所有里程碑连续推进、验证后提交推送 `main`」授权直接开发。
+- **移动命令面板底部 sheet**：
+  - `app/terminal/Palette.tsx`：`isMobilePlatform()` 时遮罩层 `flex-col justify-end`，卡片改为全宽底部 sheet（`w-full`、`rounded-t-[20px]`、`border-t border-sep`、`bg-elevated`、`px-3.5 pb-3.5 pt-3`）；搜索框 `TextField size="lg"`（44px）、关闭 `IconButton` 自动 44px、结果行 `min-h-[44px] px-3 py-2`、分组头 `px-3`；隐藏桌面 `mod+k` 键帽与 `palette.navigateHint`，保留 AI 状态 footer；点遮罩/关闭键/Esc 行为不变，命令行执行后仍关闭回终端/新窗格。
+  - `app/ui/IconButton.tsx`：新增可选 `touch`（移动端自动）→ `size-11`（44px）与 18px 图标；`app/ui/TextField.tsx`：新增 `size="lg"`（`h-11`、16px 图标），`sm`/`md` 不变。
+- **Web 信任/审计持久化**：
+  - `app/terminal/trustStorage.ts`（新）：`NATIVE_TRUST_PERSISTENCE`（原生 `TrustStore`）、`STORAGE_TRUST_PERSISTENCE`（NSH `Storage`，键前缀 `scanline.trust.`，校验 `<stem>.json` 名称、单文件 512 KiB 上限（与原生一致）、写入 `async` 返回 `null`、`subscribe` 经 `Storage.on("change")` 转发其他标签页对 `rules.json`/`audit.json` 的变更或清除（超限外部值忽略））、`defaultTrustPersistence()` 按 `platform.os === "web"` 选择；导出 `TRUST_STORAGE_PREFIX`/`MAX_TRUST_STORAGE_BYTES`。
+  - `app/terminal/workspace.ts`：`TrustPersistence` 增加可选 `subscribe`，`read` 返回类型放宽为 `string | null | Promise<string | null>`；`loadTrust` 处理同步/异步读（失败置 `trustStorageFailed`），`applyLoadedRules`/`applyLoadedAudit` 在启动期已被用户改动时按 scope+pattern/id 合并（不丢弃已持久化历史、冲突 id 重编号并回写）；`subscribeTrust` 应用他页变更（规则撤销/清除立即可见，且清掉本地 dirty）；写入失败置 `trustStorageFailed` 并保留 dirty，成功清除；`dispose` 退订；复用 `isPromiseLike`。
+  - `app/terminal/TrustRules.tsx` 与 `locales/app.yml`：去掉旧内存提示文案 `rules.webMemoryNote`，改为 `trust-rules-web-note` 站点存储说明（`rules.webStorageNote`：按站点共享 5 MB、同源脚本可读、清除站点数据移除）与 `trust-rules-storage-warning` 写失败警示（`rules.storageFailed`）。
+- **测试**：`app/terminal/MobileLayout.test.tsx` 新增 1 项（9 项）：移动命令面板经悬浮球打开、卡片贴底全宽（x=0/width=390/bottom=844）、关闭按钮 44×44、结果行 ≥44px、关闭回终端、命令行新建窗格；`app/terminal/TrustStorage.test.tsx`（新）7 项：异步存储加载规则/审计并推进 id、启动期规则改动与旧规则合并、启动期审计事件与旧历史合并、`dispose` 刷新异步写且新实例读回、跨标签页撤销立即应用且陈旧标签页不复活已撤销规则、写失败保留内存并置警示、`STORAGE_TRUST_PERSISTENCE` 经真实 NSH `Storage` 往返/非法名/512 KiB 上限。
+- **Reviewer**：security-reviewer 通过并提交 2 阻塞 + 3 建议，已全部修复（跨标签页 Store 变更未监听 → `subscribe` + 撤销传播测试；写失败/不可用无提示 → `trustStorageFailed` + 警示条 + 站点存储说明条；启动期异步读竞态丢弃旧数据 → 合并；Web 文件大小上限 512 KiB；文档补明文/同源可读/清除站点数据边界）。code-reviewer 与 design-reviewer 两次调用均因 API `unexpected EOF` 中止，未产出报告；已人工复核 diff（发现并修正 `TextField` `md` 图标尺寸意外从 14 变为 16 的问题）。
+- **门禁**：`nsh check` 通过；`nsh build` 无 warning（552.5 KB js / 1.5 MB bytecode / 25 assets）；`nsh test` **205 项（204 通过 + 1 跳过 release 延迟基准）**。GTK 截图仍因本机 rustc SIGSEGV 未刷新（桌面路径仅 Palette 桌面分支未变）。
+- **已知限制**：移动 sheet 顶部圆角 20px 为原型字面量（无 radius token）；Web 信任/审计存 `Storage`（按源、5 MB 配额、512 KiB/文件、明文可被同源脚本读取，非 0600 私有文件；审计非防篡改）；块历史仍未持久化；物理键盘隐藏键位栏、键位集编辑器/TOML、触控手势未做。
+- **文档同步**：`app/README.md`、`app/DESIGN.md`、`docs/STATUS.md`、`docs/gtd/next-actions.md`、`docs/handoff/current.md`。
+- **未改动**：`.zcode/workflows/uiux-regression-qa.dwf.ts`、`scanline-uiux/`、官方 `.claude/skills/nsh/`。
+
 ## 2026-12-30 — 📱 M4 第二步 Android §7.6 完整容器（TSX 可验证部分）
 
 - **范围**：在已落地的 Android chrome 骨架上补齐设计规格 §7.6 可由 TSX/headless 验证的完整移动容器：应用栏标题/返回/会话抽屉/窗格分屏菜单、隐藏桌面标签条与窗格工具条、52px FAB 与命令面板悬浮球、34px 触控键位栏、设置组列表 push、移动端触控目标与历史视图适配。按用户「所有里程碑连续推进、验证后提交推送 `main`」授权直接开发。

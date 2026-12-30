@@ -632,9 +632,13 @@ rules.guide:
   en: "Allowlists no longer only grow: rules can be deleted or edited — deleting one makes matching commands ask for approval again. Every hit is written to the audit trail and linked with its rule."
   zh-CN: "白名单「只进不出」到此为止：规则可删可改——删除后命中该命令恢复审批；每次命中都写入审计轨迹，与规则互链。"
 
-rules.webMemoryNote:
-  en: Rules and audit history stay in memory in the browser and reset when the page reloads.
-  zh-CN: 浏览器端的规则与审计记录仅保存在内存中，刷新页面后会重置。
+rules.webStorageNote:
+  en: Rules and audit history are saved in this browser's site storage (per site, shared 5 MB quota, readable by same-origin scripts); clearing site data removes them.
+  zh-CN: 规则与审计记录保存在当前浏览器的站点存储中（按站点共享 5 MB 配额，同源脚本可读取）；清除站点数据会将其移除。
+
+rules.storageFailed:
+  en: Trust data could not be saved to storage; changes stay in memory for this session only.
+  zh-CN: 信任数据无法保存到存储，改动仅保留在本次会话内存中。
 
 rules.section:
   en: Allowlist rules
