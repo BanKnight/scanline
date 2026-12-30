@@ -3,6 +3,18 @@
 > 项目变更 / 交付 / 规则进化的**唯一流水账**（倒序追加）。
 > 当前状态快照见 [STATUS.md](STATUS.md)；待办见 [gtd/next-actions.md](gtd/next-actions.md)；会话交接见 [handoff/current.md](handoff/current.md)。
 
+## 2026-12-30 — 🧰 M4 特性 29 第四批：扩展管理（enable / disable / reload / 安全模式）
+
+- **范围**：补齐宿主侧扩展目录与生命周期状态机，支持启用/禁用/重载/卸载与安全模式（ADR 0002 §2/§6）；NSH `Extensions` 磁盘加载、`nshpkg` 安装与插件管理 UI 仍待后续批次。
+- **`app/kernel/manager.ts`（新）**：
+  - `ExtensionManager` 持有 `PluginHost`，`register({ id, version?, trusted?, activate(api) })` 校验 id/activate/版本（净化截断 32 字符）、重复 `ERR_KERNEL_CONFLICT`、目录上限 `KERNEL_LIMITS.maxOwners = 32`（`ERR_KERNEL_LIMIT`）；`activate(api)` 接收单一共享 `ExtensionApi`，与 NSH `Extensions.activate(api)` 语义对齐。
+  - 状态 `disabled` / `running` / `failed` / `blocked`；`enable`（运行中幂等；失败回滚并记录净化后的 `ERR_KERNEL_ACTIVATE_FAILED` 消息，可重试）、`disable`（回滚效果/服务/注册并保留目录）、`reload`（回滚后重新激活）、`remove`（回滚并移出目录）。
+  - `setSafeMode(on)`：开启时卸载所有运行中的非 trusted 扩展并置 `blocked`（保留用户 `wanted` 意图），退出时自动重新激活被阻断且仍想启用的模块；trusted 内置模块不受影响；显式禁用（`wanted=false`）不因切换安全模式而改变；被阻断时 `enable`/`reload` 返回 `false` 并记 `ERR_KERNEL_SAFE_MODE` 诊断。
+  - `list()`/`status()` 返回 `{ id, version, trusted, state, error?, contributions: { commands, ui, diagnostics } }` 供未来插件管理 UI 使用；`dispose()` 清空目录并释放宿主。
+- **测试**：新增 `app/kernel/ExtensionManager.test.tsx` 5 项（目录校验/重复/上限、enable/disable/reload/remove 与 owner 生命周期及贡献计数、激活失败回滚与错误净化/重试、安全模式与 trusted/显式禁用/恢复、dispose 回滚）。全量 `nsh check` 通过、`nsh build` 无 warning（624.1 KB js / 1.7 MB bytecode / 25 assets）、`nsh test` **254 项（253 通过 + 1 跳过 release 延迟基准）**。
+- **已知限制**：模块由宿主侧 `register` 注入，尚未读取磁盘 NSH Extension（`updates::extensions_to_run`/`${dataDir}`）或 `nshpkg`；`reload` 经 `uninstall` 会清理该 owner 的授权策略（策略仅存内存）；无插件管理 UI。
+- **文档**：`app/README.md`、`docs/STATUS.md`、`docs/gtd/next-actions.md`、`docs/handoff/current.md`。
+
 ## 2026-12-30 — 🛡️ M4 特性 29 第三批：业务授权与审计原语
 
 - **范围**：按 [ADR 0002 §3](decisions/0002-plugin-host-contract.md) 补齐「敏感调用按 owner + 操作 + 资源检查并记录审计」的 TSX 宿主层原语；实际业务命名空间（sessions/terminals/… 的宿主操作）与审批/信任审计链路接入仍待后续批次。
