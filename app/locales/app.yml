@@ -1228,6 +1228,10 @@ settings.groupTerminal:
   en: Terminal
   zh-CN: 终端
 
+settings.keybar:
+  en: Key set
+  zh-CN: 键位集
+
 settings.groupAi:
   en: AI
   zh-CN: AI
@@ -1371,6 +1375,190 @@ keybar.minus:
 keybar.pipe:
   en: Pipe
   zh-CN: 竖线
+
+keybar.h:
+  en: h
+  zh-CN: h
+
+keybar.j:
+  en: j
+  zh-CN: j
+
+keybar.k:
+  en: k
+  zh-CN: k
+
+keybar.l:
+  en: l
+  zh-CN: l
+
+keybar.colon:
+  en: ":"
+  zh-CN: ":"
+
+keybar.slash:
+  en: "/"
+  zh-CN: "/"
+
+keybar.home:
+  en: Home
+  zh-CN: Home
+
+keybar.end:
+  en: End
+  zh-CN: End
+
+keybar.pgup:
+  en: PgUp
+  zh-CN: PgUp
+
+keybar.pgdn:
+  en: PgDn
+  zh-CN: PgDn
+
+keybar.editorTitle:
+  en: "Key set"
+  zh-CN: "键位集"
+
+keybar.preset:
+  en: "Preset"
+  zh-CN: "预设"
+
+keybar.presetDefault:
+  en: "Default"
+  zh-CN: "默认"
+
+keybar.presetVi:
+  en: "vi mode"
+  zh-CN: "vi 模式"
+
+keybar.presetCustom:
+  en: "Custom"
+  zh-CN: "自定义"
+
+keybar.preview:
+  en: "Live preview"
+  zh-CN: "实时预览"
+
+keybar.keys:
+  en: "Keys"
+  zh-CN: "键位"
+
+keybar.add:
+  en: "Add key"
+  zh-CN: "＋ 添加"
+
+keybar.addHint:
+  en: "Pick a key from the symbol panel (up to %{max} slots)"
+  zh-CN: "从符号面板选键（上限 %{max} 槽）"
+
+keybar.addPanel:
+  en: "Symbol panel"
+  zh-CN: "符号面板"
+
+keybar.addLimit:
+  en: "Limit reached (%{max} slots)"
+  zh-CN: "已达上限（%{max} 槽）"
+
+keybar.removeKey:
+  en: "Remove %{key}"
+  zh-CN: "移除 %{key}"
+
+keybar.save:
+  en: "Save to scanline.toml"
+  zh-CN: "保存到 scanline.toml"
+
+keybar.saving:
+  en: "Saving…"
+  zh-CN: "保存中…"
+
+keybar.saved:
+  en: "Saved to scanline.toml"
+  zh-CN: "已写入 scanline.toml"
+
+keybar.saveFailed:
+  en: "Could not save: %{error}"
+  zh-CN: "保存失败：%{error}"
+
+keybar.summary:
+  en: "%{preset} · %{count} keys"
+  zh-CN: "%{preset} · %{count} 键"
+
+keybar.desc.esc:
+  en: "Sends the ESC byte"
+  zh-CN: "直接发送 ESC 字节"
+
+keybar.desc.ctrl:
+  en: "Sticky modifier: tap to arm, next key combines"
+  zh-CN: "粘滞修饰键：点按武装，下一键组合"
+
+keybar.desc.tab:
+  en: "Sends the TAB byte"
+  zh-CN: "直接发送 TAB 字节"
+
+keybar.desc.left:
+  en: "Sends the Left arrow sequence"
+  zh-CN: "发送左方向键序列"
+
+keybar.desc.up:
+  en: "Sends the Up arrow sequence"
+  zh-CN: "发送上方向键序列"
+
+keybar.desc.down:
+  en: "Sends the Down arrow sequence"
+  zh-CN: "发送下方向键序列"
+
+keybar.desc.right:
+  en: "Sends the Right arrow sequence"
+  zh-CN: "发送右方向键序列"
+
+keybar.desc.minus:
+  en: "Common symbol; Ctrl sends a control code"
+  zh-CN: "常用符号；Ctrl 组合为控制码"
+
+keybar.desc.pipe:
+  en: "Common symbol; Ctrl sends a control code"
+  zh-CN: "常用符号；Ctrl 组合为控制码"
+
+keybar.desc.h:
+  en: "Sends h for vi navigation; Ctrl is Backspace"
+  zh-CN: "发送 vi 导航字母 h；Ctrl 为退格"
+
+keybar.desc.j:
+  en: "Sends j for vi navigation; Ctrl is line feed"
+  zh-CN: "发送 vi 导航字母 j；Ctrl 为换行"
+
+keybar.desc.k:
+  en: "Sends k for vi navigation; Ctrl sends C0 0x0b"
+  zh-CN: "发送 vi 导航字母 k；Ctrl 为 C0 0x0b"
+
+keybar.desc.l:
+  en: "Sends l for vi navigation; Ctrl is form feed"
+  zh-CN: "发送 vi 导航字母 l；Ctrl 为换页"
+
+keybar.desc.colon:
+  en: "Sends : for the vi command line"
+  zh-CN: "发送 :（vi 命令行）"
+
+keybar.desc.slash:
+  en: "Sends / for vi search"
+  zh-CN: "发送 /（vi 搜索）"
+
+keybar.desc.home:
+  en: "Sends the Home key sequence"
+  zh-CN: "发送 Home 键序列"
+
+keybar.desc.end:
+  en: "Sends the End key sequence"
+  zh-CN: "发送 End 键序列"
+
+keybar.desc.pgup:
+  en: "Sends the Page Up key sequence"
+  zh-CN: "发送 Page Up 键序列"
+
+keybar.desc.pgdn:
+  en: "Sends the Page Down key sequence"
+  zh-CN: "发送 Page Down 键序列"
 
 settings.summaryAppearance:
   en: "%{theme} · Scanlines %{scanlines}"

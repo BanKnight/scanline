@@ -1,6 +1,12 @@
 import { expect, open, test } from "nsh/test";
 
-import { keybarSequence, TOUCH_KEYS, touchKeysFor } from "./MobileKeyBar";
+import {
+  EXTRA_TOUCH_KEYS,
+  keybarSequence,
+  TOUCH_KEYS,
+  TOUCH_KEY_DEFS,
+  touchKeysFor,
+} from "./MobileKeyBar";
 import { TerminalWorkspace } from "./workspace";
 
 const NL = String.fromCharCode(10);
@@ -34,6 +40,18 @@ function setTitle(title: string): string {
   return `PS1='$ '; printf '${BS}033]0;${title}${BS}007'${NL}`;
 }
 
+function keybarRowOrder(app: Awaited<ReturnType<typeof open>>): string[] {
+  const order: string[] = [];
+  const visit = (nodes: ReturnType<typeof app.layoutTree>) => {
+    for (const node of nodes) {
+      if (node.testID?.startsWith("keybar-row-")) order.push(node.testID);
+      visit(node.children);
+    }
+  };
+  visit(app.layoutTree());
+  return order;
+}
+
 test("touch key bar maps keys and the sticky Ctrl modifier to bytes", () => {
   const plain: Record<string, string> = {
     esc: ESC,
@@ -56,10 +74,37 @@ test("touch key bar maps keys and the sticky Ctrl modifier to bytes", () => {
     right: `${ESC}[1;5C`,
     minus: "\x1f",
     pipe: "\x1c",
+    h: "\x08",
+    j: "\x0a",
+    k: "\x0b",
+    l: "\x0c",
+    colon: ":",
+    slash: "\x1f",
+    home: `${ESC}[1;5H`,
+    end: `${ESC}[1;5F`,
+    pgup: `${ESC}[5;5~`,
+    pgdn: `${ESC}[6;5~`,
+  };
+  const extraPlain: Record<string, string> = {
+    h: "h",
+    j: "j",
+    k: "k",
+    l: "l",
+    colon: ":",
+    slash: "/",
+    home: `${ESC}[H`,
+    end: `${ESC}[F`,
+    pgup: `${ESC}[5~`,
+    pgdn: `${ESC}[6~`,
   };
   expect(TOUCH_KEYS.length).toBe(9);
+  expect(TOUCH_KEY_DEFS.length).toBe(19);
   for (const key of TOUCH_KEYS) {
     expect(keybarSequence(key.id, false)).toBe(plain[key.id]);
+    expect(keybarSequence(key.id, true)).toBe(ctrl[key.id]);
+  }
+  for (const key of EXTRA_TOUCH_KEYS) {
+    expect(keybarSequence(key.id, false)).toBe(extraPlain[key.id]);
     expect(keybarSequence(key.id, true)).toBe(ctrl[key.id]);
   }
 });
@@ -566,4 +611,203 @@ test("keybar settings hide or reorder the touch key bar", async () => {
   expect(app.shows("id:terminal")).toBe(true);
   expect(app.shows("id:mobile-fab")).toBe(true);
   expect(app.shows("id:mobile-palette-fab")).toBe(true);
+});
+
+test("key set editor opens from the key bar, edits presets and reports save errors", async () => {
+  const app = await open("./../App.tsx", ANDROID);
+  await app.waitUntil(() => app.texts().includes("Running"), { timeout: 15000 });
+  expect(app.shows("id:keybar-editor")).toBe(false);
+
+  // Long press on the touch key bar pushes the editor.
+  await app.longPress("id:mobile-key-esc");
+  await app.waitUntil(() => app.shows("id:keybar-editor"), { timeout: 5000 });
+  expect(app.texts("id:mobile-appbar-title").join("")).toBe("Key set");
+  expect(app.texts("id:mobile-appbar-back").join("")).toContain("Terminal");
+  expect(app.shows("id:mobile-keybar")).toBe(false);
+  expect(app.shows("id:mobile-fab")).toBe(false);
+  expect(app.shows("id:mobile-tab-bar")).toBe(true);
+  expect(app.accessibility("id:keybar-preset-default")?.selected).toBe(true);
+  expect(app.shows("id:keybar-row-esc")).toBe(true);
+  expect(app.shows("id:keybar-row-pipe")).toBe(true);
+  expect(app.shows("id:keybar-preview-up")).toBe(true);
+
+  // Dragging the first row onto the last moves it to the end (custom preset).
+  expect(keybarRowOrder(app)).toEqual([
+    "keybar-row-esc",
+    "keybar-row-ctrl",
+    "keybar-row-tab",
+    "keybar-row-left",
+    "keybar-row-up",
+    "keybar-row-down",
+    "keybar-row-right",
+    "keybar-row-minus",
+    "keybar-row-pipe",
+  ]);
+  await app.drag("id:keybar-row-esc", "id:keybar-row-pipe", { hold: 600 });
+  await app.waitUntil(() => keybarRowOrder(app)[8] === "keybar-row-esc", {
+    timeout: 5000,
+  });
+  expect(keybarRowOrder(app).slice(0, 2)).toEqual([
+    "keybar-row-ctrl",
+    "keybar-row-tab",
+  ]);
+  expect(app.accessibility("id:keybar-preset-custom")?.selected).toBe(true);
+
+  // vi preset swaps the preview and rows to HJKL navigation keys.
+  await app.press("id:keybar-preset-vi");
+  await app.waitUntil(() => app.shows("id:keybar-row-h"), { timeout: 5000 });
+  expect(app.shows("id:keybar-preview-h")).toBe(true);
+  expect(app.shows("id:keybar-preview-left")).toBe(false);
+  expect(app.shows("id:keybar-row-colon")).toBe(true);
+  expect(app.accessibility("id:keybar-preset-vi")?.selected).toBe(true);
+
+  // Removing or adding a key switches to the custom preset.
+  await app.press("id:keybar-remove-colon");
+  await app.waitUntil(() => !app.shows("id:keybar-row-colon"), {
+    timeout: 5000,
+  });
+  expect(app.accessibility("id:keybar-preset-custom")?.selected).toBe(true);
+
+  await app.press("id:keybar-add");
+  await app.waitUntil(() => app.shows("id:keybar-add-panel"), {
+    timeout: 5000,
+  });
+  await app.press("id:keybar-add-home");
+  await app.waitUntil(() => app.shows("id:keybar-row-home"), {
+    timeout: 5000,
+  });
+  expect(app.shows("id:keybar-add-panel")).toBe(false);
+  expect(app.shows("id:keybar-preview-home")).toBe(true);
+
+  // Headless tests have no data dir, so saving reports the sanitized error.
+  await app.press("id:keybar-save");
+  await app.waitUntil(() => app.shows("id:keybar-save-error"), {
+    timeout: 5000,
+  });
+  expect(app.texts("id:keybar-save-error").join("")).toContain(
+    "Could not save: config path unavailable",
+  );
+
+  // Back returns to the terminal with the live key set unchanged.
+  await app.press("id:mobile-appbar-back");
+  await app.waitUntil(() => !app.shows("id:keybar-editor"), {
+    timeout: 5000,
+  });
+  expect(app.texts("id:mobile-appbar-title").join("")).not.toBe("Key set");
+  expect(app.shows("id:mobile-keybar")).toBe(true);
+  expect(app.shows("id:mobile-key-h")).toBe(false);
+  expect(app.shows("id:mobile-key-esc")).toBe(true);
+});
+
+test("key set editor opens from settings and saves custom keys", async () => {
+  const app = await open("./KeybarEditorFixture.tsx", ANDROID);
+  await app.waitUntil(() => app.texts().includes("Running"), { timeout: 15000 });
+
+  await app.press("id:rail-settings");
+  await app.waitUntil(() => app.shows("id:settings-mobile-list"), {
+    timeout: 5000,
+  });
+  await app.press("id:settings-mobile-row-terminal");
+  await app.waitUntil(() => app.shows("id:settings-keybar-row"), {
+    timeout: 5000,
+  });
+  expect(app.texts("id:settings-keybar-row-value").join("")).toBe(
+    "Default · 9 keys",
+  );
+  await app.press("id:settings-keybar-row");
+  await app.waitUntil(() => app.shows("id:keybar-editor"), { timeout: 5000 });
+  expect(app.texts("id:mobile-appbar-title").join("")).toBe("Key set");
+  expect(app.texts("id:mobile-appbar-back").join("")).toContain("Settings");
+
+  // Build a custom set from the vi preset.
+  await app.press("id:keybar-preset-vi");
+  await app.waitUntil(() => app.shows("id:keybar-row-h"), { timeout: 5000 });
+  await app.press("id:keybar-remove-colon");
+  await app.waitUntil(() => !app.shows("id:keybar-row-colon"), {
+    timeout: 5000,
+  });
+  await app.press("id:keybar-add");
+  await app.waitUntil(() => app.shows("id:keybar-add-home"), {
+    timeout: 5000,
+  });
+  await app.press("id:keybar-add-home");
+  await app.waitUntil(() => app.shows("id:keybar-row-home"), {
+    timeout: 5000,
+  });
+  await app.press("id:keybar-save");
+  await app.waitUntil(() => app.shows("id:keybar-save-status"), {
+    timeout: 5000,
+  });
+  expect(app.texts("id:keybar-save-status").join("")).toBe(
+    "Saved to scanline.toml",
+  );
+  expect(app.texts("id:fixture-saved").join("")).toBe(
+    JSON.stringify({
+      visible: true,
+      keys: ["esc", "ctrl", "tab", "h", "j", "k", "l", "minus", "pipe", "home"],
+    }),
+  );
+
+  // Back returns to the settings terminal detail with the new summary.
+  await app.press("id:mobile-appbar-back");
+  await app.waitUntil(() => !app.shows("id:keybar-editor"), {
+    timeout: 5000,
+  });
+  expect(app.shows("id:settings-mobile-detail")).toBe(true);
+  expect(app.texts("id:settings-keybar-row-value").join("")).toBe(
+    "Custom · 10 keys",
+  );
+  await app.press("id:mobile-appbar-back");
+  await app.waitUntil(() => app.shows("id:settings-mobile-list"), {
+    timeout: 5000,
+  });
+  // The live key bar follows the saved set.
+  await app.press("id:rail-terminal");
+  await app.waitUntil(() => app.shows("id:mobile-keybar"), { timeout: 5000 });
+  expect(app.shows("id:mobile-key-h")).toBe(true);
+  expect(app.shows("id:mobile-key-up")).toBe(false);
+});
+
+test("key set editor enforces the 12 slot limit and zh-CN copy", async () => {
+  const app = await open("./KeybarEditorFixture.tsx", ANDROID_ZH);
+  await app.waitUntil(() => app.shows("id:mobile-tab-bar"), { timeout: 15000 });
+  await app.longPress("id:mobile-keybar");
+  await app.waitUntil(() => app.shows("id:keybar-editor"), { timeout: 5000 });
+  expect(app.texts("id:mobile-appbar-title").join("")).toBe("键位集");
+  expect(app.texts("id:mobile-appbar-back").join("")).toContain("终端");
+  expect(app.texts("id:keybar-save").join("")).toBe("保存到 scanline.toml");
+
+  for (const id of ["home", "end", "pgup"]) {
+    await app.press("id:keybar-add");
+    await app.waitUntil(() => app.shows(`id:keybar-add-${id}`), {
+      timeout: 5000,
+    });
+    await app.press(`id:keybar-add-${id}`);
+    await app.waitUntil(() => app.shows(`id:keybar-row-${id}`), {
+      timeout: 5000,
+    });
+  }
+  expect(app.texts("id:keybar-add").join("")).toContain("已达上限（12 槽）");
+  expect(app.accessibility("id:keybar-add")?.disabled).toBe(true);
+  expect(app.shows("id:keybar-add-panel")).toBe(false);
+  await app.press("id:keybar-save");
+  await app.waitUntil(() => app.shows("id:keybar-save-status"), {
+    timeout: 5000,
+  });
+  const saved = JSON.parse(app.texts("id:fixture-saved").join("")) as {
+    keys: string[];
+  };
+  expect(saved.keys.length).toBe(12);
+  expect(saved.keys.slice(0, 9)).toEqual([
+    "esc",
+    "ctrl",
+    "tab",
+    "left",
+    "up",
+    "down",
+    "right",
+    "minus",
+    "pipe",
+  ]);
+  expect(saved.keys.slice(9)).toEqual(["home", "end", "pgup"]);
 });

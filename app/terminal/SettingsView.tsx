@@ -3,7 +3,7 @@ import { computed, Scroll, Text, token, View, type Accessor, type JSX } from "ns
 import { t, type TranslationKey } from "nsh/i18n";
 
 import { aiProviderName } from "../ai/client";
-import type { AppConfig, CrtTheme } from "../settings/config";
+import { keybarPresetFor, type AppConfig, type CrtTheme } from "../settings/config";
 import { configFilePath } from "../settings/runtime";
 import { Icon, type IconName } from "../ui/Icon";
 import { isMobilePlatform } from "../ui/platform";
@@ -97,6 +97,18 @@ export function SettingsView(props: SettingsViewProps) {
   const configPath = computed(
     () => configFilePath() ?? t("settings.pathUnavailable"),
   );
+  const keybarSummary = computed(() => {
+    const keys = config().keybar.keys;
+    const preset = keybarPresetFor(keys);
+    const label = t(
+      preset === "default"
+        ? "keybar.presetDefault"
+        : preset === "vi"
+          ? "keybar.presetVi"
+          : "keybar.presetCustom",
+    );
+    return t("keybar.summary", { preset: label, count: keys.length });
+  });
   const summaries = computed<Record<SettingsGroupId, string>>(() => {
     const ai = config().ai;
     return {
@@ -228,8 +240,28 @@ export function SettingsView(props: SettingsViewProps) {
                   label={t("settings.scrollback")}
                   value={scrollback()}
                   testID="settings-scrollback"
-                  last
                 />
+                <BaseButton
+                  accessibilityLabel={t("settings.keybar")}
+                  onPress={() => workspace.openKeybarEditor("settings")}
+                  testID="settings-keybar-row"
+                  class="min-h-[56px] flex-row items-center gap-3 px-3 py-2 hover:bg-tint active:bg-fill-search transition-colors duration-[120ms] focus-visible:ring-2 focus-visible:ring-primary motion-reduce:transition-none"
+                >
+                  <Text
+                    class="shrink-0 text-(length:--text-caption) text-ink-2"
+                    style={{ width: 136 }}
+                  >
+                    {t("settings.keybar")}
+                  </Text>
+                  <Text
+                    class="min-w-0 flex-1 truncate text-(length:--text-caption) text-ink-1"
+                    style={{ minWidth: 0 }}
+                    testID="settings-keybar-row-value"
+                  >
+                    {keybarSummary()}
+                  </Text>
+                  <Icon name="chevron-right" size={14} tone="ink-3" />
+                </BaseButton>
               </SettingGroup>
             </If>
             <If when={workspace.settingsGroup() === "ai"}>
@@ -349,6 +381,11 @@ export function SettingsView(props: SettingsViewProps) {
               label={t("settings.scrollback")}
               value={scrollback()}
               testID="settings-scrollback"
+            />
+            <SettingRow
+              label={t("settings.keybar")}
+              value={keybarSummary()}
+              testID="settings-keybar"
               last
             />
           </SettingGroup>

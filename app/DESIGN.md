@@ -605,6 +605,9 @@ request still passes the feature-20 trust gate. The surfaces follow the design a
 | Mobile Tab Bar item hover / selection / press | Same destinations as the rail (shared `RAIL_ITEMS`); icon and 11px/600 label crossfade inactive (`ink-3`) ↔ active (`primary`); press scales the 64px item to 0.95 | `transition-[color,opacity] duration-[120ms]`, NSH default `ease-between`, `active:scale-95`; `motion-reduce:transition-none motion-reduce:active:scale-100` |
 | Mobile app bar menus | Sessions drawer and pane/split menu open as bottom sheets (`Menu` compact auto); rows are 44px; selecting closes the sheet and switches session/pane in place | `Menu` popup transition; instant view/geometry binding; reduced motion unaffected |
 | Mobile touch key bar | 34px bar above the status bar + Tab Bar; 33×26 caps crossfade inactive (`bg-fill-input`/`ink-2`) ↔ armed Ctrl (`border-brand/45 bg-brand-tint text-brand`); press scales the cap to 0.95 | `transition-[background-color,color,border-color,transform] duration-[120ms]`, `active:scale-95`; `motion-reduce:transition-none motion-reduce:active:scale-100` |
+| Mobile key set editor open / close | Push view covers the content area between the app bar and status/Tab bars in place; long-press on the key bar or the settings terminal row opens it; Back or app-bar back closes it | instant (`If` mount/unmount); app bar title/back bindings swap in place; rows and save button hover/active `transition-colors`/`transition-opacity duration-[120ms]`; `motion-reduce:transition-none` |
+| Mobile key set presets / preview / key rows | Preset tabs crossfade active (`bg-brand-tint`/`text-brand`) ↔ inactive (`text-ink-2`/`hover:bg-tint`); preview caps and rows reflow in place on preset/remove/add/drop; add panel mounts below the add row; save status swaps error → saving → saved in place | preset/button `transition-[background-color,color] duration-[120ms]`; instant `Each`/`If` bindings; `motion-reduce:transition-none` |
+| Mobile key set drag reorder | Row drag carries the key id and drops before the target row; order updates in place | native drag (`dragValue`/`canDrop`/`onDrop`); instant list binding; no custom animation |
 | Mobile FABs | 52px new-session FAB and palette ball sit bottom-right above the key bar; hover wash and press scale | `transition-[background-color,opacity,transform] duration-[120ms]`, `active:scale-95`; `motion-reduce:transition-none motion-reduce:active:scale-100` |
 | Mobile settings group push | Group list row mounts detail Scroll in place; app bar title swaps to the group name and shows the back button | instant (`If` bindings); row hover/active `transition-colors duration-[120ms]`; `motion-reduce:transition-none` |
 | Mobile history chips / card actions | Compact filter chips and card Copy/Details use 44px touch targets; results update in place | instant bindings; `transition-colors duration-[120ms]`; `motion-reduce:transition-none` |
@@ -762,9 +765,13 @@ native `ShellIntegration` (no TSX `fs.write` capability).
   `ink-4`). On mobile `HistoryView` hides its in-view title (the app bar carries it), its filter chips
   and card actions use 44px targets, and `HostsView` hides its in-view header; the desktop layout is
   unchanged. The mobile command palette follows `palette-mobile.html` as a full-width bottom sheet
-  (20px top radius literal; 44px input/close/rows; desktop keycap and arrow-key hint hidden); the key
-  bar auto-hide on physical keyboard, key set editor/TOML config, and touch gestures are not
-  implemented. Native trust rules/audit use the Rust `TrustStore`; on the web they persist through
+  (20px top radius literal; 44px input/close/rows; desktop keycap and arrow-key hint hidden); key
+  set editing follows `keybar-editor-mobile.html` as a push view between the app bar and status/Tab
+  bars: preset tabs (default / vi / custom, 44px), live 34px preview scroll, key rows with 44px
+  remove buttons and drag reorder, a dashed add row that opens a symbol panel (19 allowed keys,
+  12-slot cap; disabled at limit), and a fixed bottom save area writing only `[keybar]` via
+  `saveKeybarConfig` with success/error status. The key bar auto-hide on physical keyboard and touch
+  gestures are not implemented. Native trust rules/audit use the Rust `TrustStore`; on the web they persist through
   NSH `Storage` (`scanline.trust.*` keys, 5 MB cap, 512 KiB per file, plain site storage with a
   `trust-rules-web-note` banner; cross-tab changes applied; failed writes show
   `trust-rules-storage-warning`) — block history remains in-memory; iOS style layer is pending.
@@ -772,8 +779,9 @@ native `ShellIntegration` (no TSX `fs.write` capability).
   `ink-4` has no `theme.json` token. `HistoryView` searches command/output/session title rather than
   working directory (captured blocks carry no cwd field) and covers only blocks of sessions alive in the
   current app run (blocks are in-memory; no persistence yet). `SettingsView` is an honest single-column
-  read-only live summary of `scanline.toml`; the spec's two-column group navigation and in-app editing
-  (which needs config write capability) are deferred. `HostsView` is the v1.0 guidance state (the SSH
+  read-only live summary of `scanline.toml` (with a key set summary on desktop and a key set editor
+  entry on mobile); the spec's two-column group navigation and the remaining in-app editing UI are
+  deferred, while key set writes use the `[keybar]` write-back path. `HostsView` is the v1.0 guidance state (the SSH
   host/key vault is feature 26).
 - Block drawer chrome: no prototype token exists for a translucent drawer over the terminal or a scrim;
   the drawer uses `bg-elevated` + `sep-strong` (same elevation language as `Menu`/search), and the paste

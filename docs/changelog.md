@@ -3,6 +3,20 @@
 > 项目变更 / 交付 / 规则进化的**唯一流水账**（倒序追加）。
 > 当前状态快照见 [STATUS.md](STATUS.md)；待办见 [gtd/next-actions.md](gtd/next-actions.md)；会话交接见 [handoff/current.md](handoff/current.md)。
 
+## 2026-12-30 — 📱 平台铺开收尾：Android §7.6 键位集编辑器（预设/预览/排序/写回联动）
+
+- **范围**：落地设计规格 §7.6 与 `keybar-editor-mobile.html` 的键位集编辑器 push 页，并把读取/编辑/保存串成闭环；不改热路径，不引入其他配置字段写回。
+- **`app/settings/config.ts`**：`KeybarKeyId` / `KEYBAR_KEY_IDS` 扩展为 19 键（新增 `h`/`j`/`k`/`l`/`colon`/`slash`/`home`/`end`/`pgup`/`pgdn`）；拆出 `DEFAULT_KEYBAR_KEYS`（原默认 9 键）与 `VI_KEYBAR_KEYS`（10 键），新增 `KeybarPreset = "default" | "vi" | "custom"` 与顺序严格比较的 `keybarPresetFor(keys)`；默认配置仍为 9 键，解析/写回白名单随 19 键扩展。
+- **`app/terminal/MobileKeyBar.tsx`**：`EXTRA_TOUCH_KEYS` 补齐 10 键字节与 Ctrl 映射（h/j/k/l、colon、slash `0x1f`、home/end/pgup/pgdn xterm 序列与 modifier 5）；`TOUCH_KEY_DEFS` 19 键；键帽改为 `View role="button"` 以支持 `onLongPress`，键位栏/键帽长按打开编辑器；默认仍渲染 `TOUCH_KEYS` 9 键，空选择回退默认九键。
+- **`app/terminal/KeybarEditor.tsx`（新）**：push 覆盖层（`keybar-editor`）；预设三档（default/vi/custom，custom 保留当前顺序）、实时预览横滚（`keybar-preview-*`）、键位行（描述、删除 ≥1 键、拖拽 `dragValue`/`canDrop`/`onDrop` 重排）、虚线添加入口与符号面板（≤12 槽，满槽禁用并显示上限文案）、固定底部保存区（saving/saved/error 状态；失败经 `sanitizeInlineText` 截断 200 字符）；保存调用 `workspace.saveKeybar`，卸载后忽略异步结果。
+- **`app/terminal/workspace.ts`**：`TerminalWorkspaceOptions.keybarSave` 注入接缝（默认 `saveKeybarConfig`）；新增 `keybarEditorOpen` / `keybarEditorOrigin` 信号、`openKeybarEditor(origin)`（按视图与 overlay 门控）、`closeKeybarEditor()`、`saveKeybar(keybar)`（disposed 拒绝）；并入 `setView` 的 push 关闭、`closePushViews` 与 `sendTouchKey` 门控。
+- **`app/terminal/MobileAppBar.tsx` / `SettingsView.tsx` / `TerminalScreen.tsx`**：编辑器打开时应用栏标题「键位集」、返回按来源回终端或设置；移动端设置›终端新增「键位集」行（摘要 preset · 键数）与桌面端只读摘要；终端内容区渲染编辑器，FAB/键位栏/粘贴快捷键/完成状态/Esc 门控加入 `keybarEditorOpen`（Esc 先关闭编辑器）。
+- **`app/locales/app.yml`**：en/zh-CN 新增 19 键标签与 `keybar.desc.*`、预设/预览/添加/上限/删除/保存/成功/失败/摘要与 `settings.keybar` 文案。
+- **测试**：`app/settings/Config.test.tsx` 更新 19 键/默认 9 键/vi 预设/`keybarPresetFor` 断言；`app/terminal/MobileLayout.test.tsx` 扩展 19 键映射、新增 3 项（长按入口/预设/拖拽排序/删除/添加/headless 保存失败；设置入口 vi 编辑保存成功与摘要；12 槽上限与 zh-CN），新增 `KeybarEditorFixture.tsx` 保存写回夹具。全量 `nsh check` 通过、`nsh build` 无 warning（676.8 KB js / 1.8 MB bytecode / 25 assets）、`nsh test` **273 项（272 通过 + 1 跳过 release 延迟基准）**。
+- **审查**：code/design reviewer 调用均因 API `unexpected EOF` 中止，已人工复核（修正拖拽向后放置语义并补 headless 拖拽测试）。
+- **已知限制**：物理键盘自动隐藏键位栏、触控手势未做；GTK 截图仍因本机 rustc 1.101.0 SIGSEGV 未刷新（移动编辑器仅 headless 行为验证）。
+- **文档**：`app/README.md`、`app/DESIGN.md`、`docs/STATUS.md`、`docs/gtd/next-actions.md`、`docs/handoff/current.md`。
+
 ## 2026-12-30 — ✍️ 活动栏后续：配置写回基础（键位集局部 TOML 更新 + 原子保存）
 
 - **范围**：为键位集编辑器与设置页页内编辑提供安全写回底座；只写 `<dataDir>/scanline.toml` 的 `[keybar]` 表，不触碰其他配置/注释/表。

@@ -109,9 +109,43 @@ export type KeybarKeyId =
   | "down"
   | "right"
   | "minus"
-  | "pipe";
+  | "pipe"
+  | "h"
+  | "j"
+  | "k"
+  | "l"
+  | "colon"
+  | "slash"
+  | "home"
+  | "end"
+  | "pgup"
+  | "pgdn";
 
+/** Every key id `[keybar].keys` accepts (the editor's symbol panel too). */
 export const KEYBAR_KEY_IDS: readonly KeybarKeyId[] = [
+  "esc",
+  "ctrl",
+  "tab",
+  "left",
+  "up",
+  "down",
+  "right",
+  "minus",
+  "pipe",
+  "h",
+  "j",
+  "k",
+  "l",
+  "colon",
+  "slash",
+  "home",
+  "end",
+  "pgup",
+  "pgdn",
+];
+
+/** Default key set: modifiers, arrows and the symbols a soft keyboard lacks. */
+export const DEFAULT_KEYBAR_KEYS: readonly KeybarKeyId[] = [
   "esc",
   "ctrl",
   "tab",
@@ -123,6 +157,38 @@ export const KEYBAR_KEY_IDS: readonly KeybarKeyId[] = [
   "pipe",
 ];
 
+/** vi-mode preset: HJKL navigation letters plus `:` and common symbols. */
+export const VI_KEYBAR_KEYS: readonly KeybarKeyId[] = [
+  "esc",
+  "ctrl",
+  "tab",
+  "h",
+  "j",
+  "k",
+  "l",
+  "colon",
+  "minus",
+  "pipe",
+];
+
+/** Touch key bar presets offered by the key set editor (design spec §7.6). */
+export type KeybarPreset = "default" | "vi" | "custom";
+
+export function keybarPresetFor(keys: readonly KeybarKeyId[]): KeybarPreset {
+  if (sameKeyOrder(keys, DEFAULT_KEYBAR_KEYS)) return "default";
+  if (sameKeyOrder(keys, VI_KEYBAR_KEYS)) return "vi";
+  return "custom";
+}
+
+function sameKeyOrder(
+  left: readonly KeybarKeyId[],
+  right: readonly KeybarKeyId[],
+): boolean {
+  return (
+    left.length === right.length && left.every((id, index) => id === right[index])
+  );
+}
+
 /** Touch key bar preferences (`[keybar]` in `scanline.toml`). */
 export interface KeybarConfig {
   visible: boolean;
@@ -131,7 +197,7 @@ export interface KeybarConfig {
 
 export const DEFAULT_KEYBAR_CONFIG: Readonly<KeybarConfig> = {
   visible: true,
-  keys: [...KEYBAR_KEY_IDS],
+  keys: [...DEFAULT_KEYBAR_KEYS],
 };
 
 /** The terminal preferences read from `scanline.toml`. `null` means unused. */
@@ -155,7 +221,7 @@ export const DEFAULT_CONFIG: Readonly<AppConfig> = {
   fontSize: null,
   lineHeight: null,
   scrollback: null,
-  keybar: { visible: DEFAULT_KEYBAR_CONFIG.visible, keys: [...KEYBAR_KEY_IDS] },
+  keybar: { visible: DEFAULT_KEYBAR_CONFIG.visible, keys: [...DEFAULT_KEYBAR_KEYS] },
   ai: { ...DEFAULT_AI_CONFIG },
   snippets: [],
 };

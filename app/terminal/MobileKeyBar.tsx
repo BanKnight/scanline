@@ -1,4 +1,3 @@
-import { Button as BaseButton } from "nsh/base";
 import { computed, signal, Text, View, type Accessor } from "nsh";
 import { t, type TranslationKey } from "nsh/i18n";
 
@@ -60,8 +59,28 @@ export const TOUCH_KEYS: readonly TouchKeyDef[] = [
   { id: "pipe", label: "|", labelKey: "keybar.pipe", bytes: "|", ctrlBytes: "\x1c" },
 ];
 
+/** Extra keys outside the default set (vi preset and the editor's panel). */
+export const EXTRA_TOUCH_KEYS: readonly TouchKeyDef[] = [
+  { id: "h", label: "h", labelKey: "keybar.h", bytes: "h", ctrlBytes: "\x08" },
+  { id: "j", label: "j", labelKey: "keybar.j", bytes: "j", ctrlBytes: "\x0a" },
+  { id: "k", label: "k", labelKey: "keybar.k", bytes: "k", ctrlBytes: "\x0b" },
+  { id: "l", label: "l", labelKey: "keybar.l", bytes: "l", ctrlBytes: "\x0c" },
+  { id: "colon", label: ":", labelKey: "keybar.colon", bytes: ":", ctrlBytes: ":" },
+  { id: "slash", label: "/", labelKey: "keybar.slash", bytes: "/", ctrlBytes: "\x1f" },
+  { id: "home", label: "Home", labelKey: "keybar.home", bytes: "\x1b[H", ctrlBytes: "\x1b[1;5H" },
+  { id: "end", label: "End", labelKey: "keybar.end", bytes: "\x1b[F", ctrlBytes: "\x1b[1;5F" },
+  { id: "pgup", label: "PgUp", labelKey: "keybar.pgup", bytes: "\x1b[5~", ctrlBytes: "\x1b[5;5~" },
+  { id: "pgdn", label: "PgDn", labelKey: "keybar.pgdn", bytes: "\x1b[6~", ctrlBytes: "\x1b[6;5~" },
+];
+
+/** Every built-in key definition, in `KEYBAR_KEY_IDS` order. */
+export const TOUCH_KEY_DEFS: readonly TouchKeyDef[] = [
+  ...TOUCH_KEYS,
+  ...EXTRA_TOUCH_KEYS,
+];
+
 const KEY_BY_ID = new Map<TouchKeyId, TouchKeyDef>(
-  TOUCH_KEYS.map((key) => [key.id, key]),
+  TOUCH_KEY_DEFS.map((key) => [key.id, key]),
 );
 
 /**
@@ -130,6 +149,7 @@ export function MobileKeyBar(props: MobileKeyBarProps) {
     <View
       role="toolbar"
       accessibilityLabel={t("keybar.label")}
+      onLongPress={() => props.workspace.openKeybarEditor("terminal")}
       class="h-(--keybar-h) shrink-0 flex-row items-center gap-1 border-t border-sep bg-card px-2"
       testID="mobile-keybar"
     >
@@ -139,6 +159,7 @@ export function MobileKeyBar(props: MobileKeyBarProps) {
             key={key}
             armed={ctrlArmed}
             onPress={press}
+            onLongPress={() => props.workspace.openKeybarEditor("terminal")}
           />
         )}
       </Each>
@@ -150,16 +171,20 @@ interface TouchKeyCapProps {
   key: Accessor<TouchKeyDef>;
   armed: Accessor<boolean>;
   onPress: (id: TouchKeyId) => void;
+  onLongPress: () => void;
 }
 
 function TouchKeyCap(props: TouchKeyCapProps) {
   const isCtrl = () => props.key().id === "ctrl";
   const active = () => isCtrl() && props.armed();
   return (
-    <BaseButton
+    <View
+      role="button"
+      focusable
       accessibilityLabel={t(props.key().labelKey)}
-      selected={active()}
+      accessibilityState={{ selected: active() }}
       onPress={() => props.onPress(props.key().id)}
+      onLongPress={props.onLongPress}
       testID={`mobile-key-${props.key().id}`}
       class={`h-(--keycap-h) w-(--keycap-w) shrink-0 flex-row items-center justify-center rounded-[7px] font-mono transition-[background-color,color,border-color,transform] duration-[120ms] focus-visible:ring-2 focus-visible:ring-primary active:scale-95 motion-reduce:transition-none motion-reduce:active:scale-100 ${
         active()
@@ -183,6 +208,6 @@ function TouchKeyCap(props: TouchKeyCapProps) {
           />
         )}
       </If>
-    </BaseButton>
+    </View>
   );
 }

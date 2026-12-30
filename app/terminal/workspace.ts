@@ -7,7 +7,16 @@ import {
   extractCommandCandidate,
   MAX_GHOST_PREFIX_CHARS,
 } from "../ai/prompts";
-import { DEFAULT_CONFIG, type AiProviderKind, type AppConfig } from "../settings/config";
+import {
+  DEFAULT_CONFIG,
+  type AiProviderKind,
+  type AppConfig,
+  type KeybarConfig,
+} from "../settings/config";
+import {
+  saveKeybarConfig,
+  type ConfigSaveResult,
+} from "../settings/runtime";
 import {
   allPanels,
   findGroup,
@@ -268,6 +277,8 @@ export interface TerminalWorkspaceOptions {
   trustPersistence?: TrustPersistence | null;
   /** Overrides NSH Storage history persistence (tests); `null` disables it. */
   historyPersistence?: HistoryPersistence | null;
+  /** Overrides the settings writer for the key set editor (tests). */
+  keybarSave?: (keybar: KeybarConfig) => Promise<ConfigSaveResult>;
 }
 
 /** The workspace holds at most this many panes (design spec §4.4). */
@@ -332,6 +343,10 @@ export class TerminalWorkspace {
   readonly blockDetail = signal<BlockDetailTarget | null>(null);
   /** Settings group pushed inside the mobile settings view; "" at the list. */
   readonly settingsGroup = signal<SettingsGroupId | "">("");
+  /** Key set editor push page (design spec §7.6); false when closed. */
+  readonly keybarEditorOpen = signal(false);
+  /** Where the key set editor was pushed from, for the back label. */
+  readonly keybarEditorOrigin = signal<"terminal" | "settings">("terminal");
   /** Trust toast shown after allowlist/export/restore. */
   readonly trustToast = signal<TrustToast | null>(null);
   /** True when trust persistence failed; changes stay in memory only. */
@@ -363,6 +378,7 @@ export class TerminalWorkspace {
   private unsubscribePluginUi: (() => void) | null = null;
   private readonly trustPersistence: TrustPersistence | null;
   private readonly historyPersistence: HistoryPersistence | null;
+  private readonly keybarSave: (keybar: KeybarConfig) => Promise<ConfigSaveResult>;
   private readonly sessionHistoryKeys = new Map<string, string>();
   private readonly historyRecords = signal<PersistedHistoryRecord[]>([]);
   private historyPersistTimer: ReturnType<typeof setTimeout> | null = null;
@@ -429,6 +445,7 @@ export class TerminalWorkspace {
       options.historyPersistence === undefined
         ? defaultHistoryPersistence()
         : options.historyPersistence;
+    this.keybarSave = options.keybarSave ?? saveKeybarConfig;
     const sessionId = this.createSession();
     const panelId = this.mintPanelId();
     this.panelSessions.set(panelId, sessionId);
@@ -460,7 +477,8 @@ export class TerminalWorkspace {
       const hadPush =
         this.trustRulesOpen() ||
         this.blockDetail() !== null ||
-        this.settingsGroup() !== "";
+        this.settingsGroup() !== "" ||
+        this.keybarEditorOpen();
       this.closePushViews();
       if (view === "terminal" && hadPush) {
         this.scheduleRefocus(this.focusedPanel());
@@ -586,6 +604,34 @@ export class TerminalWorkspace {
   closeSettingsGroup() {
     if (this.settingsGroup() === "") return;
     this.settingsGroup.set("");
+  }
+
+  /**
+   * Pushes the mobile key set editor (design spec §7.6): from the touch key
+   * bar's long press (`terminal`) or the settings › terminal › key set row.
+   */
+  openKeybarEditor(origin: "terminal" | "settings" = "terminal"): boolean {
+    if (this.disposed) return false;
+    if (this.hasGlobalApproval() || this.pasteConfirmPanel() !== "") return false;
+    if (origin === "terminal" && this.view() !== "terminal") return false;
+    if (origin === "settings" && this.view() !== "settings") return false;
+    this.keybarEditorOrigin.set(origin);
+    if (!this.keybarEditorOpen()) this.keybarEditorOpen.set(true);
+    return true;
+  }
+
+  /** Pops the key set editor back to its origin view. */
+  closeKeybarEditor() {
+    if (!this.keybarEditorOpen()) return;
+    this.keybarEditorOpen.set(false);
+  }
+
+  /** Persists the edited key set through the configured settings writer. */
+  saveKeybar(keybar: KeybarConfig): Promise<ConfigSaveResult> {
+    if (this.disposed) {
+      return Promise.resolve({ ok: false, error: "workspace disposed" });
+    }
+    return this.keybarSave(keybar);
   }
 
   paneCount(): number {
@@ -2045,6 +2091,7 @@ export class TerminalWorkspace {
     if (this.trustRulesOpen()) this.trustRulesOpen.set(false);
     if (this.blockDetail() !== null) this.blockDetail.set(null);
     if (this.settingsGroup() !== "") this.settingsGroup.set("");
+    if (this.keybarEditorOpen()) this.keybarEditorOpen.set(false);
   }
 
   /**
@@ -2369,7 +2416,8 @@ export class TerminalWorkspace {
       this.searchPanel() !== "" ||
       this.paletteOpen() ||
       this.trustRulesOpen() ||
-      this.blockDetail() !== null
+      this.blockDetail() !== null ||
+      this.keybarEditorOpen()
     ) {
       return false;
     }

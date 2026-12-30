@@ -24,6 +24,7 @@ export interface MobileAppBarProps {
 export function MobileAppBar(props: MobileAppBarProps) {
   const workspace = props.workspace;
   const title = computed(() => {
+    if (workspace.keybarEditorOpen()) return t("keybar.editorTitle");
     const group = workspace.settingsGroup();
     if (group !== "") return t(SETTINGS_GROUP_TITLE[group]);
     const view = workspace.view();
@@ -36,8 +37,17 @@ export function MobileAppBar(props: MobileAppBarProps) {
   });
   const sessions = computed(() => workspace.sessionEntries());
   const atLimit = computed(() => workspace.paneCount() >= MAX_PANES);
-  const terminalView = computed(() => workspace.view() === "terminal");
-  const back = computed(() => workspace.settingsGroup() !== "");
+  const terminalView = computed(
+    () => workspace.view() === "terminal" && !workspace.keybarEditorOpen(),
+  );
+  const back = computed(
+    () => workspace.keybarEditorOpen() || workspace.settingsGroup() !== "",
+  );
+  const backLabel = computed(() =>
+    workspace.keybarEditorOpen() && workspace.keybarEditorOrigin() === "terminal"
+      ? t("terminal.label")
+      : t("settings.title"),
+  );
 
   return (
     <View
@@ -49,13 +59,16 @@ export function MobileAppBar(props: MobileAppBarProps) {
       <If when={back()}>
         <BaseButton
           accessibilityLabel={t("appbar.back")}
-          onPress={() => workspace.closeSettingsGroup()}
+          onPress={() => {
+            if (workspace.keybarEditorOpen()) workspace.closeKeybarEditor();
+            else workspace.closeSettingsGroup();
+          }}
           testID="mobile-appbar-back"
           class="min-h-[44px] shrink-0 flex-row items-center gap-0.5 rounded-(--r-seg) pl-1 pr-2 hover:bg-tint active:bg-fill-search transition-colors duration-[120ms] focus-visible:ring-2 focus-visible:ring-primary motion-reduce:transition-none"
         >
           <Icon name="chevron-left" size={18} tone="primary" />
           <Text class="text-(length:--text-subhead) font-semibold text-primary">
-            {t("settings.title")}
+            {backLabel()}
           </Text>
         </BaseButton>
       </If>

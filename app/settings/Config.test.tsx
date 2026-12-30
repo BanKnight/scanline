@@ -4,8 +4,11 @@ import {
   DEFAULT_AI_CONFIG,
   DEFAULT_CONFIG,
   DEFAULT_KEYBAR_CONFIG,
+  DEFAULT_KEYBAR_KEYS,
   KEYBAR_KEY_IDS,
   KEYBAR_MAX_KEYS,
+  VI_KEYBAR_KEYS,
+  keybarPresetFor,
   mergeConfig,
   parseConfigToml,
   parseSnippetParams,
@@ -430,8 +433,13 @@ command = "ls -la"
 test("keybar table configures visibility and key order with defaults", () => {
   expect(DEFAULT_CONFIG.keybar).toEqual(DEFAULT_KEYBAR_CONFIG);
   expect(DEFAULT_CONFIG.keybar.visible).toBe(true);
-  expect(DEFAULT_CONFIG.keybar.keys).toEqual(KEYBAR_KEY_IDS);
+  expect(DEFAULT_CONFIG.keybar.keys).toEqual(DEFAULT_KEYBAR_KEYS);
   expect(DEFAULT_CONFIG.keybar.keys.length).toBe(9);
+  expect(keybarPresetFor(DEFAULT_KEYBAR_KEYS)).toBe("default");
+  expect(keybarPresetFor(VI_KEYBAR_KEYS)).toBe("vi");
+  expect(keybarPresetFor(["esc", "h", "j", "k", "l"])).toBe("custom");
+  expect(KEYBAR_KEY_IDS).toContain("h");
+  expect(KEYBAR_KEY_IDS).toContain("pgdn");
 
   const parsed = parseConfigToml(`
 [keybar]
@@ -447,7 +455,7 @@ keys = ["ctrl", "esc", "pipe", "up"]
   expect(merged.keybar.keys).toEqual(["ctrl", "esc", "pipe", "up"]);
   // A partial merge keeps the other keybar field and does not alias defaults.
   const visibleOnly = mergeConfig(DEFAULT_CONFIG, { keybar: { visible: false } });
-  expect(visibleOnly.keybar.keys).toEqual(KEYBAR_KEY_IDS);
+  expect(visibleOnly.keybar.keys).toEqual(DEFAULT_KEYBAR_KEYS);
   expect(visibleOnly.keybar.keys).not.toBe(DEFAULT_CONFIG.keybar.keys);
   const keysOnly = mergeConfig(DEFAULT_CONFIG, { keybar: { keys: ["esc"] } });
   expect(keysOnly.keybar.visible).toBe(true);

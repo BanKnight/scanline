@@ -48,6 +48,7 @@ import { BlocksPanel } from "./BlocksPanel";
 import { HistoryView } from "./HistoryView";
 import { HostsView } from "./HostsView";
 import { MobileAppBar } from "./MobileAppBar";
+import { KeybarEditor } from "./KeybarEditor";
 import { MobileKeyBar } from "./MobileKeyBar";
 import { SettingsView } from "./SettingsView";
 import {
@@ -242,6 +243,7 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
       workspace.hasGlobalApproval() ||
       workspace.trustRulesOpen() ||
       workspace.blockDetail() !== null ||
+      workspace.keybarEditorOpen() ||
       covered()
     ) {
       return;
@@ -308,6 +310,10 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
     return keymap.bind(
       "escape",
       () => {
+        if (workspace.keybarEditorOpen()) {
+          workspace.closeKeybarEditor();
+          return;
+        }
         workspace.setView("terminal");
       },
       { when: "always", overFocused: true },
@@ -380,6 +386,7 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
       workspace.trustRulesOpen() ||
       workspace.blockDetail() !== null ||
       workspace.agentRadarOpen() ||
+      workspace.keybarEditorOpen() ||
       covered()
     ) {
       return null;
@@ -470,7 +477,13 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
               <If when={agentPaneSessionId()}>
                 {(id) => <AgentPane workspace={workspace} sessionId={id()} />}
               </If>
-              <If when={mobile && agentPaneSessionId() === ""}>
+              <If
+                when={
+                  mobile &&
+                  agentPaneSessionId() === "" &&
+                  !workspace.keybarEditorOpen()
+                }
+              >
                 <MobileFabs
                   workspace={workspace}
                   onFocusChanged={revealFocusedSoon}
@@ -481,7 +494,8 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
               when={
                 mobile &&
                 agentPaneSessionId() === "" &&
-                config().keybar.visible
+                config().keybar.visible &&
+                !workspace.keybarEditorOpen()
               }
             >
               <MobileKeyBar workspace={workspace} config={config} />
@@ -495,6 +509,9 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
           </If>
           <If when={workspace.view() === "settings"}>
             <SettingsView workspace={workspace} config={config} />
+          </If>
+          <If when={workspace.keybarEditorOpen()}>
+            <KeybarEditor workspace={workspace} config={config} />
           </If>
         </View>
       </View>
