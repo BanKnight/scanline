@@ -3,6 +3,16 @@
 > 项目变更 / 交付 / 规则进化的**唯一流水账**（倒序追加）。
 > 当前状态快照见 [STATUS.md](STATUS.md)；待办见 [gtd/next-actions.md](gtd/next-actions.md)；会话交接见 [handoff/current.md](handoff/current.md)。
 
+## 2026-12-30 — ⬆️ NSH 0.12.0 升级与官方 skill 同步
+
+- **范围**：将开发工具链从 NSH 0.11.1 升级到官方最新版 0.12.0（`nsh 0.12.0 (7b4d3a7)`，安装于 `~/.nsh`，`~/.local/bin/nsh` 软链），并按用户要求同步项目内官方 `nsh` skill 到 v0.12.0 标签；修复升级引入的 20 项 headless 测试失败。
+- **NSH 0.12.0 升级**：安装包 sha256 校验后替换 `~/.nsh`（旧版备份 `~/.nsh.old`）；读取 0.12 release notes 的 breaking changes（`selectionMenu`→`contextMenu`、RichEditor `kind: "widget"`→`"view"`、`JsObject` 泛型、`lineHeight` 语义、测试 selectors 跟随 transform 等），确认应用代码无受影响 API；`ext/scanline-native/Cargo.toml` 与 `Cargo.lock` 的 `nsh-core` 由 `0.11.1` 升至 `0.12.0`（`nsh update` 确认锁文件最新）。
+- **官方 skill 同步**：从 `longbridge/nsh` v0.12.0 标签拉取 `skills/nsh/`，覆盖 `.claude/skills/nsh/`；实际变化在 `references/mixed.md`（`JsObject` 泛型、热更新 120→300ms、module stand-in 错误保留 `code`）、`references/rust-ui.md`（input `spell_check` setter）、`references/tooling.md`（dev server token/`--without-token`、热更新 300ms、package 符号链接输出拒绝、updater `channels`/`replaces`），其余文件一致。
+- **测试适配（0.12 每测试 app 独立非空 `process.dataDir`）**：0.12 下 `ShellIntegration.writeBashRc` 在 headless 成功写入 bash 集成 rc，bash 自身对键入的 `printf '\033]133;...'` 外层命令也产生 OSC 133 块，导致 20 项以合成块标记驱动的 UI 测试块计数/首块断言错位。新增 `app/terminal/testSupport.ts` `open()` 包装：以 `modules: { "scanline-native": { "ShellIntegration.writeBashRc": () => null } }` 让这些 UI 测试保持「无 rc」的 shell 行为（真实 bash 集成仍由 `terminal/Blocks.test.tsx` 与视觉截图覆盖），10 个测试文件改用该包装；`MobileLayout.test.tsx` 键位集保存错误改由新增 `KeybarSaveErrorFixture.tsx`（注入 `keybarSave` 返回 `config path unavailable`）驱动，拖拽前先 `scroll` 使末尾行可见（0.12 selectors 对 Scroll 裁剪）；`HistoryUi`/`TrustUi`/`RailUi`/`PluginExec`/`PluginSlotUi`/`AiUi`/`PaletteUi`/`AgentBlocks`/`BlocksUi` 恢复通过。
+- **本机 rustc/ar 环境修复（门禁前提）**：本机 rustc 1.101.0 的 `libcore`/`liballoc` rmeta 与 `librustc_driver` 损坏（与官方 tarball sha256 不符）导致 SIGSEGV、`/usr/bin/ar` 归档操作 ld.so 断言崩溃；从官方 rustc/rust-std tarball 在 `/home/deploy/.rust-toolchains/rust-1.101.0-repaired/` 旁路组装干净工具链（`rustc-bin/` 含 `rustc`/`rustdoc` 软链与 `ar` 副本），门禁命令需 `export RUSTC=/home/deploy/.rust-toolchains/rust-1.101.0-repaired/rustc-bin/rustc` 且 `PATH` 前置 `.../rustc-bin`。
+- **验证**：`nsh check` 通过；`nsh build` 输出 690.9 KB js / 1.9 MB bytecode / 25 assets；`nsh test` **281 项（280 通过 + 1 跳过 release 延迟基准）**。
+- **文档**：`app/README.md`、`docs/STATUS.md`、`docs/gtd/next-actions.md`、`docs/handoff/current.md`。
+
 ## 2026-12-30 — ⚙️ 活动栏后续：设置视图桌面双栏分组导航
 
 - **范围**：按设计规格 §3.1 与 `settings.html` 把桌面设置视图从单列滚动摘要改为双栏（左分组导航 200px | 右组内容），并把组内容抽成移动 push 详情与桌面共用的单一组件；字段仍为只读实时摘要（键位集写回沿用既有编辑器）。

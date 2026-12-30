@@ -7,7 +7,7 @@ publish = false
 [workspace]
 
 [dependencies]
-nsh-core = "0.11.1"
+nsh-core = "0.12.0"
 
 # portable-pty has no wasm32 implementation (filedescriptor needs syscalls);
 # the web target builds `pty_web.rs` with the same class API instead.

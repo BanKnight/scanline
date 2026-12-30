@@ -26,10 +26,12 @@ ext/scanline-native/    Rust nshm：Pty（spawn / nextOutput / waitExit / write 
 
 ## 常用命令
 
-先让 Rust 工具链接入当前 shell（`huacnlee/cargo` 的 `cargo` 在 `~/.cargo/bin`）：
+先让 Rust 工具链接入当前 shell（`huacnlee/cargo` 的 `cargo` 在 `~/.cargo/bin`）。本机 rustc 1.101.0 损坏时使用旁路修复工具链：
 
 ```sh
 . "$HOME/.cargo/env"
+export RUSTC=/home/deploy/.rust-toolchains/rust-1.101.0-repaired/rustc-bin/rustc
+export PATH="/home/deploy/.rust-toolchains/rust-1.101.0-repaired/rustc-bin:$PATH"
 nsh check                    # cargo check + TypeScript 类型检查（唯一类型门）
 nsh build                    # 打包 App.tsx；unknown class / 未文档化导出会告警
 nsh test                     # Rust 单测 + *.test.tsx（headless）；当前 281 项（280 通过 + 1 跳过基准）
@@ -224,7 +226,7 @@ name = "alice"
   command 1024、会话标题 160、AI 解释 6000、文件 512 KiB（超出丢最旧）；读取按不可信 JSON 严格校验字段、去重并
   限量。持久化会话在历史视图使用 `history-<historyKey>` 合成面板与负数块 id，可在块详情中收藏/删除/记录 AI 解释；
   实时会话存在时以实时块为准，不重复展示其持久化副本；同步/异步读写后端可注入（测试用内存），默认在 web 与有
-  `dataDir` 的原生宿主用 NSH Storage（`scanline.history.v1`），headless 测试（无 `dataDir`）禁用以防串扰；读写
+  `dataDir` 的原生宿主用 NSH Storage（`scanline.history.v1`）；0.12 起 headless 测试 app 的 `dataDir` 为独立空目录，`HistoryUi` 等以内存 persistence 注入隔离；读写
   失败置 `historyStorageFailed` 并在 `HistoryView` 显示 `history-storage-warning`，历史仍可在内存中使用。
   已知限制：仅快照已完成（`done`）块，运行中块不落盘；Web 为按源 localStorage 明文，无 0600 文件保护。
 - 主机库视图（`terminal/HostsView.tsx`，设计规格 §6.2 / 特性 26）：v1.0 前的诚实引导态（图标 + 说明 + 打开
@@ -339,8 +341,10 @@ nsh test --target web .visual/WebCapture.test.tsx --browser /path/to/chrome-head
   暂未集成。rc 由 Rust `ShellIntegration.writeBashRc` 写到 `<dataDir>/shell-integration/bash.rc`
   （目录 0700（已有目录权限非 0700 时收紧）、文件 0600、`O_EXCL` 临时文件 + `fsync` + 原子 rename、拒 symlink/非本用户；已存在的文件经 fd
   `set_permissions` 收紧且按原始字节比较，非 UTF-8 文件视为不匹配并原子重写），TSX 不需要 `fs.write` capability。
-  headless 测试引擎无数据目录，`BlocksFixture` 自行以私有 0700 随机 HOME 启动 bash，并写入数组形式
-  `PROMPT_COMMAND` 验证输出隔离。
+  NSH 0.12 起 headless 测试 app 各有独立空 `process.dataDir`，bash 集成 rc 会被写入并生效；
+  以合成 OSC 133 标记驱动的 UI 测试通过 `terminal/testSupport.ts` 的 `open()` 以
+  `ShellIntegration.writeBashRc: () => null` stand-in 保持无 rc 的 shell 行为，真实集成由
+  `Blocks.test.tsx` 的 `BlocksFixture`（私有 0700 随机 HOME + 数组形式 `PROMPT_COMMAND`）覆盖。
 
 ## 命令块抽屉与操作（M2 特性 13）
 

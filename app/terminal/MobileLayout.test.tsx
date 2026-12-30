@@ -1,4 +1,5 @@
-import { expect, open, test } from "nsh/test";
+import { expect, test } from "nsh/test";
+import { open } from "./testSupport";
 
 import {
   EXTRA_TOUCH_KEYS,
@@ -620,7 +621,9 @@ test("keybar settings hide or reorder the touch key bar", async () => {
 });
 
 test("key set editor opens from the key bar, edits presets and reports save errors", async () => {
-  const app = await open("./../App.tsx", ANDROID);
+  // NSH 0.12 headless apps have a writable dataDir; this fixture's writer
+  // reports the host-without-config-path error the save state must surface.
+  const app = await open("./KeybarSaveErrorFixture.tsx", ANDROID);
   await app.waitUntil(() => app.texts().includes("Running"), { timeout: 15000 });
   expect(app.shows("id:keybar-editor")).toBe(false);
 
@@ -649,6 +652,13 @@ test("key set editor opens from the key bar, edits presets and reports save erro
     "keybar-row-minus",
     "keybar-row-pipe",
   ]);
+  // NSH 0.12 clips selectors to the visible area of scroll views, so bring the
+  // last row into view before dragging onto it.
+  await app.scroll("id:keybar-editor-body", 196);
+  await app.waitUntil(() => {
+    const layout = app.layout("id:keybar-row-pipe");
+    return layout !== null && !layout.clipped;
+  }, { timeout: 5000 });
   await app.drag("id:keybar-row-esc", "id:keybar-row-pipe", { hold: 600 });
   await app.waitUntil(() => keybarRowOrder(app)[8] === "keybar-row-esc", {
     timeout: 5000,
@@ -685,7 +695,8 @@ test("key set editor opens from the key bar, edits presets and reports save erro
   expect(app.shows("id:keybar-add-panel")).toBe(false);
   expect(app.shows("id:keybar-preview-home")).toBe(true);
 
-  // Headless tests have no data dir, so saving reports the sanitized error.
+  // The fixture's writer reports an unavailable config path; the editor shows
+  // the sanitized error.
   await app.press("id:keybar-save");
   await app.waitUntil(() => app.shows("id:keybar-save-error"), {
     timeout: 5000,

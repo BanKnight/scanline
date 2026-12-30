@@ -1,4 +1,5 @@
-import { expect, open, test } from "nsh/test";
+import { expect, test } from "nsh/test";
+import { open } from "./testSupport";
 
 const DESKTOP = { width: 1240, height: 710, platform: "linux" as const };
 const COMPACT = { width: 560, height: 710, platform: "linux" as const };
