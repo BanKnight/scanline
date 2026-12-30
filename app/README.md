@@ -12,6 +12,7 @@ locales/app.yml         翻译（rust-i18n `_version: 2`，当前 en / zh-CN）
 DESIGN.md               应用侧设计标准、组件表、motion inventory 与收尾清单
 ui/                     ui 层：Icon / Button / IconButton / Menu / TextField / Surface / TitleBar（桌面标题栏）/ StatusBar / platform.ts（Android 移动容器判定与 chromeInsets）
 settings/               scanline.toml：解析校验（config.ts）、轮询热重载（watcher.ts）与运行时（runtime.ts）
+kernel/                 插件宿主内核（M4 特性 29，首批）：registry.ts（PluginKernel：owner ledger、commands/ui slot/events/settings/diagnostics、资源上限、disposer/替换回滚）、hostApi.ts（冻结的共享 ExtensionApi、LifecycleGate 串行化/重入拒绝、PluginHost 激活失败回滚与 uninstall）
 terminal/               TerminalScreen（真实 shell/PTY/粘贴与复制/CRT 主题、活动栏或移动 Tab Bar/视图切换、移动应用栏与键位栏、FAB、agent pane/radar/tab 进度集成）、ActivityRail.tsx（48px 应用级活动栏 + 共用同一导航单源的移动底部 Tab Bar）、MobileAppBar.tsx（Android 56px 应用栏：标题、设置返回、会话抽屉、窗格/分屏菜单）、MobileKeyBar.tsx（34px 触控键位栏与粘滞 Ctrl 的字节映射）、transport.ts（TerminalTransport 接缝：原生 PtyTransport / Web 降级 WebTerminalTransport）、HistoryView.tsx（跨会话块历史视图）、HostsView.tsx（主机库引导态）、SettingsView.tsx（设置只读摘要；移动端组列表 + push 详情）、layout.ts（DockArea 纯函数布局）、session.ts（单 PTY 多视图会话）、workspace.ts（标签/分屏/焦点模型、搜索状态、块抽屉/粘贴/重跑确认状态、ghost 与命令面板状态、审批/白名单/审计/信任视图状态、agent 状态/inline 审批/radar 状态、应用视图与历史条目）、search.ts（回滚搜索纯逻辑）、SearchOverlay.tsx（搜索浮层）、paste.ts、safeText.ts（不可信文本净化与重跑校验）、pump.ts、blocks.ts、blockView.ts（块卡纯函数）、BlocksPanel.tsx（命令块抽屉，含五态筛选与运行块进度）、BlockAiExplain.tsx（块内 AI 解释与修复入口）、BlockDetail.tsx（块详情与审计时间线）、ApprovalOverlay.tsx（执行审批浮层）、TrustRules.tsx（信任规则 push 视图）、TrustToast.tsx（信任操作 toast）、trust.ts（规则校验/匹配/影响分析/审计序列化纯逻辑）、trustStorage.ts（信任持久化后端：原生 TrustStore / Web NSH Storage，按平台选择并校验文件名）、trustText.ts（信任 UI 文案辅助）、agent.ts（五态协议与 OSC 9;4 / 1337;Scanline 解析、agent 状态辅助纯逻辑）、AgentPane.tsx（agent 分屏窗格）、AgentRadar.tsx（Agent 活动板浮层）、PasteConfirm.tsx（多行粘贴与重跑确认）、Palette.tsx / commands.ts（Ctrl+K 命令面板与内置命令）、inputLine.ts（提示符输入行/历史跟踪）、aiErrorText.ts、shell.ts、crt.ts（CRT 主题覆盖与光标规格）、AiFixture.tsx（M3 UI 测试夹具）、TrustFixture.tsx（M4 特性 20 UI 测试夹具）、AgentFixture.tsx（M4 特性 21 UI 测试夹具）、Crt.test.tsx 与测试夹具
 ai/                     BYOK AI 客户端：client.ts（provider 解析、端点/密钥校验、请求构建、有界流式响应与错误映射）、prompts.ts（解释/修复/ghost/自然语言提示与命令提取）
 assets/icons/           SVG 图标（经 ui/Icon 以语义 tone 着色）
@@ -589,3 +590,24 @@ Agent 分屏只**承载**第三方 CLI（Claude Code / Codex CLI），不做自�
   cover + Esc）、`AgentBlocks.test.tsx` 2 项（运行块进度 + 状态筛选、working 无 OSC 9;4 的 indeterminate
   回落）；`.visual/
   AgentPaneApp.tsx` 与 `AgentRadarApp.tsx` 为截图夹具；`current-agent-pane.png` / `current-agent-radar.png`。
+
+## 插件宿主内核（M4 特性 29，首批）
+
+按 [ADR 0001](../docs/decisions/0001-plugin-architecture.md) / [ADR 0002](../docs/decisions/0002-plugin-host-contract.md) 落地的 TSX 侧宿主 registry 与公共扩展 API。**同 VM 信任模型**：`owner` 只是归属与诊断标签，不是安全边界；敏感业务授权必须在宿主 API 层逐次判定（首批尚未暴露敏感能力）。当前仅提供内核与测试，尚未接入既有第一方视图/命令面板（下一批接入）。
+
+- **`kernel/registry.ts`**：
+  - `PluginKernel` 维护 loaded owner 集合（`syncOwners` 校验/去重/上限 `KERNEL_LIMITS.maxOwners = 32`，移除的 owner 自动回滚并清理 settings）、per-owner ledger、command / UI slot / event listener / settings 注册表与有界诊断（200 条、去除控制字符、300 字符截断）。
+  - 注册方法均为 `register(owner, ...)`，owner 必须在 loaded 集合中，否则 `ERR_KERNEL_UNKNOWN_OWNER` 并记诊断；id/key 正则校验（`ERR_KERNEL_INVALID`）。
+  - 冲突策略：command id 全局唯一、slot 内 UI contribution id 唯一，冲突拒绝新注册（`ERR_KERNEL_CONFLICT`）；仅 trusted owner 可 `{ replace: true }`，否则 `ERR_KERNEL_UNTRUSTED_REPLACE`；替换后在替换项 disposer 时恢复旧注册（旧 owner 先被回收则不再恢复）。
+  - 所有注册返回幂等 disposer（从 ledger 与 registry 同步移除）；`disposeOwner` 逆序回滚，默认清理该 owner 的 settings（`{ keepSettings: true }` 可保留）；每次 `newRegistration` 都计入上限检查。
+  - 上限（`KERNEL_LIMITS`，集中定义）：每 owner 32 command / 32 UI / 16 listener / 32 setting；全局 128 command / 128 UI / 64 listener / 128 setting；单个 setting 值 ≤4096 字符；超限 `ERR_KERNEL_LIMIT`。settings 配额按存储键计数，`keepSettings` 保留的条目仍占配额。
+  - `events` 为 observe-only：`on(owner, event, listener)` / `emit(event, payload?)` 返回送达数；listener 同步抛错或异步 reject 被隔离并记为 `ERR_KERNEL_LISTENER_FAILED` 诊断，不影响宿主与其他 listener。
+  - `runCommand(id, args?)` 异步执行；未知 id 返回 `false`，handler 抛错/reject 记 `ERR_KERNEL_COMMAND_FAILED` 并返回 `false`。
+  - `snapshot()` 导出 owners / commands / UI（按 order 再按注册序）/ events / settings 键（不含值），用于插件管理界面与 profile 组合树。
+- **`kernel/hostApi.ts`**：
+  - `createExtensionApi(kernel)` 返回冻结的共享 `ExtensionApi`（`version = KERNEL_API_VERSION = 1`；命名空间 `commands.register`、`ui.slot`、`events.on`、`settings.{get,set,remove}`、`diagnostics.report`），按 ADR 0002 以 `register(owner, ...)` 自报并校验。
+  - `LifecycleGate` 串行化 install/uninstall/enable/disable/reload；任务回调执行期间重入 `run` 立即以 `ERR_KERNEL_REENTRANT` reject。
+  - `TerminalWorkspace` 持有 `plugins: PluginHost`（`terminal/workspace.ts`），启动时预载受信任内置 `core` owner，`dispose()` 时释放；命令/UI 贡献尚未渲染到命令面板或视图。
+  - `PluginHost`：持有 `kernel` + 单一 `api`；`syncOwners` 对账 loaded 集合；`activate(owner, activate)` 在 gate 内激活，返回 cleanup disposer（可选），抛错时清理残留注册、移除 owner、诊断 `ERR_KERNEL_ACTIVATE_FAILED` 并返回 `false`（不阻塞宿主/终端启动）；已激活 owner 重复激活被拒绝（`ERR_KERNEL_CONFLICT`）；`uninstall(owner)` 先跑 cleanup（异常记 `ERR_KERNEL_CLEANUP_FAILED`，不阻断回滚）再 `disposeOwner` 并移除 owner；`dispose()` 尽力调用 active owner 的 cleanup（异常同样记诊断）后清空内核。
+- **测试**：`kernel/Kernel.test.tsx` 18 项（owner 校验/上限/对账、未知 owner 诊断、command 注册/执行/失败隔离/disposer、冲突与 trusted 替换恢复、command/UI/listener/settings 上限、UI slot 排序与跨 slot 独立 id、事件同步/异步错误隔离、settings 命名空间/上限/清理/keepSettings/总值上限、host 激活回滚/uninstall/重复激活/dispose cleanup、LifecycleGate 串行/重入、cleanup 异常不阻断回滚、共享冻结 API、诊断有界净化与 snapshot、kernel dispose 后重建、workspace 持有/释放 host 与未知第三方 owner）。
+- **未做 / 下一批**：组合内核 Cordis `service/inject/effects`、themes/sessions/terminals/transports/blocks/ai/trust/audit 等命名空间、业务授权与审计事件接入、扩展宿主加载/禁用/重载 UI 与安全模式、`nshpkg` 安装/签名与 `updates::extensions_to_run` 启动路径、既有第一方功能迁移到公开 API。

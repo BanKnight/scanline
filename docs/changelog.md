@@ -3,6 +3,25 @@
 > 项目变更 / 交付 / 规则进化的**唯一流水账**（倒序追加）。
 > 当前状态快照见 [STATUS.md](STATUS.md)；待办见 [gtd/next-actions.md](gtd/next-actions.md)；会话交接见 [handoff/current.md](handoff/current.md)。
 
+## 2026-12-30 — 🧩 M4 特性 29 首批：TSX 插件宿主内核（registry / owner ledger / Host API）
+
+- **范围**：按 [ADR 0001](decisions/0001-plugin-architecture.md) / [ADR 0002](decisions/0002-plugin-host-contract.md) 落地微内核 + 全插件化首批 TSX 宿主内核与公共扩展 API；按用户「所有里程碑连续推进、验证后提交推送 `main`」授权直接开发。同 VM 信任模型：`owner` 仅为归属/诊断标签，不是安全边界；首批不暴露敏感业务能力。
+- **`app/kernel/registry.ts`（新）**：
+  - `PluginKernel`：`syncOwners` 校验 owner id（`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`）/去重/`maxOwners = 32`，移除的 owner 自动 `disposeOwner`（逆序回滚、默认清 settings）；unknown owner 注册抛 `ERR_KERNEL_UNKNOWN_OWNER` 并记诊断。
+  - `KERNEL_LIMITS`：32 owners、每 owner 32 command / 32 UI / 16 listener / 32 setting、全局 128 command / 128 UI / 64 listener / 128 setting、setting 值 ≤4096 字符、诊断 200 条；超限 `ERR_KERNEL_LIMIT`。settings 配额按存储键计数（`keepSettings` 保留条目仍占配额），`disposeOwner(owner, { keepSettings: true })` 保留键值。
+  - 注册表：commands（全局唯一 id、`runCommand` 异步执行，未知返回 `false`，抛错/reject 记 `ERR_KERNEL_COMMAND_FAILED`）、UI slots（slot 内唯一 id，按 `order`+注册序排序）、observe-only typed events（同步抛错/异步 reject 隔离并记 `ERR_KERNEL_LISTENER_FAILED`）、per-owner settings 命名空间、`report`/`diagnostics`（去控制/不可见字符、300 字符截断、200 条有界）、`snapshot()` 组合树。
+  - 冲突与替换：默认 `ERR_KERNEL_CONFLICT` 保留旧注册；仅 trusted owner 可 `{ replace: true }`（否则 `ERR_KERNEL_UNTRUSTED_REPLACE`），替换项 disposer 时恢复旧注册（旧 owner 已回收则不恢复）；每个注册返回幂等 disposer。
+- **`app/kernel/hostApi.ts`（新）**：
+  - `createExtensionApi(kernel)`：冻结的共享 `ExtensionApi`（`version = 1`；`commands.register`、`ui.slot`、`events.on`、`settings.{get,set,remove}`、`diagnostics.report`），所有注册 `register(owner, ...)` 自报并校验 loaded 集合。
+  - `LifecycleGate`：串行化 install/uninstall/enable/disable/reload；激活/清理回调执行期间重入 `run` 立即 `ERR_KERNEL_REENTRANT` reject。
+  - `PluginHost`：持有 `kernel` + 单一 `api`；`activate(owner, activate)` 在 gate 内激活，返回 cleanup（可选），抛错时 `disposeOwner` + 移出 owner + `ERR_KERNEL_ACTIVATE_FAILED` 诊断 + 返回 `false`（不阻塞宿主启动）；重复激活 `ERR_KERNEL_CONFLICT`；`uninstall(owner)` 先 cleanup（异常记 `ERR_KERNEL_CLEANUP_FAILED` 不阻断回滚）再回滚并移除 owner；`dispose()` 尽力调用 active cleanup 后清空内核。
+- **`app/terminal/workspace.ts`**：`TerminalWorkspace` 持有 `readonly plugins = new PluginHost()`，构造时预载 `{ id: "core", trusted: true }`，`dispose()` 释放（内核进入应用 bundle）。
+- **测试**：`app/kernel/Kernel.test.tsx` 18 项（owner 校验/上限/对账、未知 owner 诊断、command 注册/执行/失败隔离/disposer、冲突与 trusted 替换恢复链、command/UI/listener/settings 上限与 keepSettings 配额、UI slot 排序与跨 slot 独立 id、事件同步/异步错误隔离、settings 命名空间/值上限/清理、host 激活回滚/uninstall/重复激活/dispose cleanup、LifecycleGate 串行/重入、cleanup 异常不阻断回滚、共享冻结 API、诊断有界净化与 snapshot、kernel dispose 后重建、workspace 集成）。
+- **Reviewer**：code-reviewer 与 security-reviewer 两次调用均因 API Error `unexpected EOF` 中止，未产出报告；已人工复核 diff 并补强：setting 值 4096 上限、settings 总/owner 配额按存储键计数（覆盖 keepSettings）、`PluginHost.dispose()` 调用 active cleanup。
+- **门禁与验证**：`nsh check` 通过、`nsh build` 无 warning（574.7 KB js / 1.6 MB bytecode / 25 assets）、`nsh test` **223 项（222 通过 + 1 跳过 release 延迟基准）**；无 UI 改动，GTK 截图仍因本机 rustc debuginfo SIGSEGV 未刷新（同前）。
+- **文档同步**：`app/README.md`（结构 + 插件宿主内核章节）、`docs/STATUS.md`、`docs/gtd/next-actions.md`（新完成项 + 特性 29 后续批次）、`docs/handoff/current.md`。
+- **未改动**：`.zcode/workflows/uiux-regression-qa.dwf.ts`、`scanline-uiux/`、官方 `.claude/skills/nsh/`。
+
 ## 2026-12-30 — 📱 M4 第二步 移动命令面板底部 sheet + 🌐 Web 信任/审计持久化（NSH Storage）
 
 - **范围**：补齐 Android §7.6 移动命令面板底部 sheet（`palette-mobile.html`），并用 NSH `Storage` 为 Web 构建补上信任规则与审计日志的跨刷新持久化（此前 wasm 下 `TrustStore` 返回 `null`，仅内存并显示提示条）。按用户「所有里程碑连续推进、验证后提交推送 `main`」授权直接开发。

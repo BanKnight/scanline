@@ -45,6 +45,7 @@ import {
   type SearchMatch,
 } from "./search";
 import { TerminalSession } from "./session";
+import { PluginHost } from "../kernel/hostApi";
 import { defaultTrustPersistence } from "./trustStorage";
 import {
   allowlistPatternForCommand,
@@ -298,6 +299,8 @@ export class TerminalWorkspace {
   readonly inputRevision = signal(0);
   private readonly inputGateKeys = new Map<string, string>();
   private readonly workspaceId = `ws${++workspaceSeq}`;
+  /** Host-owned plugin kernel (M4 feature 29); the built-in core owner is preloaded. */
+  readonly plugins = new PluginHost();
   private readonly trustPersistence: TrustPersistence | null;
   private auditSeq = 0;
   private ruleSeq = 0;
@@ -335,6 +338,7 @@ export class TerminalWorkspace {
   private modelGhostReady = false;
 
   constructor(options: TerminalWorkspaceOptions = {}) {
+    this.plugins.syncOwners([{ id: "core", trusted: true }]);
     this.trustPersistence =
       options.trustPersistence === undefined
         ? defaultTrustPersistence()
@@ -2460,6 +2464,7 @@ export class TerminalWorkspace {
     for (const session of this.sessions.values()) session.dispose();
     this.sessions.clear();
     this.panelSessions.clear();
+    this.plugins.dispose();
     this.inputGateKeys.clear();
   }
 
