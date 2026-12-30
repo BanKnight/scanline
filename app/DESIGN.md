@@ -608,6 +608,11 @@ request still passes the feature-20 trust gate. The surfaces follow the design a
 | Mobile key set editor open / close | Push view covers the content area between the app bar and status/Tab bars in place; long-press on the key bar or the settings terminal row opens it; Back or app-bar back closes it | instant (`If` mount/unmount); app bar title/back bindings swap in place; rows and save button hover/active `transition-colors`/`transition-opacity duration-[120ms]`; `motion-reduce:transition-none` |
 | Mobile key set presets / preview / key rows | Preset tabs crossfade active (`bg-brand-tint`/`text-brand`) ↔ inactive (`text-ink-2`/`hover:bg-tint`); preview caps and rows reflow in place on preset/remove/add/drop; add panel mounts below the add row; save status swaps error → saving → saved in place | preset/button `transition-[background-color,color] duration-[120ms]`; instant `Each`/`If` bindings; `motion-reduce:transition-none` |
 | Mobile key set drag reorder | Row drag carries the key id and drops before the target row; order updates in place | native drag (`dragValue`/`canDrop`/`onDrop`); instant list binding; no custom animation |
+| Mobile double-tap Tab pop | Double-tap on the active Tab pops one push layer (keybar editor → block detail → trust rules → settings group) without leaving the current view; app bar title/back swap in place | instant (`If` bindings); Tab item hover/selection `transition-[background-color,opacity] duration-[120ms]`, `active:scale-95`; `motion-reduce:transition-none` |
+| Mobile edge swipe back / Android back | Left-edge drag (≥64px) or system back unwinds one layer at a time (overlays → push stack); no transition animation | instant (`If` mount/unmount); reduced motion unaffected |
+| Mobile pinch font step | Two-finger pinch crosses 1.15 / 0.85 thresholds to step terminal font size one step (clamped 6..72, step -4..+8); grid reflows in place | instant size binding; no animation |
+| Mobile history selection mode | Long-press on a mobile history card enters selection mode: selection bar mounts below filters, checkboxes and count/selected border update in place, Copy exits selection after copying | instant (`If` bindings); card body hover/active `transition-colors duration-[120ms]`; `motion-reduce:transition-none` |
+| Mobile key bar auto-hide on hardware keyboard | Key bar unmounts when the last input modality is keyboard with no soft keyboard; first touch remounts it; FABs/terminal reclaim the 34px | instant (`If` mount/unmount); reduced motion unaffected |
 | Mobile FABs | 52px new-session FAB and palette ball sit bottom-right above the key bar; hover wash and press scale | `transition-[background-color,opacity,transform] duration-[120ms]`, `active:scale-95`; `motion-reduce:transition-none motion-reduce:active:scale-100` |
 | Mobile settings group push | Group list row mounts detail Scroll in place; app bar title swaps to the group name and shows the back button | instant (`If` bindings); row hover/active `transition-colors duration-[120ms]`; `motion-reduce:transition-none` |
 | Mobile history chips / card actions | Compact filter chips and card Copy/Details use 44px touch targets; results update in place | instant bindings; `transition-colors duration-[120ms]`; `motion-reduce:transition-none` |
@@ -770,8 +775,10 @@ native `ShellIntegration` (no TSX `fs.write` capability).
   bars: preset tabs (default / vi / custom, 44px), live 34px preview scroll, key rows with 44px
   remove buttons and drag reorder, a dashed add row that opens a symbol panel (19 allowed keys,
   12-slot cap; disabled at limit), and a fixed bottom save area writing only `[keybar]` via
-  `saveKeybarConfig` with success/error status. The key bar auto-hide on physical keyboard and touch
-  gestures are not implemented. Native trust rules/audit use the Rust `TrustStore`; on the web they persist through
+  `saveKeybarConfig` with success/error status. Physical-keyboard auto-hide and §7.6 touch gestures
+  (double-tap Tab pop, edge swipe back, pinch font step, long-press history selection) are
+  implemented in TSX; swipe-up input-line draft and hardware keyboard detection are pending (the
+  hide is driven by the recent input modality plus `keyboardFrame().height === 0`). Native trust rules/audit use the Rust `TrustStore`; on the web they persist through
   NSH `Storage` (`scanline.trust.*` keys, 5 MB cap, 512 KiB per file, plain site storage with a
   `trust-rules-web-note` banner; cross-tab changes applied; failed writes show
   `trust-rules-storage-warning`) — block history remains in-memory; iOS style layer is pending.

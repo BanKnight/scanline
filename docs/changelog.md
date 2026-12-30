@@ -3,6 +3,19 @@
 > 项目变更 / 交付 / 规则进化的**唯一流水账**（倒序追加）。
 > 当前状态快照见 [STATUS.md](STATUS.md)；待办见 [gtd/next-actions.md](gtd/next-actions.md)；会话交接见 [handoff/current.md](handoff/current.md)。
 
+## 2026-12-30 — 📱 平台铺开收尾：Android §7.6 触控手势与物理键盘键位栏自动隐藏
+
+- **范围**：补齐设计规格 §7.6 触控手势表（双击 Tab 弹栈、边缘左滑返回、双指捏合字号档位、长按历史块选择模式）与物理键盘接入自动隐藏键位栏，并接入 Android 系统返回键逐层返回；不改热路径，不引入新依赖。
+- **`app/terminal/workspace.ts`**：新增 `TERMINAL_FONT_STEP_MIN = -4` / `TERMINAL_FONT_STEP_MAX = 8` 与 `terminalFontStep` 信号；`handleTabPress(view, clickCount)`（已激活 Tab 双击 `clickCount >= 2` 弹一层 push；`clickCount === 0` 按普通切换）、`popPushView()`（键位集编辑器→块详情→信任规则→设置分组）、`handleBack()`（全局审批→粘贴确认→命令面板→搜索→块抽屉→agent 活动板→push 栈，未处理返回 false 交 Android 退出）、`stepTerminalFont(delta)`（整数步进夹紧）、`pinchTerminal(scale)`（≥1.15 放大一步 / ≤0.85 缩小一步）。
+- **`app/terminal/ActivityRail.tsx`**：移动 `TabBarItemButton` 由 `BaseButton` 改为 `View role="button" focusable` 以读取 `PressEvent.clickCount` 并调用 `workspace.handleTabPress`；桌面 `RailItemButton` 不变。
+- **`app/terminal/TerminalScreen.tsx`**：`fontSize` 叠加 `terminalFontStep()` 并夹在 6..72；注册 `BackHandler.on("press", () => workspace.handleBack())`；`keybarAutoHidden = computed(() => mobile && inputModality() === "keyboard" && keyboardFrame().height === 0)`，键位栏据此隐藏、触摸后恢复；根 View（`testID="terminal-shell"`）挂 responder 手势：双指用 `touchDistance` 算比值调 `pinchTerminal`，单指于左边缘 24px 内起手右滑 ≥64px 且 |dy| ≤ max(48, dx×0.75) 调 `handleBack()`（未处理不消费）。
+- **`app/terminal/HistoryView.tsx`**：移动端长按历史卡进入选择模式；选择条（`history-selection-bar`）显示计数与「复制命令」「取消」，点按卡片切换勾选，复制用 `sanitizeMultilineText` 净化命令后 `\n` 拼接复制并退出；选择模式中 Android 返回键先退出选择；卡片选中描边 `border-primary` 与复选框（`history-select-*`），`accessibilityState.selected`。
+- **`app/terminal/GestureFixture.tsx`（新）**：手势测试夹具，包装 `TerminalScreen` 并以 `pointerEvents: none` 浮层暴露 `fixture-font-step`。
+- **`app/locales/app.yml`**：en/zh-CN 新增 `history.selectedCount`（%{count}）、`history.copySelected`、`history.cancelSelection`。
+- **测试**：`app/terminal/MobileLayout.test.tsx` 改为在 PTY 键位字节测试前设 `setKeyboardHeight(300)` 模拟软键盘；设置组单测改为双击 active Tab 弹栈；新增 5 项（`workspace` 级双击 Tab/返回/捏合边界单测；Android 物理键盘模态隐藏键位栏、触摸恢复、软键盘可见时保持；左边缘滑返（非边缘不触发）；双指捏合字号档位增减；长按历史块进入选择模式、勾选、复制与退出），共 19 项。全量 `nsh check` 通过、`nsh build` 输出 685.9 KB js / 1.9 MB bytecode / 25 assets、`nsh test` **278 项（277 通过 + 1 跳过 release 延迟基准）**。
+- **已知限制**：上滑输入行展开全屏草稿未做（当前应用没有 NL 输入行 UI，仅 `inputLine.ts` 跟踪器）；物理键盘隐藏基于最近输入模态 + `keyboardFrame().height === 0` 的启发式，不是硬件键盘在线检测（NSH 无该 API），触摸后键位栏恢复显示；选择模式与手势仅 headless 行为验证，GTK 截图仍因本机 rustc 1.101.0 SIGSEGV 未刷新。
+- **文档**：`app/README.md`、`app/DESIGN.md`（移动偏差与 Motion inventory 新增 5 行）、`docs/STATUS.md`、`docs/gtd/next-actions.md`、`docs/handoff/current.md`。
+
 ## 2026-12-30 — 📱 平台铺开收尾：Android §7.6 键位集编辑器（预设/预览/排序/写回联动）
 
 - **范围**：落地设计规格 §7.6 与 `keybar-editor-mobile.html` 的键位集编辑器 push 页，并把读取/编辑/保存串成闭环；不改热路径，不引入其他配置字段写回。

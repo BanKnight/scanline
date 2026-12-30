@@ -76,10 +76,14 @@ export function MobileTabBar(props: ActivityRailProps) {
 function TabBarItemButton(props: RailItemButtonProps) {
   const active = () => props.workspace.view() === props.item().view;
   return (
-    <BaseButton
+    <View
+      role="button"
+      focusable
       accessibilityLabel={t(props.item().labelKey)}
-      selected={active()}
-      onPress={() => props.workspace.setView(props.item().view)}
+      accessibilityState={{ selected: active() }}
+      onPress={(event) =>
+        props.workspace.handleTabPress(props.item().view, event.clickCount)
+      }
       testID={props.item().testID}
       class={`flex-1 flex-col items-center justify-center gap-[3px] transition-[color,opacity] duration-[120ms] focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-elevated active:scale-95 motion-reduce:transition-none motion-reduce:active:scale-100`}
     >
@@ -93,7 +97,7 @@ function TabBarItemButton(props: RailItemButtonProps) {
       >
         {t(props.item().labelKey)}
       </Text>
-    </BaseButton>
+    </View>
   );
 }
 

@@ -1,6 +1,7 @@
 import { Button as BaseButton } from "nsh/base";
 import {
   computed,
+  effect,
   horizontalSizeClass,
   Scroll,
   signal,
@@ -8,6 +9,7 @@ import {
   View,
   type Accessor,
 } from "nsh";
+import { BackHandler } from "nsh/mobile";
 import { t, type TranslationKey } from "nsh/i18n";
 
 import { Button } from "../ui/Button";
@@ -64,6 +66,39 @@ export function HistoryView(props: HistoryViewProps) {
   const query = signal("");
   const filter = signal<HistoryFilter>("all");
   const sessionFilter = signal("all");
+  const selecting = signal(false);
+  const selectedKeys = signal<readonly string[]>([]);
+  const entryKey = (entry: HistoryEntry) => `${entry.panelId}:${entry.block.id}`;
+  const enterSelection = (key: string) => {
+    selecting.set(true);
+    selectedKeys.set([key]);
+  };
+  const toggleSelection = (key: string) => {
+    selectedKeys.update((keys) =>
+      keys.includes(key) ? keys.filter((item) => item !== key) : [...keys, key],
+    );
+  };
+  const exitSelection = () => {
+    selecting.set(false);
+    selectedKeys.set([]);
+  };
+  const copySelected = () => {
+    const commands = selectedEntries().map((entry) =>
+      sanitizeMultilineText(entry.block.command),
+    );
+    if (commands.length === 0) return;
+    workspace.copyText(commands.join("\n"));
+    exitSelection();
+  };
+
+  // Android back exits selection mode before leaving the history view.
+  effect(() => {
+    if (!mobile || !selecting()) return;
+    return BackHandler.on("press", () => {
+      exitSelection();
+      return true;
+    });
+  });
 
   const entries = computed(() => workspace.historyEntries());
   const sessions = computed(() => {
@@ -114,6 +149,9 @@ export function HistoryView(props: HistoryViewProps) {
       return true;
     });
   });
+  const selectedEntries = computed(() =>
+    filtered().filter((entry) => selectedKeys().includes(entryKey(entry))),
+  );
   const summary = computed(() =>
     t("history.summary", {
       count: entries().length,
@@ -234,6 +272,37 @@ export function HistoryView(props: HistoryViewProps) {
           </Each>
         </View>
       </View>
+      <If when={selecting()}>
+        <View
+          class="shrink-0 flex-row items-center gap-2 border-b border-sep bg-tint px-4 py-2"
+          testID="history-selection-bar"
+        >
+          <Text
+            class="min-w-0 flex-1 truncate text-(length:--text-caption) font-semibold text-ink-1"
+            testID="history-selection-count"
+          >
+            {t("history.selectedCount", { count: selectedEntries().length })}
+          </Text>
+          <Button
+            label={t("history.copySelected")}
+            icon="copy"
+            size="sm"
+            variant="secondary"
+            compactTouch
+            disabled={selectedEntries().length === 0}
+            testID="history-copy-selected"
+            onPress={copySelected}
+          />
+          <Button
+            label={t("history.cancelSelection")}
+            size="sm"
+            variant="ghost"
+            compactTouch
+            testID="history-cancel-selection"
+            onPress={exitSelection}
+          />
+        </View>
+      </If>
       <If
         when={entries().length > 0}
         else={
@@ -305,7 +374,17 @@ export function HistoryView(props: HistoryViewProps) {
               of={filtered()}
               key={(entry) => `${entry.panelId}:${entry.block.id}`}
             >
-              {(entry) => <HistoryCard entry={entry} workspace={workspace} />}
+              {(entry) => (
+                <HistoryCard
+                  entry={entry}
+                  workspace={workspace}
+                  selectionEnabled={mobile}
+                  selecting={selecting}
+                  selectedKeys={selectedKeys}
+                  onEnterSelection={enterSelection}
+                  onToggleSelection={toggleSelection}
+                />
+              )}
             </Each>
           </Scroll>
         </If>
@@ -343,11 +422,20 @@ function FilterChip(props: FilterChipProps) {
 interface HistoryCardProps {
   entry: Accessor<HistoryEntry>;
   workspace: TerminalWorkspace;
+  selectionEnabled: boolean;
+  selecting: Accessor<boolean>;
+  selectedKeys: Accessor<readonly string[]>;
+  onEnterSelection: (key: string) => void;
+  onToggleSelection: (key: string) => void;
 }
 
 function HistoryCard(props: HistoryCardProps) {
   const entry = props.entry;
   const id = computed(() => `${entry().panelId}-${entry().block.id}`);
+  const key = computed(() => `${entry().panelId}:${entry().block.id}`);
+  const selected = computed(
+    () => props.selecting() && props.selectedKeys().includes(key()),
+  );
   const title = computed(() =>
     blockTitle(entry().block.command, t("blocks.untitled")),
   );
@@ -379,15 +467,29 @@ function HistoryCard(props: HistoryCardProps) {
     return parts.join(" · ");
   });
   const open = () => {
+    if (props.selecting()) {
+      props.onToggleSelection(key());
+      return;
+    }
     props.workspace.openBlockDetail(entry().panelId, entry().block.id);
   };
 
   return (
     <View
-      class="flex-col overflow-hidden rounded-(--r-block) border border-sep bg-card"
+      class={`flex-col overflow-hidden rounded-(--r-block) border bg-card ${selected() ? "border-primary" : "border-sep"}`}
       testID={`history-card-${id()}`}
     >
       <View class="flex-row items-center gap-2 border-b border-sep-row bg-elevated px-2.5 py-1.5">
+        <If when={props.selectionEnabled && props.selecting()}>
+          <View
+            class={`size-4 shrink-0 items-center justify-center rounded-[4px] border ${selected() ? "border-primary bg-primary" : "border-sep-strong bg-card"}`}
+            testID={`history-select-${id()}`}
+          >
+            <If when={selected()}>
+              <Icon name="check" size={12} tone="on-accent" />
+            </If>
+          </View>
+        </If>
         <View
           class={`size-2 shrink-0 rounded-full ${dotClass()}`}
           testID={`history-dot-${id()}`}
@@ -409,9 +511,15 @@ function HistoryCard(props: HistoryCardProps) {
       <View
         role="button"
         accessibilityLabel={t("history.openDetails", { title: title() })}
+        accessibilityState={{ selected: selected() }}
         class="flex-col gap-1 px-2.5 py-2 hover:bg-tint active:bg-fill-search transition-colors duration-[120ms] motion-reduce:transition-none"
         testID={`history-open-${id()}`}
         onPress={open}
+        onLongPress={() => {
+          if (props.selectionEnabled && !props.selecting()) {
+            props.onEnterSelection(key());
+          }
+        }}
       >
         <Text
           class="font-mono text-(length:--text-caption) text-ink-1"

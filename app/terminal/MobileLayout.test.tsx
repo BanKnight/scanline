@@ -384,6 +384,8 @@ test("android app bar switches sessions and splits panes", async () => {
 test("android key bar sends bytes and Ctrl is sticky", async () => {
   const app = await open("./../App.tsx", ANDROID);
   await app.waitUntil(() => app.texts().includes("Running"), { timeout: 15000 });
+  // Typing into the terminal with a soft keyboard keeps the touch key bar.
+  await app.setKeyboardHeight(300);
 
   // Read the next three raw bytes from the PTY with od. Ctrl+Esc cancels the
   // armed modifier without sending a byte, so Up still arrives as ESC [ A.
@@ -484,12 +486,16 @@ test("android settings group list pushes details with app bar back", async () =>
   expect(app.shows("id:settings-mobile-detail")).toBe(false);
   expect(app.texts("id:mobile-appbar-title").join("")).toBe("Settings");
 
-  // Tapping the active Settings Tab also pops a pushed group back to root.
+  // Double-tapping the active Settings Tab pops a pushed group back to root.
   await app.press("id:settings-mobile-row-ai");
   await app.waitUntil(() => app.shows("id:settings-group-ai"), {
     timeout: 5000,
   });
   expect(app.texts("id:mobile-appbar-title").join("")).toBe("AI");
+  await app.press("id:rail-settings");
+  await app.waitUntil(() => app.shows("id:settings-group-ai"), {
+    timeout: 500,
+  });
   await app.press("id:rail-settings");
   await app.waitUntil(() => app.shows("id:settings-mobile-list"), {
     timeout: 5000,
@@ -810,4 +816,187 @@ test("key set editor enforces the 12 slot limit and zh-CN copy", async () => {
     "pipe",
   ]);
   expect(saved.keys.slice(9)).toEqual(["home", "end", "pgup"]);
+});
+
+test("mobile back and tab helpers pop push views and bound font zoom", () => {
+  const workspace = new TerminalWorkspace({ trustPersistence: null });
+  expect(workspace.popPushView()).toBe(false);
+  expect(workspace.handleBack()).toBe(false);
+
+  workspace.view.set("settings");
+  workspace.openSettingsGroup("appearance");
+  expect(workspace.handleTabPress("settings", 1)).toBe(true);
+  expect(workspace.settingsGroup()).toBe("appearance");
+  expect(workspace.handleTabPress("settings", 2)).toBe(true);
+  expect(workspace.settingsGroup()).toBe("");
+  expect(workspace.handleTabPress("settings", 0)).toBe(true);
+
+  workspace.view.set("terminal");
+  expect(workspace.openKeybarEditor("terminal")).toBe(true);
+  expect(workspace.popPushView()).toBe(true);
+  expect(workspace.keybarEditorOpen()).toBe(false);
+
+  expect(workspace.terminalFontStep()).toBe(0);
+  expect(workspace.pinchTerminal(1.05)).toBe(false);
+  expect(workspace.pinchTerminal(1.2)).toBe(true);
+  expect(workspace.terminalFontStep()).toBe(1);
+  expect(workspace.pinchTerminal(0.7)).toBe(true);
+  expect(workspace.terminalFontStep()).toBe(0);
+  for (let i = 0; i < 20; i += 1) workspace.stepTerminalFont(1);
+  expect(workspace.terminalFontStep()).toBe(8);
+  for (let i = 0; i < 20; i += 1) workspace.stepTerminalFont(-1);
+  expect(workspace.terminalFontStep()).toBe(-4);
+  workspace.dispose();
+});
+
+test("android hardware keyboard hides the touch key bar; touch restores it", async () => {
+  const app = await open("./../App.tsx", ANDROID);
+  await app.waitUntil(() => app.texts().includes("Running"), { timeout: 15000 });
+  expect(app.shows("id:mobile-keybar")).toBe(true);
+
+  await app.keyboard.press("a");
+  await app.waitUntil(() => !app.shows("id:mobile-keybar"), { timeout: 5000 });
+
+  await app.press("id:terminal");
+  await app.waitUntil(() => app.shows("id:mobile-keybar"), { timeout: 5000 });
+
+  // A visible on-screen keyboard keeps the bar available for modifiers.
+  await app.setKeyboardHeight(300);
+  await app.keyboard.press("a");
+  await app.waitUntil(() => app.shows("id:mobile-keybar"), { timeout: 5000 });
+  expect(app.shows("id:mobile-keybar")).toBe(true);
+});
+
+test("android left-edge swipe pops a pushed settings group", async () => {
+  const app = await open("./../App.tsx", ANDROID);
+  await app.waitUntil(() => app.texts().includes("Running"), { timeout: 15000 });
+  await app.press("id:rail-settings");
+  await app.waitUntil(() => app.shows("id:settings-mobile-list"), {
+    timeout: 5000,
+  });
+  await app.press("id:settings-mobile-row-appearance");
+  await app.waitUntil(() => app.shows("id:settings-mobile-detail"), {
+    timeout: 5000,
+  });
+
+  // A swipe starting away from the edge does not go back.
+  await app.touch([
+    {
+      id: 1,
+      actions: [
+        { type: "down", target: "id:terminal-shell", position: { x: 180, y: 400 } },
+        { type: "move", position: { x: 330, y: 402 } },
+        { type: "up" },
+      ],
+    },
+  ]);
+  expect(app.shows("id:settings-mobile-detail")).toBe(true);
+
+  await app.touch([
+    {
+      id: 1,
+      actions: [
+        { type: "down", target: "id:terminal-shell", position: { x: 8, y: 400 } },
+        { type: "move", position: { x: 180, y: 404 } },
+        { type: "up" },
+      ],
+    },
+  ]);
+  await app.waitUntil(() => app.shows("id:settings-mobile-list"), {
+    timeout: 5000,
+  });
+  expect(app.shows("id:settings-mobile-detail")).toBe(false);
+});
+
+test("android pinch changes the terminal font step", async () => {
+  const app = await open("./GestureFixture.tsx", ANDROID);
+  await app.waitUntil(() => app.texts().includes("Running"), {
+    timeout: 15000,
+  });
+  expect(app.texts("id:fixture-font-step").join("")).toBe("0");
+
+  await app.touch([
+    {
+      id: 1,
+      actions: [
+        { type: "down", target: "id:terminal-shell", position: { x: 160, y: 420 } },
+        { type: "move", position: { x: 110, y: 420 } },
+        { type: "up" },
+      ],
+    },
+    {
+      id: 2,
+      actions: [
+        { type: "down", target: "id:terminal-shell", position: { x: 230, y: 420 } },
+        { type: "move", position: { x: 280, y: 420 } },
+        { type: "up" },
+      ],
+    },
+  ]);
+  await app.waitUntil(
+    () => app.texts("id:fixture-font-step").join("") === "1",
+    { timeout: 5000 },
+  );
+
+  await app.touch([
+    {
+      id: 1,
+      actions: [
+        { type: "down", target: "id:terminal-shell", position: { x: 90, y: 420 } },
+        { type: "move", position: { x: 160, y: 420 } },
+        { type: "up" },
+      ],
+    },
+    {
+      id: 2,
+      actions: [
+        { type: "down", target: "id:terminal-shell", position: { x: 300, y: 420 } },
+        { type: "move", position: { x: 230, y: 420 } },
+        { type: "up" },
+      ],
+    },
+  ]);
+  await app.waitUntil(
+    () => app.texts("id:fixture-font-step").join("") === "0",
+    { timeout: 5000 },
+  );
+});
+
+test("android long-press on a history card enters selection mode", async () => {
+  const app = await open("./../App.tsx", ANDROID);
+  await app.waitUntil(() => app.texts().includes("Running"), { timeout: 15000 });
+  await app.type(
+    "id:terminal",
+    `${fakeBlock("echo SEL_ONE", "sel one", 0)}${NL}${fakeBlock("echo SEL_TWO", "sel two", 0)}${NL}`,
+  );
+  await app.waitUntil(
+    () => app.texts().some((text) => text.includes("sel two")),
+    { timeout: 5000 },
+  );
+  await app.press("id:rail-history");
+  await app.waitUntil(() => app.shows("id:history-open-terminal-1"), {
+    timeout: 5000,
+  });
+  await app.longPress("id:history-open-terminal-1");
+  await app.waitUntil(() => app.shows("id:history-selection-bar"), {
+    timeout: 5000,
+  });
+  expect(app.texts("id:history-selection-count").join("")).toBe("1 selected");
+  expect(app.shows("id:history-select-terminal-1")).toBe(true);
+
+  await app.press("id:history-open-terminal-2");
+  await app.waitUntil(
+    () => app.texts("id:history-selection-count").join("") === "2 selected",
+    { timeout: 5000 },
+  );
+  await app.press("id:history-copy-selected");
+  await app.waitUntil(
+    () =>
+      (app.clipboard() ?? "").includes("echo SEL_ONE") &&
+      (app.clipboard() ?? "").includes("echo SEL_TWO"),
+    { timeout: 5000 },
+  );
+  await app.waitUntil(() => !app.shows("id:history-selection-bar"), {
+    timeout: 5000,
+  });
 });

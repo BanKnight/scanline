@@ -1188,6 +1188,18 @@ history.statusView:
   en: Block history
   zh-CN: 块历史
 
+history.selectedCount:
+  en: "%{count} selected"
+  zh-CN: "已选 %{count} 项"
+
+history.copySelected:
+  en: Copy commands
+  zh-CN: 复制命令
+
+history.cancelSelection:
+  en: Cancel
+  zh-CN: 取消
+
 hosts.title:
   en: Hosts
   zh-CN: 主机库

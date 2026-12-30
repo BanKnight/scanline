@@ -283,6 +283,9 @@ export interface TerminalWorkspaceOptions {
 
 /** The workspace holds at most this many panes (design spec §4.4). */
 export const MAX_PANES = 4;
+/** Pinch zoom steps applied on top of the configured terminal font size. */
+export const TERMINAL_FONT_STEP_MIN = -4;
+export const TERMINAL_FONT_STEP_MAX = 8;
 
 /**
  * The tab + pane workspace: owns `DockArea`'s layout value, the sessions
@@ -343,6 +346,8 @@ export class TerminalWorkspace {
   readonly blockDetail = signal<BlockDetailTarget | null>(null);
   /** Settings group pushed inside the mobile settings view; "" at the list. */
   readonly settingsGroup = signal<SettingsGroupId | "">("");
+  /** Font size offset from the configured size (mobile pinch zoom). */
+  readonly terminalFontStep = signal(0);
   /** Key set editor push page (design spec §7.6); false when closed. */
   readonly keybarEditorOpen = signal(false);
   /** Where the key set editor was pushed from, for the back label. */
@@ -624,6 +629,106 @@ export class TerminalWorkspace {
   closeKeybarEditor() {
     if (!this.keybarEditorOpen()) return;
     this.keybarEditorOpen.set(false);
+  }
+
+  /**
+   * Mobile Tab Bar press (design spec §7.6): switching destinations works on
+   * a single tap; double-tapping the active destination pops its push stack
+   * by one level. Keyboard/AT activation (clickCount 0) pops to its root.
+   */
+  handleTabPress(view: AppView, clickCount = 1): boolean {
+    if (this.disposed) return false;
+    if (this.view() !== view) return this.setView(view);
+    if (clickCount >= 2) return this.popPushView();
+    if (clickCount === 0) return this.setView(view);
+    return true;
+  }
+
+  /**
+   * Pops the topmost mobile push view (Android back / edge swipe / double
+   * Tab). Returns false when no push view is open so the platform can exit.
+   */
+  popPushView(): boolean {
+    if (this.disposed) return false;
+    if (this.keybarEditorOpen()) {
+      this.keybarEditorOpen.set(false);
+      return true;
+    }
+    if (this.blockDetail() !== null) {
+      this.blockDetail.set(null);
+      return true;
+    }
+    if (this.trustRulesOpen()) {
+      this.trustRulesOpen.set(false);
+      return true;
+    }
+    if (this.settingsGroup() !== "") {
+      this.settingsGroup.set("");
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * Mobile system back: closes the topmost transient UI in the order a user
+   * sees it (confirmations and overlays first, then push views). Returns
+   * false at the root so Android exits the app.
+   */
+  handleBack(): boolean {
+    if (this.disposed) return false;
+    if (this.hasGlobalApproval()) {
+      // Android back on a pending approval denies it (never executes).
+      this.dismissApproval();
+      return true;
+    }
+    if (this.pasteConfirmPanel() !== "") {
+      this.cancelPaste();
+      return true;
+    }
+    if (this.paletteOpen()) {
+      this.closePalette();
+      return true;
+    }
+    if (this.searchPanel() !== "") {
+      this.closeSearch();
+      return true;
+    }
+    if (this.blocksPanel() !== "") {
+      this.closeBlocksPanel();
+      return true;
+    }
+    if (this.agentRadarOpen()) {
+      this.agentRadarOpen.set(false);
+      return true;
+    }
+    if (this.popPushView()) {
+      if (this.view() === "terminal") this.scheduleRefocus(this.focusedPanel());
+      return true;
+    }
+    return false;
+  }
+
+  /** Steps the terminal font size by `delta` pixels for pinch zoom. */
+  stepTerminalFont(delta: number): boolean {
+    if (this.disposed || !Number.isInteger(delta) || delta === 0) return false;
+    const next = Math.max(
+      TERMINAL_FONT_STEP_MIN,
+      Math.min(TERMINAL_FONT_STEP_MAX, this.terminalFontStep() + delta),
+    );
+    if (next === this.terminalFontStep()) return false;
+    this.terminalFontStep.set(next);
+    return true;
+  }
+
+  /**
+   * Applies a two-finger pinch: one font step per gesture when the scale
+   * leaves the dead zone (1.15 up, 0.85 down).
+   */
+  pinchTerminal(scale: number): boolean {
+    if (!Number.isFinite(scale)) return false;
+    if (scale >= 1.15) return this.stepTerminalFont(1);
+    if (scale <= 0.85) return this.stepTerminalFont(-1);
+    return false;
   }
 
   /** Persists the edited key set through the configured settings writer. */

@@ -3,13 +3,19 @@ import {
   computed,
   effect,
   horizontalSizeClass,
+  inputModality,
+  keyboardFrame,
   keymap,
   reduceMotion,
   Text,
   token,
   View,
   type Accessor,
+  type GestureResponderEvent,
+  type ResponderGestureState,
+  type TouchPoint,
 } from "nsh";
+import { BackHandler } from "nsh/mobile";
 import {
   Button as BaseButton,
   DockArea,
@@ -90,6 +96,19 @@ const PANE_KEYS: ReadonlyArray<readonly [string, PaneDirection]> = [
   ["alt+down", "down"],
 ];
 
+/** Android §7.6 gestures: left-edge back swipe and two-finger pinch zoom. */
+const EDGE_BACK_ZONE = 24;
+const EDGE_BACK_DISTANCE = 64;
+const TERMINAL_FONT_MIN = 6;
+const TERMINAL_FONT_MAX = 72;
+
+function touchDistance(touches: readonly TouchPoint[]): number {
+  if (touches.length < 2) return 0;
+  const first = touches[0];
+  const second = touches[1];
+  return Math.hypot(first.pageX - second.pageX, first.pageY - second.pageY);
+}
+
 export interface TerminalScreenProps {
   /** Injects settings (tests/previews); defaults to the live `scanline.toml`. */
   config?: Accessor<AppConfig>;
@@ -104,7 +123,13 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
   // (design spec §7.6). Desktop and web keep the rail.
   const mobile = isMobilePlatform();
   const config = computed(() => (props.config ?? appConfig)());
-  const fontSize = computed(() => config().fontSize ?? token("term-font-size"));
+  const fontSize = computed(() => {
+    const base = config().fontSize ?? token("term-font-size");
+    return Math.max(
+      TERMINAL_FONT_MIN,
+      Math.min(TERMINAL_FONT_MAX, base + workspace.terminalFontStep()),
+    );
+  });
   const lineHeight = computed(() => {
     const configured = config().lineHeight ?? token("term-line-height");
     // Never let a row be shorter than its glyphs if only font_size is set.
@@ -134,6 +159,88 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
   effect(() => {
     workspace.configure(config());
   });
+
+  // Android system back: close the topmost overlay/push view, else exit.
+  effect(() => {
+    if (!mobile) return;
+    return BackHandler.on("press", () => workspace.handleBack());
+  });
+
+  // §7.6: hide the touch key bar while a hardware keyboard is the active
+  // input (a positive software-keyboard height keeps the bar visible so its
+  // modifier/arrow keys still complement the on-screen keyboard).
+  const keybarAutoHidden = computed(
+    () =>
+      mobile &&
+      inputModality() === "keyboard" &&
+      keyboardFrame().height === 0,
+  );
+
+  // §7.6 gestures on the mobile shell: a horizontal swipe starting in the
+  // left edge (24px) goes back; a two-finger pinch changes the terminal
+  // font step. Normal taps and scrolls are never claimed.
+  let edgeStartX = 0;
+  let edgeStartY = 0;
+  let edgeActive = false;
+  let pinchStart = 0;
+  let pinchLast = 0;
+  const resetGesture = () => {
+    edgeActive = false;
+    pinchStart = 0;
+    pinchLast = 0;
+  };
+  const shouldStart = (event: GestureResponderEvent): boolean =>
+    mobile && event.touches.length >= 2;
+  const shouldMove = (
+    event: GestureResponderEvent,
+    gesture: ResponderGestureState,
+  ): boolean => {
+    if (!mobile) return false;
+    if (event.touches.length >= 2) return touchDistance(event.touches) > 0;
+    if (
+      gesture.x0 <= EDGE_BACK_ZONE &&
+      gesture.dx >= 12 &&
+      Math.abs(gesture.dx) > Math.abs(gesture.dy)
+    ) {
+      edgeStartX = gesture.x0;
+      edgeStartY = gesture.y0;
+      edgeActive = true;
+      return true;
+    }
+    return false;
+  };
+  const grant = (event: GestureResponderEvent): boolean => {
+    if (event.touches.length >= 2) {
+      pinchStart = touchDistance(event.touches);
+      pinchLast = pinchStart;
+      edgeActive = false;
+    }
+    return true;
+  };
+  const move = (event: GestureResponderEvent) => {
+    if (event.touches.length >= 2) {
+      const distance = touchDistance(event.touches);
+      if (distance > 0) {
+        if (pinchStart <= 0) pinchStart = distance;
+        pinchLast = distance;
+      }
+    }
+  };
+  const release = (event: GestureResponderEvent) => {
+    if (pinchStart > 0 && pinchLast > 0) {
+      workspace.pinchTerminal(pinchLast / pinchStart);
+    } else if (edgeActive) {
+      const dx = event.pageX - edgeStartX;
+      const dy = event.pageY - edgeStartY;
+      if (
+        dx >= EDGE_BACK_DISTANCE &&
+        Math.abs(dy) <= Math.max(48, dx * 0.75)
+      ) {
+        workspace.handleBack();
+      }
+    }
+    resetGesture();
+  };
 
   let dock: DockAreaRef | null = null;
   let mounted = true;
@@ -403,7 +510,17 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
   });
 
   return (
-    <View class="relative flex-1 flex-col bg-base text-ink-1">
+    <View
+      class="relative flex-1 flex-col bg-base text-ink-1"
+      testID="terminal-shell"
+      onStartShouldSetResponder={shouldStart}
+      onMoveShouldSetResponder={shouldMove}
+      onResponderGrant={grant}
+      onResponderMove={move}
+      onResponderRelease={release}
+      onResponderTerminate={resetGesture}
+      onResponderTerminationRequest={() => false}
+    >
       <If when={mobile && !mobileCover()}>
         <MobileAppBar workspace={workspace} onFocusChanged={revealFocusedSoon} />
       </If>
@@ -495,7 +612,8 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
                 mobile &&
                 agentPaneSessionId() === "" &&
                 config().keybar.visible &&
-                !workspace.keybarEditorOpen()
+                !workspace.keybarEditorOpen() &&
+                !keybarAutoHidden()
               }
             >
               <MobileKeyBar workspace={workspace} config={config} />
