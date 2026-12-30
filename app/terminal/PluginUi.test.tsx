@@ -1,6 +1,16 @@
 import { expect, test } from "nsh/test";
 
+import { KernelError } from "../kernel/registry";
 import { TerminalWorkspace } from "./workspace";
+
+function codeOf(fn: () => unknown): string {
+  try {
+    fn();
+  } catch (error) {
+    return error instanceof KernelError ? error.code : `non-kernel:${String(error)}`;
+  }
+  return "NO_THROW";
+}
 
 test("workspace exposes reactive plugin status slots and runs their commands", async () => {
   const workspace = new TerminalWorkspace({
@@ -94,4 +104,59 @@ test("workspace emits observe-only session and block events with bounded payload
     event: "session.disconnect",
     payload: { session: "s1" },
   });
+});
+
+test("workspace wires authorized session and block namespaces to live sessions", () => {
+  const workspace = new TerminalWorkspace({
+    trustPersistence: null,
+    historyPersistence: null,
+  });
+  try {
+    workspace.plugins.kernel.syncOwners([
+      { id: "core", trusted: true },
+      { id: "demo" },
+    ]);
+    expect(codeOf(() => workspace.plugins.api.sessions.list("demo"))).toBe(
+      "ERR_KERNEL_DENIED",
+    );
+    workspace.plugins.authorization.allow("demo", "sessions.read");
+    const sessions = workspace.plugins.api.sessions.list("demo");
+    expect(sessions.map((entry) => entry.id)).toEqual(["s1"]);
+    expect(sessions[0]).toMatchObject({ cols: 80, rows: 24 });
+    expect(typeof sessions[0].title).toBe("string");
+
+    const tab = workspace.newTab();
+    void tab;
+    expect(
+      workspace.plugins.api.sessions.list("demo").map((entry) => entry.id),
+    ).toEqual(["s1", "s2"]);
+
+    expect(codeOf(() => workspace.plugins.api.blocks.recent("demo", "s1"))).toBe(
+      "ERR_KERNEL_DENIED",
+    );
+    workspace.plugins.authorization.allow("demo", "blocks.read", "session:s1");
+    expect(workspace.plugins.api.blocks.recent("demo", "s1", 5)).toEqual([]);
+    expect(codeOf(() => workspace.plugins.api.blocks.recent("demo", "s2"))).toBe(
+      "ERR_KERNEL_DENIED",
+    );
+    const audit = workspace.plugins.authorization.audit("demo");
+    expect(
+      audit.some(
+        (event) =>
+          event.capability === "blocks.read" &&
+          event.resource === "session:s1" &&
+          event.decision === "allow",
+      ),
+    ).toBe(true);
+    expect(
+      audit.some(
+        (event) =>
+          event.capability === "blocks.read" &&
+          event.resource === "session:s2" &&
+          event.decision === "deny",
+      ),
+    ).toBe(true);
+  } finally {
+    workspace.dispose();
+  }
 });

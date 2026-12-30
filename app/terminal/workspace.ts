@@ -59,6 +59,7 @@ import {
 } from "./search";
 import { TerminalSession } from "./session";
 import { PluginHost } from "../kernel/hostApi";
+import type { HostBlockSnapshot, HostSessionSummary } from "../kernel/namespaces";
 import {
   readStatusSlots,
   runStatusItem,
@@ -348,7 +349,7 @@ export class TerminalWorkspace {
   private readonly inputGateKeys = new Map<string, string>();
   private readonly workspaceId = `ws${++workspaceSeq}`;
   /** Host-owned plugin kernel (M4 feature 29); the built-in core owner is preloaded. */
-  readonly plugins = new PluginHost();
+  readonly plugins: PluginHost;
   /** Declarative status-strip contributions read from the plugin registry. */
   readonly pluginStatusLeft = signal<PluginStatusItem[]>([]);
   readonly pluginStatusRight = signal<PluginStatusItem[]>([]);
@@ -398,6 +399,10 @@ export class TerminalWorkspace {
   private modelGhostReady = false;
 
   constructor(options: TerminalWorkspaceOptions = {}) {
+    this.plugins = new PluginHost(undefined, undefined, undefined, {
+      listSessions: () => this.hostSessionSummaries(),
+      readBlocks: (sessionId, limit) => this.hostSessionBlocks(sessionId, limit),
+    });
     this.plugins.syncOwners([{ id: "core", trusted: true }]);
     this.unsubscribePluginUi = this.plugins.kernel.subscribe(() =>
       this.refreshPluginStatus(),
@@ -2736,6 +2741,40 @@ export class TerminalWorkspace {
     this.clearGhostRequest();
     this.clearGhost();
     this.dismissedGhostLine = "";
+  }
+
+  private hostSessionSummaries(): HostSessionSummary[] {
+    const seen = new Set<string>();
+    const list: HostSessionSummary[] = [];
+    for (const session of this.sessions.values()) {
+      if (seen.has(session.id)) continue;
+      seen.add(session.id);
+      list.push({
+        id: session.id,
+        title: session.title(),
+        status: session.status(),
+        cols: session.cols(),
+        rows: session.rows(),
+      });
+    }
+    return list;
+  }
+
+  private hostSessionBlocks(
+    sessionId: string,
+    limit: number,
+  ): HostBlockSnapshot[] | undefined {
+    const session = this.sessions.get(sessionId);
+    if (session === undefined) return undefined;
+    return session.recentBlocks(limit).map((block) => ({
+      id: block.id,
+      state: block.state,
+      exitCode: block.exitCode,
+      command: block.command,
+      output: block.output,
+      startedAt: block.startedAt,
+      endedAt: block.endedAt,
+    }));
   }
 
   private refreshPluginStatus() {

@@ -13,11 +13,14 @@ const workspace = new TerminalWorkspace({
 });
 const runs = signal(0);
 const blockEvent = signal("");
+const blocksRead = signal("");
 
 workspace.plugins.kernel.syncOwners([
   { id: "core", trusted: true },
   { id: "demo" },
 ]);
+workspace.plugins.authorization.allow("demo", "blocks.read");
+
 workspace.plugins.kernel.registerCommand("demo", {
   id: "demo-run",
   run() {
@@ -59,6 +62,29 @@ function PluginSlotFixture() {
         <View class="flex-row items-center gap-2 p-1">
           <Text testID="fixture-runs">{`runs:${runs()}`}</Text>
           <Text testID="fixture-block-event">{blockEvent()}</Text>
+          <Text testID="fixture-blocks">{blocksRead()}</Text>
+          <Button
+            label="read blocks"
+            size="sm"
+            testID="fixture-read-blocks"
+            onPress={() => {
+              const session = workspace.activeSession();
+              if (session === null) return;
+              try {
+                const blocks = workspace.plugins.api.blocks.recent(
+                  "demo",
+                  session.id,
+                  5,
+                );
+                const last = blocks[blocks.length - 1];
+                blocksRead.set(
+                  `${blocks.length}:${last?.id ?? ""}:${last?.command ?? ""}:${(last?.output ?? "").trim()}`,
+                );
+              } catch (error) {
+                blocksRead.set(`error:${String(error)}`);
+              }
+            }}
+          />
           <Button
             label="remove badge"
             size="sm"

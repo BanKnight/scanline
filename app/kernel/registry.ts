@@ -38,7 +38,8 @@ export type KernelErrorCode =
   | "ERR_KERNEL_UNTRUSTED_REPLACE"
   | "ERR_KERNEL_LIMIT"
   | "ERR_KERNEL_REENTRANT"
-  | "ERR_KERNEL_SERVICE_FAILED";
+  | "ERR_KERNEL_SERVICE_FAILED"
+  | "ERR_KERNEL_DENIED";
 
 export class KernelError extends Error {
   readonly code: KernelErrorCode;

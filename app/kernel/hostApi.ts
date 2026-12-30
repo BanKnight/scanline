@@ -28,6 +28,12 @@ import {
   type AuthorizationContext,
   type AuthorizationResult,
 } from "./authorization";
+import {
+  NamespaceHost,
+  type HostBlockSnapshot,
+  type HostNamespaceProvider,
+  type HostSessionSummary,
+} from "./namespaces";
 
 export interface RegisterOptions {
   /** Trusted owners only; replaces the existing contribution (restored on dispose). */
@@ -95,6 +101,17 @@ export interface ExtensionApi {
       context?: AuthorizationContext,
     ): AuthorizationResult;
   };
+  /**
+   * Business namespaces (ADR 0002 §1/§3). Every call checks authorization
+   * (default deny, audited) and returns bounded sanitized copies; denial
+   * throws `ERR_KERNEL_DENIED`.
+   */
+  readonly sessions: {
+    list(owner: string): HostSessionSummary[];
+  };
+  readonly blocks: {
+    recent(owner: string, sessionId: string, limit?: number): HostBlockSnapshot[];
+  };
 }
 
 function requireLoadedOwner(kernel: PluginKernel, owner: string): void {
@@ -120,6 +137,7 @@ export function createExtensionApi(
   kernel: PluginKernel,
   composition: CompositionKernel = new CompositionKernel(),
   authorization: AuthorizationKernel = new AuthorizationKernel(),
+  namespaces: NamespaceHost = new NamespaceHost(authorization),
 ): ExtensionApi {
   return Object.freeze({
     version: KERNEL_API_VERSION,
@@ -199,6 +217,22 @@ export function createExtensionApi(
         return authorization.check(owner, capability, resource, context);
       },
     }),
+    sessions: Object.freeze({
+      list(owner: string): HostSessionSummary[] {
+        requireLoadedOwner(kernel, owner);
+        return namespaces.sessionsList(owner);
+      },
+    }),
+    blocks: Object.freeze({
+      recent(
+        owner: string,
+        sessionId: string,
+        limit?: number,
+      ): HostBlockSnapshot[] {
+        requireLoadedOwner(kernel, owner);
+        return namespaces.blocksRecent(owner, sessionId, limit);
+      },
+    }),
   });
 }
 
@@ -256,6 +290,7 @@ export class PluginHost {
   readonly kernel: PluginKernel;
   readonly composition: CompositionKernel;
   readonly authorization: AuthorizationKernel;
+  readonly namespaces: NamespaceHost;
   readonly api: ExtensionApi;
   readonly lifecycle: LifecycleGate;
   private readonly loaded = new Map<string, LoadedExtension>();
@@ -264,6 +299,7 @@ export class PluginHost {
     kernel: PluginKernel = new PluginKernel(),
     composition?: CompositionKernel,
     authorization?: AuthorizationKernel,
+    hostData?: HostNamespaceProvider,
   ) {
     this.kernel = kernel;
     this.composition =
@@ -281,7 +317,13 @@ export class PluginHost {
       new AuthorizationKernel({
         ownerExists: (owner) => this.kernel.hasOwner(owner),
       });
-    this.api = createExtensionApi(kernel, this.composition, this.authorization);
+    this.namespaces = new NamespaceHost(this.authorization, hostData);
+    this.api = createExtensionApi(
+      kernel,
+      this.composition,
+      this.authorization,
+      this.namespaces,
+    );
     this.lifecycle = new LifecycleGate();
   }
 

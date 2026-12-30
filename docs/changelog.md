@@ -3,6 +3,19 @@
 > 项目变更 / 交付 / 规则进化的**唯一流水账**（倒序追加）。
 > 当前状态快照见 [STATUS.md](STATUS.md)；待办见 [gtd/next-actions.md](gtd/next-actions.md)；会话交接见 [handoff/current.md](handoff/current.md)。
 
+## 2026-12-30 — 🔐 M4 特性 29 第六批：业务命名空间授权接入（sessions / blocks）
+
+- **范围**：按 [ADR 0002 §1/§3](decisions/0002-plugin-host-contract.md) 将 `sessions` 与 `blocks` 两个业务命名空间的实际宿主数据接入授权检查与决策审计，返回净化有界副本；不改变热路径，不引入审批 UI、settings 消费或插件管理 UI。
+- **`app/kernel/namespaces.ts`（新）**：`NAMESPACE_LIMITS`、`HostSessionSummary`、`HostBlockSnapshot`、`HostNamespaceProvider`、`EMPTY_NAMESPACE_PROVIDER`、`NamespaceHost(owner)`：
+  - `sessionsList(owner)`：先经 `authorization.check(owner, "sessions.read")`（默认拒绝并审计），拒绝抛 `ERR_KERNEL_DENIED`；provider 异常安全回退 `[]`；过滤非法/重复会话 id、`title` 单行净化 160、`status` 白名单回落 `starting`、`cols`/`rows` 夹取 1..10000、最多 32 项。
+  - `blocksRecent(owner, sessionId, limit=20)`：校验 `sessionId`（非法抛 `ERR_KERNEL_INVALID`）；`limit` 夹取 1..50；`authorization.check(owner, "blocks.read", "session:<id>", { session })` 拒绝抛 `ERR_KERNEL_DENIED`；provider 返回 `undefined`/异常回退 `[]`；过滤非法条目，`command` 1024 单行、`output` 4096 保留换行/制表并去其余控制/不可见字符、`state` 白名单、`exitCode` 0..255 或 `null`、时间戳夹取非负安全整数。
+- **`app/kernel/registry.ts`**：`KernelErrorCode` 增加 `"ERR_KERNEL_DENIED"`。
+- **`app/kernel/hostApi.ts`**：`ExtensionApi` 增加冻结的 `sessions.list(owner)` 与 `blocks.recent(owner, sessionId, limit?)`，先经 `requireLoadedOwner` 校验（未知 owner `ERR_KERNEL_UNKNOWN_OWNER`）；`createExtensionApi` 增加可选 `namespaces` 参数；`PluginHost` 持有 `namespaces: NamespaceHost`，构造新增第 4 参数 `hostData?: HostNamespaceProvider`。
+- **`app/terminal/workspace.ts`**：`plugins` 在构造函数中初始化并向 `PluginHost` 注入 `hostData`（`listSessions` 映射当前会话 `id/title/status/cols/rows`，`readBlocks` 读取 `session.recentBlocks(limit)` 快照，未知会话返回 `undefined`）。
+- **测试**：新增 `app/kernel/Namespaces.test.tsx` 2 项（默认拒绝 `ERR_KERNEL_DENIED` + 审计、未知 owner、允许后会话净化/去重/回落、blocks 资源级精确策略与上下文、输出净化/截断/limit、非法 session id、provider 异常与恶意输出安全）；`app/terminal/PluginUi.test.tsx` 新增第 3 项（workspace 默认拒绝、允许后列出真实会话、新标签页实时更新、按会话 deny/allow 策略与审计）；`app/terminal/PluginSlotFixture.tsx` + `PluginSlotUi.test.tsx` 扩展断言（经授权命名空间读取真实块 command/output）。全量 `nsh check` 通过、`nsh build` 无 warning（652.4 KB js / 1.7 MB bytecode / 25 assets）、`nsh test` **262 项（261 通过 + 1 跳过 release 延迟基准）**。
+- **已知限制**：仅 sessions/blocks 两个命名空间；terminals/transports/ai/trust/audit 仍待接入；策略与审计仅存内存；未接入审批/信任审计链路；GTK 截图仍因本机 rustc 1.101.0 SIGSEGV 未刷新（无 UI 渲染改动，仅夹具/测试）。
+- **文档**：`app/README.md`、`docs/STATUS.md`、`docs/gtd/next-actions.md`、`docs/handoff/current.md`。
+
 ## 2026-12-30 — 🧩 M4 特性 29 第五批：UI slot 与 observe-only 事件接入视图
 
 - **范围**：让插件贡献的 `status.left` / `status.right` UI slot 由真实状态栏渲染，并让宿主会话/块生命周期以最小元数据事件通知订阅扩展；不改变逐字节/逐帧热路径，不引入 settings 消费或插件管理 UI。

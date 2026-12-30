@@ -39,6 +39,14 @@ test("status bar renders plugin slots, runs their commands and drops removed con
     "PLUGIN_BLOCK_OK",
   );
 
+  await app.press("id:fixture-read-blocks");
+  await app.waitUntil(
+    () => app.texts("id:fixture-blocks").join("").includes("PLUGIN_BLOCK_OK"),
+    { timeout: 5000 },
+  );
+  const blocksText = app.texts("id:fixture-blocks").join("");
+  expect(blocksText).toContain("echo PLUGIN_BLOCK_OK");
+
   await app.press("id:fixture-remove-badge");
   await app.waitUntil(() => !app.shows("id:status-plugin-demo-badge"), {
     timeout: 5000,
