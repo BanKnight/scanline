@@ -401,6 +401,16 @@ export async function importSshPrivateKey(
   };
 }
 
+export type SshKeyImportError = "encrypted" | "unsupported" | "invalid";
+
+/** Maps a private-key parser rejection to a stable import error code. */
+export function classifySshKeyImportError(cause: unknown): SshKeyImportError {
+  const message = cause instanceof Error ? cause.message : String(cause);
+  if (message.includes("encrypted private key")) return "encrypted";
+  if (message.includes("unsupported")) return "unsupported";
+  return "invalid";
+}
+
 export interface EncryptedSecret {
   /** `v2.vault.<iv>.<ciphertext>` or `v2.passphrase.<salt>.<iv>.<ciphertext>` */
   blob: string;

@@ -1292,9 +1292,57 @@ hosts.hostImportSoon:
   en: "Import hosts (soon)"
   zh-CN: "导入主机（即将提供）"
 
-hosts.importKeySoon:
-  en: "Import key file (soon)"
-  zh-CN: "导入密钥文件（即将提供）"
+hosts.importKey:
+  en: "Import key file"
+  zh-CN: "导入密钥文件"
+
+hosts.importKeyTitle:
+  en: "Import key"
+  zh-CN: "导入密钥"
+
+hosts.importKeyNote:
+  en: "Choose an unencrypted OpenSSH private key (ed25519, RSA or ECDSA). The private key is encrypted into this device's vault and never shown."
+  zh-CN: "选择未加密的 OpenSSH 私钥（ed25519、RSA 或 ECDSA）。私钥会加密保存到本机 vault，不会显示。"
+
+hosts.importKeyDetails:
+  en: "Key details"
+  zh-CN: "密钥信息"
+
+hosts.importKeyFileLabel:
+  en: "Private key file"
+  zh-CN: "私钥文件"
+
+hosts.importKeyChoose:
+  en: "Choose file…"
+  zh-CN: "选择文件…"
+
+hosts.importKeyChange:
+  en: "Choose another…"
+  zh-CN: "重新选择…"
+
+hosts.importKeyNoFile:
+  en: "No file selected yet."
+  zh-CN: "尚未选择文件。"
+
+hosts.importKeyTooLarge:
+  en: "This file is too large to be a private key."
+  zh-CN: "文件过大，不是有效的私钥。"
+
+hosts.importKeyReadFailed:
+  en: "Could not read the selected file."
+  zh-CN: "无法读取所选文件。"
+
+hosts.importKeyPickerFailed:
+  en: "Could not open the file picker."
+  zh-CN: "无法打开文件选择器。"
+
+hosts.importKeyCta:
+  en: "Import key"
+  zh-CN: "导入密钥"
+
+hosts.importingKey:
+  en: "Importing…"
+  zh-CN: "正在导入…"
 
 hosts.agentKeySoon:
   en: "Reference agent key (soon)"

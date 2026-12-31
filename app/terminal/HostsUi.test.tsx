@@ -1,5 +1,6 @@
 import { expect, test } from "nsh/test";
 
+import { generateSshKey } from "../vault/sshKey";
 import { open } from "./testSupport";
 
 const DESKTOP = { width: 1240, height: 710, platform: "linux" as const };
@@ -228,7 +229,7 @@ test("keys generate, copy, rename, reference-protect and delete", async () => {
   await app.waitUntil(() => app.shows("id:hosts-menu-generate-key"), {
     timeout: 5000,
   });
-  expect(app.accessibility("id:hosts-menu-import-key")?.disabled).toBe(true);
+  expect(app.accessibility("id:hosts-menu-import-key")?.disabled).toBe(false);
   expect(app.accessibility("id:hosts-menu-agent-key")?.disabled).toBe(true);
   await app.press("id:hosts-menu-generate-key");
   await app.waitUntil(() => app.shows("id:keygen-view"), { timeout: 5000 });
@@ -410,6 +411,108 @@ test("mobile host library uses FAB and app bar back for pushes", async () => {
   await app.waitUntil(() => app.shows("id:keygen-view"), { timeout: 5000 });
   await app.back();
   await app.waitUntil(() => app.shows("id:hosts-library"), { timeout: 5000 });
+});
+
+test("import key file picks, previews, imports and reports parse errors", async () => {
+  const pair = await generateSshKey("ed25519");
+  const app = await openHosts("./HostsFixture.tsx", DESKTOP);
+  await app.press("id:hosts-tab-keys");
+  await app.waitUntil(() => app.shows("id:hosts-keys-empty"), {
+    timeout: 5000,
+  });
+  app.onPick(() => [
+    { name: "id_import", data: new TextEncoder().encode(pair.privateKey) },
+  ]);
+
+  await app.press("id:hosts-plus-menu");
+  await app.waitUntil(() => app.shows("id:hosts-menu-import-key"), {
+    timeout: 5000,
+  });
+  await app.press("id:hosts-menu-import-key");
+  await app.waitUntil(() => app.shows("id:import-key-view"), {
+    timeout: 5000,
+  });
+  expect(app.texts("id:import-key-title").join("")).toBe("Import key");
+  expect(app.texts("id:import-key-file-name").join("")).toBe(
+    "No file selected yet.",
+  );
+  expect(app.accessibility("id:import-key-cta")?.disabled).toBe(true);
+
+  await app.press("id:import-key-choose");
+  await app.waitUntil(() => app.shows("id:import-key-file-meta"), {
+    timeout: 5000,
+  });
+  expect(app.picks().length).toBe(1);
+  expect(app.picks()[0]!.kind).toBe("files");
+  expect(app.picks()[0]!.multiple).toBe(false);
+  expect(app.picks()[0]!.maxSize).toBe(128 * 1024);
+  expect(app.texts("id:import-key-file-name").join("")).toBe("id_import");
+  expect(app.texts("id:import-key-file-meta").join("")).toContain(
+    pair.fingerprint,
+  );
+  expect(app.texts("id:import-key-public").join("")).toBe(pair.publicKey);
+  expect(app.value("id:import-key-name")).toBe("id_import");
+  expect(app.accessibility("id:import-key-cta")?.disabled).toBe(false);
+
+  await app.press("id:import-key-cta");
+  await app.waitUntil(() => app.shows("id:key-detail-view"), {
+    timeout: 5000,
+  });
+  await app.waitUntil(() => vaultState(app).keys.length === 1, {
+    timeout: 5000,
+  });
+  const state = vaultState(app);
+  expect(state.keys[0]!.name).toBe("id_import");
+  expect(state.keys[0]!.source).toBe("imported");
+  expect(state.keys[0]!.algorithm).toBe("ed25519");
+  expect(state.keys[0]!.fingerprint).toBe(pair.fingerprint);
+  expect(state.keys[0]!.encryptedPrivateKey.startsWith("v2.vault.")).toBe(true);
+  expect(state.keys[0]!.encryptedPrivateKey).not.toContain("OPENSSH");
+  expect(app.texts("id:key-detail-title").join("")).toBe("Key · id_import");
+
+  // Back to the library, reopen the page: cancelling the picker changes nothing.
+  await app.press("id:key-detail-back");
+  await app.waitUntil(() => app.shows("id:hosts-library"), { timeout: 5000 });
+  app.onPick(() => null);
+  await app.press("id:hosts-plus-menu");
+  await app.waitUntil(() => app.shows("id:hosts-menu-import-key"), {
+    timeout: 5000,
+  });
+  await app.press("id:hosts-menu-import-key");
+  await app.waitUntil(() => app.shows("id:import-key-view"), {
+    timeout: 5000,
+  });
+  await app.press("id:import-key-choose");
+  await app.waitUntil(() => app.picks().length === 2, { timeout: 5000 });
+  expect(app.texts("id:import-key-file-name").join("")).toBe(
+    "No file selected yet.",
+  );
+  expect(app.accessibility("id:import-key-cta")?.disabled).toBe(true);
+
+  // An unreadable key file shows the localized error and keeps the CTA off.
+  app.onPick(() => [
+    {
+      name: "broken",
+      data: new TextEncoder().encode(
+        "-----BEGIN OPENSSH PRIVATE KEY-----\nnot base64!!\n-----END OPENSSH PRIVATE KEY-----\n",
+      ),
+    },
+  ]);
+  await app.press("id:import-key-choose");
+  await app.waitUntil(() => app.shows("id:import-key-error"), {
+    timeout: 5000,
+  });
+  expect(app.texts("id:import-key-error").join("")).toBe(
+    "unreadable private key",
+  );
+  expect(app.texts("id:import-key-file-name").join("")).toBe("broken");
+  expect(app.accessibility("id:import-key-cta")?.disabled).toBe(true);
+  expect(vaultState(app).keys.length).toBe(1);
+
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => app.shows("id:hosts-library"), {
+    timeout: 5000,
+  });
 });
 
 test("import preview resolves conflicts and imports hosts, keys and known_hosts", async () => {

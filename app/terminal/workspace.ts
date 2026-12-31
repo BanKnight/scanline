@@ -427,6 +427,8 @@ export class TerminalWorkspace {
   readonly hostEdit = signal<HostEditTarget | null>(null);
   /** Key generation push page inside the key library. */
   readonly keygenOpen = signal(false);
+  /** Single key-file import push page inside the key library. */
+  readonly importKeyOpen = signal(false);
   /** Key detail push page id; "" when closed. */
   readonly keyDetail = signal("");
   /** Host import preview push page inside the host library. */
@@ -599,6 +601,7 @@ export class TerminalWorkspace {
         this.keybarEditorOpen() ||
         this.hostEdit() !== null ||
         this.keygenOpen() ||
+        this.importKeyOpen() ||
         this.keyDetail() !== "" ||
         this.hostImportOpen() ||
         this.identityEdit() !== null;
@@ -741,6 +744,7 @@ export class TerminalWorkspace {
   openHostEdit(hostId: string | null) {
     if (this.disposed || this.view() !== "hosts") return;
     this.keygenOpen.set(false);
+    this.importKeyOpen.set(false);
     this.keyDetail.set("");
     this.hostImportOpen.set(false);
     this.identityEdit.set(null);
@@ -757,6 +761,7 @@ export class TerminalWorkspace {
   /** Pushes the key generation page inside the key library. */
   openKeygen() {
     if (this.disposed || this.view() !== "hosts") return;
+    this.importKeyOpen.set(false);
     this.keyDetail.set("");
     this.hostEdit.set(null);
     this.hostImportOpen.set(false);
@@ -770,10 +775,28 @@ export class TerminalWorkspace {
     this.keygenOpen.set(false);
   }
 
+  /** Pushes the single key-file import page inside the key library. */
+  openImportKey() {
+    if (this.disposed || this.view() !== "hosts") return;
+    this.keygenOpen.set(false);
+    this.keyDetail.set("");
+    this.hostEdit.set(null);
+    this.hostImportOpen.set(false);
+    this.identityEdit.set(null);
+    if (!this.importKeyOpen()) this.importKeyOpen.set(true);
+  }
+
+  /** Pops the key-file import page. */
+  closeImportKey() {
+    if (!this.importKeyOpen()) return;
+    this.importKeyOpen.set(false);
+  }
+
   /** Pushes the key detail page for `keyId`. */
   openKeyDetail(keyId: string) {
     if (this.disposed || this.view() !== "hosts") return;
     this.keygenOpen.set(false);
+    this.importKeyOpen.set(false);
     this.hostEdit.set(null);
     this.hostImportOpen.set(false);
     this.identityEdit.set(null);
@@ -791,6 +814,7 @@ export class TerminalWorkspace {
   openHostImport() {
     if (this.disposed || this.view() !== "hosts") return;
     this.keygenOpen.set(false);
+    this.importKeyOpen.set(false);
     this.keyDetail.set("");
     this.hostEdit.set(null);
     this.identityEdit.set(null);
@@ -807,6 +831,7 @@ export class TerminalWorkspace {
   openIdentityEdit(identityId: string | null) {
     if (this.disposed || this.view() !== "hosts") return;
     this.keygenOpen.set(false);
+    this.importKeyOpen.set(false);
     this.keyDetail.set("");
     this.hostEdit.set(null);
     this.hostImportOpen.set(false);
@@ -832,6 +857,10 @@ export class TerminalWorkspace {
     }
     if (this.keygenOpen()) {
       this.keygenOpen.set(false);
+      return true;
+    }
+    if (this.importKeyOpen()) {
+      this.importKeyOpen.set(false);
       return true;
     }
     if (this.keyDetail() !== "") {

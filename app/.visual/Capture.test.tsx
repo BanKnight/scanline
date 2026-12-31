@@ -1,5 +1,7 @@
 import { expect, open, test } from "nsh/test";
 
+import { generateSshKey } from "../vault/sshKey";
+
 // Run only for refreshing docs/screenshots/ (see docs/screenshots/README.md):
 //   . "$HOME/.cargo/env" && xvfb-run -a nsh test .visual/Capture.test.tsx --target linux --headless
 // Hidden directory: plain `nsh test` does not discover it, and headless runs draw no picture.
@@ -615,6 +617,42 @@ test(
     await app.screenshot("../docs/screenshots/current-key-detail.png");
   },
   300_000,
+);
+
+test(
+  "refreshes docs/screenshots/current-import-key.png",
+  async () => {
+    const pair = await generateSshKey("ed25519");
+    const app = await open("./HostsApp.tsx", {
+      width: 1240,
+      height: 710,
+      colorScheme: "light",
+      locale: "en-US",
+      localeSettings: { languages: ["en-US"] },
+    });
+    await app.waitUntil(() => app.texts().includes("Running"), { timeout: 15000 });
+    await cleanPrompt(app);
+    await app.press("id:rail-hosts");
+    await app.waitUntil(() => app.shows("id:host-row-h-web"), { timeout: 5000 });
+    await app.press("id:hosts-tab-keys");
+    await app.waitUntil(() => app.shows("id:key-row-k-deploy"), { timeout: 5000 });
+    app.onPick(() => [
+      { name: "id_import", data: new TextEncoder().encode(pair.privateKey) },
+    ]);
+    await app.press("id:hosts-plus-menu");
+    await app.waitUntil(() => app.shows("id:hosts-menu-import-key"), {
+      timeout: 5000,
+    });
+    await app.press("id:hosts-menu-import-key");
+    await app.waitUntil(() => app.shows("id:import-key-view"), { timeout: 5000 });
+    await app.press("id:import-key-choose");
+    await app.waitUntil(() => app.shows("id:import-key-file-meta"), {
+      timeout: 5000,
+    });
+    await app.wait(200);
+    await app.screenshot("../docs/screenshots/current-import-key.png");
+  },
+  120_000,
 );
 
 test(

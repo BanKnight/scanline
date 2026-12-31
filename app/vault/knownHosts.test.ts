@@ -5,8 +5,9 @@ import {
   findKnownHost,
   isHostKeyFingerprint,
   normalizeHostAddress,
+  pruneUnusedKnownHosts,
 } from "./knownHosts";
-import type { KnownHostEntry } from "./model";
+import type { HostEntry, KnownHostEntry } from "./model";
 
 const entry = (overrides: Partial<KnownHostEntry> = {}): KnownHostEntry => ({
   address: "203.0.113.10",
@@ -74,4 +75,43 @@ test("isHostKeyFingerprint accepts OpenSSH SHA256 fingerprints only", () => {
       "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n",
     ),
   ).toBe(false);
+});
+
+
+test("pruneUnusedKnownHosts keeps entries still referenced by a host", () => {
+  const host = (id: string, address: string, port: number): HostEntry => ({
+    id,
+    name: id,
+    group: "",
+    protocol: "ssh",
+    address,
+    port,
+    username: "deploy",
+    auth: "password",
+    keyId: "",
+    identityId: "",
+    services: ["terminal"],
+    lastConnectedAt: null,
+    createdAt: 1000,
+    updatedAt: 1000,
+  });
+  const stored = [
+    entry(),
+    entry({ address: "198.51.100.7", port: 2222 }),
+    entry({ address: "2001:db8::1", port: 22 }),
+  ];
+  expect(
+    pruneUnusedKnownHosts(
+      [host("a", "203.0.113.10", 22), host("b", "198.51.100.7", 22)],
+      stored,
+    ).map((item) => `${item.address}:${item.port}`),
+  ).toEqual(["203.0.113.10:22"]);
+  // DNS case and IPv6 brackets share the same normalized identity.
+  expect(
+    pruneUnusedKnownHosts(
+      [host("a", "EXAMPLE.com", 22), host("b", "[2001:DB8::1]", 22)],
+      [entry({ address: "example.com" }), stored[2]!],
+    ).length,
+  ).toBe(2);
+  expect(pruneUnusedKnownHosts([], stored)).toEqual([]);
 });

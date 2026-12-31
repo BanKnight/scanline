@@ -38,6 +38,7 @@ import { TextField } from "../ui/TextField";
 import { HostEditPage } from "./HostEditPage";
 import { HostImportPage } from "./HostImportPage";
 import { IdentityPage } from "./IdentityPage";
+import { ImportKeyPage } from "./ImportKeyPage";
 import { KeyDetailPage } from "./KeyDetailPage";
 import { KeygenPage } from "./KeygenPage";
 import {
@@ -71,6 +72,7 @@ export function HostsView(props: HostsViewProps) {
     () =>
       workspace.hostEdit() !== null ||
       workspace.keygenOpen() ||
+      workspace.importKeyOpen() ||
       workspace.keyDetail() !== "" ||
       workspace.hostImportOpen() ||
       workspace.identityEdit() !== null,
@@ -105,6 +107,16 @@ export function HostsView(props: HostsViewProps) {
         when={
           workspace.hostEdit() === null &&
           !workspace.keygenOpen() &&
+          workspace.importKeyOpen()
+        }
+      >
+        <ImportKeyPage workspace={workspace} />
+      </If>
+      <If
+        when={
+          workspace.hostEdit() === null &&
+          !workspace.keygenOpen() &&
+          !workspace.importKeyOpen() &&
           workspace.keyDetail() !== ""
         }
       >
@@ -114,6 +126,7 @@ export function HostsView(props: HostsViewProps) {
         when={
           workspace.hostEdit() === null &&
           !workspace.keygenOpen() &&
+          !workspace.importKeyOpen() &&
           workspace.keyDetail() === "" &&
           workspace.hostImportOpen()
         }
@@ -124,6 +137,7 @@ export function HostsView(props: HostsViewProps) {
         when={
           workspace.hostEdit() === null &&
           !workspace.keygenOpen() &&
+          !workspace.importKeyOpen() &&
           workspace.keyDetail() === "" &&
           !workspace.hostImportOpen() &&
           workspace.identityEdit() !== null
@@ -271,9 +285,9 @@ function HostsLibrary(props: HostsLibraryProps) {
               />
               <MenuItem
                 icon="folder"
-                label={t("hosts.importKeySoon")}
-                disabled
+                label={t("hosts.importKey")}
                 testID="hosts-menu-import-key"
+                onSelect={() => workspace.openImportKey()}
               />
               <MenuItem
                 icon="key"

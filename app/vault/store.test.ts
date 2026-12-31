@@ -479,3 +479,159 @@ test("rememberHostKey adds and never overwrites; updateHostKey replaces with aud
     }),
   ).toEqual({ ok: false, error: "notFound" });
 });
+
+
+test("deleteHost prunes known_hosts only when no remaining host uses the address", async () => {
+  const memory = memoryPersistence();
+  const vault = controller(memory.persistence);
+  await vault.start();
+  const first = await vault.saveHost(null, { ...webDraft, name: "primary" });
+  const second = await vault.saveHost(null, { ...webDraft, name: "secondary" });
+  expect(first.ok && second.ok).toBe(true);
+  expect(
+    await vault.rememberHostKey({
+      address: "203.0.113.10",
+      port: 22,
+      algorithm: "ssh-ed25519",
+      fingerprint: "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    }),
+  ).toEqual({ ok: true });
+  const third = await vault.saveHost(null, {
+    ...webDraft,
+    name: "other",
+    address: "198.51.100.7",
+  });
+  expect(third.ok).toBe(true);
+  expect(
+    await vault.rememberHostKey({
+      address: "198.51.100.7",
+      port: 22,
+      algorithm: "ssh-ed25519",
+      fingerprint: "SHA256:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+    }),
+  ).toEqual({ ok: true });
+  expect(vault.data().knownHosts.length).toBe(2);
+
+  const firstId = first.ok ? first.host.id : "";
+  expect(await vault.deleteHost(firstId)).toEqual({ ok: true });
+  expect(vault.data().knownHosts.map((entry) => entry.address)).toEqual([
+    "203.0.113.10",
+    "198.51.100.7",
+  ]);
+  const secondId = second.ok ? second.host.id : "";
+  expect(await vault.deleteHost(secondId)).toEqual({ ok: true });
+  expect(vault.data().knownHosts.map((entry) => entry.address)).toEqual([
+    "198.51.100.7",
+  ]);
+});
+
+test("importKey encrypts one private key, deduplicates by fingerprint and rejects bad input", async () => {
+  const memory = memoryPersistence();
+  const vault = controller(memory.persistence);
+  await vault.start();
+  const pair = await generateSshKey("ed25519");
+  const imported = await vault.importKey({
+    name: "id_import",
+    privateKey: pair.privateKey,
+  });
+  expect(imported.ok).toBe(true);
+  if (!imported.ok) return;
+  expect(imported.existing).toBe(false);
+  expect(imported.key.name).toBe("id_import");
+  expect(imported.key.source).toBe("imported");
+  expect(imported.key.algorithm).toBe("ed25519");
+  expect(imported.key.fingerprint).toBe(pair.fingerprint);
+  expect(imported.key.publicKey).toBe(pair.publicKey);
+  expect(imported.key.passphraseProtected).toBe(false);
+  expect(imported.key.encryptedPrivateKey.startsWith("v2.vault.")).toBe(true);
+  expect(memory.files.get("vault.json")!).not.toContain("OPENSSH PRIVATE KEY");
+
+  // Re-importing the same key under another name returns the existing entry.
+  const again = await vault.importKey({
+    name: "second-name",
+    privateKey: pair.privateKey,
+  });
+  expect(again).toEqual({ ok: true, key: imported.key, existing: true });
+  expect(vault.data().keys.length).toBe(1);
+
+  // A different key colliding with an existing name is rejected.
+  const other = await generateSshKey("ed25519");
+  expect(
+    await vault.importKey({ name: "id_import", privateKey: other.privateKey }),
+  ).toEqual({ ok: false, error: "nameTaken" });
+  expect(
+    await vault.importKey({ name: " ", privateKey: other.privateKey }),
+  ).toEqual({ ok: false, error: "name" });
+  expect(
+    await vault.importKey({ name: "broken", privateKey: "not a key" }),
+  ).toEqual({ ok: false, error: "unsupported" });
+  expect(
+    await vault.importKey({
+      name: "bad-base64",
+      privateKey:
+        "-----BEGIN OPENSSH PRIVATE KEY-----\nnot base64!!\n-----END OPENSSH PRIVATE KEY-----\n",
+    }),
+  ).toEqual({ ok: false, error: "keyInvalid" });
+
+  // Minimal encrypted and unsupported OpenSSH envelopes map to clear codes.
+  const enc = new TextEncoder();
+  const u32 = (value: number): Uint8Array => {
+    const out = new Uint8Array(4);
+    out[0] = (value >>> 24) & 0xff;
+    out[1] = (value >>> 16) & 0xff;
+    out[2] = (value >>> 8) & 0xff;
+    out[3] = value & 0xff;
+    return out;
+  };
+  const str = (value: string): Uint8Array => {
+    const bytes = enc.encode(value);
+    const out = new Uint8Array(4 + bytes.length);
+    out.set(u32(bytes.length), 0);
+    out.set(bytes, 4);
+    return out;
+  };
+  const bytes = (parts: Uint8Array[]): Uint8Array => {
+    const total = parts.reduce((sum, part) => sum + part.length, 0);
+    const out = new Uint8Array(total);
+    let offset = 0;
+    for (const part of parts) {
+      out.set(part, offset);
+      offset += part.length;
+    }
+    return out;
+  };
+  const pem = (body: Uint8Array): string => {
+    let binary = "";
+    for (const byte of body) binary += String.fromCharCode(byte);
+    return `-----BEGIN OPENSSH PRIVATE KEY-----\n${btoa(binary)}\n-----END OPENSSH PRIVATE KEY-----\n`;
+  };
+  const magic = enc.encode("openssh-key-v1\0");
+  const encrypted = pem(
+    bytes([magic, str("aes256-ctr"), str("bcrypt"), str(""), u32(0)]),
+  );
+  expect(
+    await vault.importKey({ name: "enc", privateKey: encrypted }),
+  ).toEqual({ ok: false, error: "encrypted" });
+  const unsupportedBlob = bytes([
+    str("ssh-unknown1"),
+    u32(1),
+    new Uint8Array([0]),
+  ]);
+  const unsupported = pem(
+    bytes([
+      magic,
+      str("none"),
+      str("none"),
+      str(""),
+      u32(1),
+      u32(unsupportedBlob.length),
+      unsupportedBlob,
+      u32(1),
+      new Uint8Array([0]),
+    ]),
+  );
+  expect(
+    await vault.importKey({ name: "dss", privateKey: unsupported }),
+  ).toEqual({ ok: false, error: "unsupported" });
+  expect(vault.data().keys.length).toBe(1);
+});

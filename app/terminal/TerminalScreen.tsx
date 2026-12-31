@@ -413,6 +413,7 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
       workspace.pasteConfirmPanel() !== "" ||
       workspace.hostEdit() !== null ||
       workspace.keygenOpen() ||
+      workspace.importKeyOpen() ||
       workspace.keyDetail() !== "" ||
       workspace.hostImportOpen() ||
       workspace.identityEdit() !== null

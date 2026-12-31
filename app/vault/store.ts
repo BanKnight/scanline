@@ -8,7 +8,7 @@
 import { platform, signal, Storage } from "nsh";
 import { VaultStore } from "scanline-native";
 
-import { findKnownHost } from "./knownHosts";
+import { findKnownHost, pruneUnusedKnownHosts } from "./knownHosts";
 import {
   defaultKeyName,
   emptyVault,
@@ -37,7 +37,10 @@ import {
   encodeVaultKey,
   encryptSecret,
   generateSshKey,
+  importSshPrivateKey,
   randomVaultKey,
+  classifySshKeyImportError,
+  type ImportedSshKey,
   type SshKeyAlgorithm,
 } from "./sshKey";
 
@@ -110,6 +113,16 @@ export type VaultHostResult =
 export type VaultKeyResult =
   | { ok: true; key: KeyEntry }
   | { ok: false; error: VaultErrorCode };
+
+export type VaultKeyImportError =
+  | VaultErrorCode
+  | "encrypted"
+  | "unsupported"
+  | "keyInvalid";
+
+export type VaultKeyImportResult =
+  | { ok: true; key: KeyEntry; existing: boolean }
+  | { ok: false; error: VaultKeyImportError };
 
 export type VaultIdentityResult =
   | { ok: true; identity: IdentityEntry }
@@ -349,9 +362,11 @@ export class VaultController {
       if (!data.hosts.some((host) => host.id === id)) {
         return { ok: false, error: "notFound" as const };
       }
+      const hosts = data.hosts.filter((host) => host.id !== id);
       return this.commit({
         ...data,
-        hosts: data.hosts.filter((host) => host.id !== id),
+        hosts,
+        knownHosts: pruneUnusedKnownHosts(hosts, data.knownHosts),
       });
     });
   }
@@ -426,6 +441,74 @@ export class VaultController {
       } catch (cause) {
         console.warn(`vault key generation failed: ${errorMessage(cause)}`);
         return { ok: false, error: "invalid" as const };
+      }
+    });
+  }
+
+  /**
+   * Imports one unencrypted OpenSSH private key file as a vault key. The
+   * fingerprint is the identity: re-importing the same key returns the
+   * existing entry (`existing: true`) instead of creating a duplicate.
+   */
+  importKey(input: {
+    name: string;
+    privateKey: string;
+  }): Promise<VaultKeyImportResult> {
+    return this.run(async (data) => {
+      const name = input.name.trim();
+      if (!validateKeyName(name)) return { ok: false, error: "name" as const };
+      if (input.privateKey.length > 128 * 1024) {
+        return { ok: false, error: "keyInvalid" as const };
+      }
+      let parsed: ImportedSshKey;
+      try {
+        parsed = await importSshPrivateKey(input.privateKey);
+      } catch (cause) {
+        const kind = classifySshKeyImportError(cause);
+        return {
+          ok: false,
+          error:
+            kind === "encrypted"
+              ? ("encrypted" as const)
+              : kind === "unsupported"
+                ? ("unsupported" as const)
+                : ("keyInvalid" as const),
+        };
+      }
+      const existing = data.keys.find(
+        (key) => key.fingerprint === parsed.fingerprint,
+      );
+      if (existing !== undefined) {
+        return { ok: true as const, key: existing, existing: true };
+      }
+      if (data.keys.some((key) => key.name === name)) {
+        return { ok: false, error: "nameTaken" as const };
+      }
+      const vaultKey = this.key;
+      if (vaultKey === null) return { ok: false, error: "storage" as const };
+      try {
+        const secret = await encryptSecret(input.privateKey, vaultKey, "");
+        const entry: KeyEntry = {
+          id: newId(this.idFn),
+          name,
+          algorithm: parsed.algorithm,
+          publicKey: parsed.publicKey,
+          fingerprint: parsed.fingerprint,
+          encryptedPrivateKey: secret.blob,
+          passphraseProtected: false,
+          source: "imported",
+          createdAt: this.nowFn(),
+        };
+        const saved = await this.commit({
+          ...data,
+          keys: [...data.keys, entry],
+        });
+        return saved.ok
+          ? { ok: true as const, key: entry, existing: false }
+          : (saved as VaultKeyImportResult);
+      } catch (cause) {
+        console.warn(`vault key import failed: ${errorMessage(cause)}`);
+        return { ok: false, error: "keyInvalid" as const };
       }
     });
   }

@@ -2,7 +2,7 @@
 // design spec §6.2). Pure functions: no NSH imports, unit-testable without a
 // UI; every value read back from the vault is treated as untrusted.
 
-import type { KnownHostEntry } from "./model";
+import type { HostEntry, KnownHostEntry } from "./model";
 
 export type KnownHostCheck =
   | { kind: "new" }
@@ -54,4 +54,24 @@ export function checkKnownHost(
 /** Shape check for a server-reported fingerprint before it enters the vault. */
 export function isHostKeyFingerprint(value: string): boolean {
   return /^SHA256:[A-Za-z0-9+/]{43}=?$/.test(value);
+}
+
+
+/**
+ * Drops `known_hosts` entries that no remaining host points at. Deleting a
+ * host removes its stored server fingerprint only when no other host shares
+ * the same normalized address and port.
+ */
+export function pruneUnusedKnownHosts(
+  hosts: readonly HostEntry[],
+  knownHosts: readonly KnownHostEntry[],
+): KnownHostEntry[] {
+  return knownHosts.filter((entry) => {
+    const normalized = normalizeHostAddress(entry.address);
+    return hosts.some(
+      (host) =>
+        host.port === entry.port &&
+        normalizeHostAddress(host.address) === normalized,
+    );
+  });
 }

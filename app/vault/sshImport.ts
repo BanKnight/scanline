@@ -280,6 +280,19 @@ function uniqueKeyName(base: string, taken: Set<string>): string {
   return candidate;
 }
 
+/** Suggests a unique vault key name from a picked private-key file name. */
+export function keyNameFromFile(
+  fileName: string,
+  keys: readonly { name: string }[],
+): string {
+  const normalized = fileName.replace(/\\/g, "/");
+  const baseName = normalized.slice(normalized.lastIndexOf("/") + 1);
+  return uniqueKeyName(
+    baseName,
+    new Set(keys.map((key) => key.name)),
+  );
+}
+
 /** Builds the import preview from a scan and the current vault. */
 export async function buildImportPreview(
   scan: SshScan,

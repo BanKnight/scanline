@@ -2,7 +2,7 @@
 
 本目录始终保存最新版本的真实渲染截图。UI 改动后必须刷新、查看并随改动同步（约定见 `AGENTS.md`「关键约定」）。
 
-> 采集环境：Linux 无头 GTK 开发宿主（`xvfb-run` + `nsh test --target linux --headless`，26 张）与 Chromium Web 目标（`chrome-headless-shell`，`current-web.png` 1 张；Web 图最后刷新 2026-12-30），GTK 图最后刷新 2026-12-31（共 27 张；终端面默认带 CRT 扫描线叠层 `scanlines`，特性 23；左侧为 48px 活动栏）。
+> 采集环境：Linux 无头 GTK 开发宿主（`xvfb-run` + `nsh test --target linux --headless`，27 张）与 Chromium Web 目标（`chrome-headless-shell`，`current-web.png` 1 张；Web 图最后刷新 2026-12-30），GTK 图最后刷新 2026-12-31（共 28 张；终端面默认带 CRT 扫描线叠层 `scanlines`，特性 23；左侧为 48px 活动栏）。
 > 截图只证明 Linux GTK 开发宿主与 Chromium Web 目标的渲染，不能替代 Windows 真机验收（见 `docs/gtd/waiting.md`）。
 > 采集脚本会先在终端执行清洁命令（`PS1='scanline$ '`、清空 `PROMPT_COMMAND`、OSC 标题设为 `Scanline`、`clear`），
 > 因此仓库里的截图不含构建机的用户名/主机名提示符或窗口标题。
@@ -35,9 +35,10 @@
 | `current-identity.png` | 默认桌面尺寸，light，en-US；身份编辑 push 页（`Identity · Deploy`）：Name `Deploy`、Username `deploy`、Port 22、Credential Key/Agent 分段（Key 选中）、Key 选择 `deploy-key`、未引用提示与 Save identity；采集使用种子数据 |
 | `current-keys.png` | 默认桌面尺寸，light，en-US；密钥库（`HostsApp.tsx` Keys 分段）：`Hosts 2 keys · local encrypted`，搜索框，`deploy-key`（3 references）与 `work-laptop`（Unreferenced）两行，Identities 区域含 `Deploy` 与 Agent forwarding |
 | `current-key-detail.png` | 默认桌面尺寸，light，en-US；密钥详情 push 页（`Key · deploy-key`）：Ed25519 算法与完整指纹、可复制公钥、加密方式提示、Referenced hosts（`web-prod-01`/`db-primary`/`Deploy`）、Rename 与引用中禁用删除的确认区 |
+| `current-import-key.png` | 默认桌面尺寸，light，en-US；导入密钥文件 push 页（`Keys › Import key`）：明文提示卡、已选私钥 `id_import` 与 Ed25519 + SHA-256 指纹、`Choose another…`、Key details 卡（可编辑名称 `id_import` + 公钥）、底部 Import key；采集经 `app.onPick` 注入运行时生成的测试 ed25519 私钥，仓库不含私钥 |
 | `current-web.png` | Web 目标（Chromium headless shell，1240×710 内容区）：桌面活动栏与终端网格正常渲染，本地 PTY 降级为状态条 `Failed · Local terminals are not available in the browser yet; remote sessions arrive in a later milestone.`；无窗口控制按钮 |
 
-> **采集说明（2026-12-31）**：主机库/密钥库 6 张由 `HostsApp.tsx` 确定性种子数据与 fake `SshSource` 采集（不含真实 `~/.ssh` 内容或密钥）；`current-host-import.png` / `current-identity.png` 由 `.visual/Capture.test.tsx` 的 `refreshes docs/screenshots/current-host-import.png and current-identity.png` 用例采集。主机密钥/凭据浮层截图尚未纳入当前采集。GTK 截图此前的链接失败/rustc ICE 根因为瞬时 page cache 污染（磁盘 rlib 未损坏），通过只读 `POSIX_FADV_DONTNEED` 驱逐页缓存并清理项目 incremental 后恢复，无需重建共享缓存。
+> **采集说明（2026-12-31）**：主机库/密钥库 7 张由 `HostsApp.tsx` 确定性种子数据与 fake `SshSource` 采集（不含真实 `~/.ssh` 内容或密钥）；`current-host-import.png` / `current-identity.png` 由 `.visual/Capture.test.tsx` 的 `refreshes docs/screenshots/current-host-import.png and current-identity.png` 用例采集，`current-import-key.png` 由 `refreshes docs/screenshots/current-import-key.png` 经 `app.onPick` 注入运行时测试密钥采集。主机密钥/凭据浮层截图尚未纳入当前采集。GTK 截图此前的链接失败/rustc ICE 根因为瞬时 page cache 污染（磁盘 rlib 未损坏），通过只读 `POSIX_FADV_DONTNEED` 驱逐页缓存并清理项目 incremental 后恢复，无需重建共享缓存。
 
 ## 刷新
 
@@ -50,7 +51,7 @@ xvfb-run -a -s "-screen 0 1440x900x24 -extension GLX" \
   nsh test .visual/Capture.test.tsx --target linux --headless
 ```
 
-运行后二十六张 GTK 图覆盖写入本目录（单张用例可追加 `--filter "<名称>"`）。请先确认 `nsh check && nsh build && nsh test` 通过，再刷新并打开截图核对。
+运行后二十七张 GTK 图覆盖写入本目录（单张用例可追加 `--filter "<名称>"`）。请先确认 `nsh check && nsh build && nsh test` 通过，再刷新并打开截图核对。
 
 Web 目标截图（`current-web.png`）由 `.visual/WebCapture.test.tsx` 生成：
 
