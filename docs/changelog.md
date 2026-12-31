@@ -3,6 +3,14 @@
 > 项目变更 / 交付 / 规则进化的**唯一流水账**（倒序追加）。
 > 当前状态快照见 [STATUS.md](STATUS.md)；待办见 [gtd/next-actions.md](gtd/next-actions.md)；会话交接见 [handoff/current.md](handoff/current.md)。
 
+## 2026-12-31 — 🔑 特性 26 批 D 第六片（PuTTY / MobaXterm / SecureCRT 检测）
+
+- **Rust（`ext/scanline-native/src/vault.rs`）**：新增 `VaultStore.scan_other_sources()`（async + `blocking` 移出引擎线程；wasm32 返回三项 `supported:false` 数组）；`scan_other_sources_at` 在 HOME/APPDATA 下检测 PuTTY sessions（`~/.putty/sessions`、`%APPDATA%/PuTTY/sessions`）、MobaXterm（`MobaXterm.ini` 常见位置）、SecureCRT（`~/.securecrt/Sessions`、macOS Application Support、`%APPDATA%/VanDyke/SecureCRT/Config/Sessions`）；目录与文件经 `check_ssh_dir`/`open_ssh_file`（拒绝符号链接/异主/非普通文件、512 KiB 上限、严格 UTF-8），只读 `.ini`/`session.ini`，每源返回 `{ id, supported, available, config, error }` JSON；Rust 测试 `scans_other_terminal_session_sources` 覆盖三源解析与空目录不可用。
+- **TS（`vault/sshImport.ts`）**：新增 `OtherSourceId`/`OtherSourceScan`/`OtherSourcesScan`/`parseOtherSources`（严格解析、缺失补 `supported:false`）与 `SshSource.scanOther`（`NATIVE_SSH_SOURCE` 调 `VaultStore.scanOtherSources`）；新增 `parsePuttySessions`（`[Session]` 块，仅 ssh/raw/空协议）、`parseMobaxtermBookmarks`（`[Bookmarks*]`，仅 `#109#0%host%port%user`，仅 proto 0）、`parseSecurecrtSessions`（仅 SSH2/SSH1/ssh），校验主机名/端口、冲突检测、来源标记 `source`；`buildImportPreview(..., other)` 合并其他来源主机与 `otherSources` 摘要（`hostCount`/`available`/`error`），无扫描结果时输出三项 `supported:false`。
+- **UI（`terminal/HostImportPage.tsx`、`locales/app.yml`）**：`load()` 并行扫描 `~/.ssh` 与其他来源；来源卡按来源显示摘要（`1 host found` / `%{count} hosts found`、读取错误、不可用、不支持）与 `Detected` chip（仅 available 且有主机）；~/.ssh 摘要计数仅统计 SSH 来源；新增文案 `hosts.sourceOtherHosts`/`sourceOtherHostsOne`/`sourceReadError`（en + zh-CN）。
+- **测试/截图/文档**：`HostsFixture.tsx`/`.visual/HostsApp.tsx` 注入 `scanOther` fake（三源各 1 台有效主机 + 被跳过的 RDP/TELNET）；`HostsUi.test.tsx` 导入预览用例断言来源摘要与 6 台主机最终导入；`vault/sshImport.test.ts` 新增 `parseOtherSources`、三解析器与合并预览 3 项单测；刷新 `current-host-import.png`（查看确认三源 Detected 与 6 new 预览）；`DESIGN.md` motion inventory、STATUS、GTD、handoff 同步。
+- **验证**：`nsh check` 通过、`nsh build` 通过（1.0 MB js / 3.0 MB bytecode / 35 assets）、全量 `nsh test` **365 项（364 通过 + 0 失败 + 1 跳过）**；Rust 定向 `scans_other_terminal_session_sources` 通过；GTK `current-host-import` 截图用例通过（链接前遇 page cache 污染，以只读 `posix_fadvise(POSIX_FADV_DONTNEED)` 驱逐后恢复）。
+
 ## 2026-12-31 — 🔑 特性 26 批 D 第五片（主机编辑跳转密钥库，保留草稿）
 
 - **Workspace（`terminal/workspace.ts`）**：新增 `HostEditDraft`（表单草稿）、`keyLibraryReturn` signal、`openKeyLibraryFromHostEdit(hostId, draft, "keys" | "agents")` 与 `returnToHostEdit()`；`openHostEdit(hostId, draft?)` 可从草稿恢复；`closePushViews`/`setHostsTab`/`openHostEdit` 清理返回状态，避免遗留横幅。

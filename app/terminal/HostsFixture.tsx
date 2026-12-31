@@ -47,6 +47,35 @@ const sshSource: SshSource = {
     }
     return null;
   },
+  scanOther: async () => ({
+    supported: true,
+    sources: [
+      {
+        id: "putty",
+        supported: true,
+        available: true,
+        config:
+          "[putty-web]\nHostName=203.0.113.60\nPortNumber=2222\nUserName=deploy\nProtocol=ssh\n[putty-rdp]\nHostName=203.0.113.61\nProtocol=rdp\n",
+        error: null,
+      },
+      {
+        id: "mobaxterm",
+        supported: true,
+        available: true,
+        config:
+          "[Bookmarks]\nmoba-db = #109#0%198.51.100.70%22%ops%-1%tech%0%\n",
+        error: null,
+      },
+      {
+        id: "securecrt",
+        supported: true,
+        available: true,
+        config:
+          "[crt-bastion]\nHostname=192.0.2.71\nPort=2200\nUsername=admin\nProtocol=SSH2\n[crt-telnet]\nHostname=192.0.2.72\nProtocol=TELNET\n",
+        error: null,
+      },
+    ],
+  }),
 };
 const agentKeySource: AgentKeySource = {
   scan: async () => ({

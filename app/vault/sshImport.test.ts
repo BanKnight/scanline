@@ -5,11 +5,16 @@ import { generateSshKey, type GeneratedSshKey } from "./sshKey";
 import {
   buildImportPreview,
   parseKnownHosts,
+  parseMobaxtermBookmarks,
+  parseOtherSources,
+  parsePuttySessions,
+  parseSecurecrtSessions,
   parseSshConfig,
   pendingConflicts,
   resolveImport,
   selectedHostCount,
   selectedKeyCount,
+  type OtherSourcesScan,
   type SshScan,
   type SshSource,
 } from "./sshImport";
@@ -265,4 +270,187 @@ test("reports an unavailable source with no preview items", async () => {
   expect(preview.hosts).toEqual([]);
   expect(preview.keys).toEqual([]);
   expect(resolveImport(preview, data())).toBeNull();
+});
+
+test("parses other terminal source scan JSON with strict fallbacks", () => {
+  const parsed = parseOtherSources(
+    JSON.stringify([
+      { id: "putty", supported: true, available: true, config: "[s]", error: null },
+      { id: "mobaxterm", supported: true, available: false, config: "", error: "denied" },
+      { id: "unknown", supported: true, available: true, config: "x" },
+    ]),
+  );
+  expect(parsed.supported).toBe(true);
+  expect(parsed.sources.map((item) => item.id)).toEqual([
+    "putty",
+    "mobaxterm",
+    "securecrt",
+  ]);
+  expect(parsed.sources[0]!.available).toBe(true);
+  expect(parsed.sources[0]!.config).toBe("[s]");
+  expect(parsed.sources[1]!.available).toBe(false);
+  expect(parsed.sources[1]!.config).toBeNull();
+  expect(parsed.sources[1]!.error).toBe("denied");
+  expect(parsed.sources[2]!.supported).toBe(false);
+  expect(parseOtherSources("not json").supported).toBe(false);
+  expect(parseOtherSources("not json").sources.every((item) => !item.supported)).toBe(true);
+});
+
+test("parses PuTTY, MobaXterm and SecureCRT sessions into host items", () => {
+  const vault = data([host({ id: "h-existing", name: "web-prod-01", address: "203.0.113.10" })]);
+  const putty = parsePuttySessions(
+    [
+      "[web-prod-01]",
+      "HostName=203.0.113.11",
+      "Protocol=ssh",
+      "[rdp-box]",
+      "HostName=203.0.113.12",
+      "Protocol=rdp",
+      "[bad\u0001name]",
+      "HostName=203.0.113.13",
+      "[fresh]",
+      "HostName=203.0.113.14",
+      "PortNumber=2222",
+      "UserName=deploy",
+      "Protocol=raw",
+      "[nohost]",
+      "UserName=nobody",
+    ].join("\n"),
+    vault,
+  );
+  expect(putty.map((item) => item.name)).toEqual(["web-prod-01", "fresh"]);
+  expect(putty[0]!.source).toBe("putty");
+  expect(putty[0]!.conflict).toBe(true);
+  expect(putty[0]!.conflictWith).toBe("h-existing");
+  expect(putty[1]!.conflict).toBe(false);
+  expect(putty[1]!.address).toBe("203.0.113.14");
+  expect(putty[1]!.port).toBe(2222);
+  expect(putty[1]!.username).toBe("deploy");
+
+  const moba = parseMobaxtermBookmarks(
+    [
+      "[Settings]",
+      "x = #109#0%198.51.100.1%22%root%-1",
+      "[Bookmarks]",
+      "moba-db = #109#0%198.51.100.70%22%ops%-1%tech%0%",
+      "moba-rdp = #109#1%198.51.100.71%3389%admin%-1",
+      "moba-badhost = #109#0%bad host%22%ops%-1",
+      "moba-emptyport = #109#0%198.51.100.72%%ops%-1",
+      "[Bookmarks_Tools]",
+      "moba-two = #109#0%198.51.100.73%2200%dev%-1",
+    ].join("\n"),
+    vault,
+  );
+  expect(moba.map((item) => item.name)).toEqual([
+    "moba-db",
+    "moba-emptyport",
+    "moba-two",
+  ]);
+  expect(moba[0]!.source).toBe("mobaxterm");
+  expect(moba[0]!.address).toBe("198.51.100.70");
+  expect(moba[0]!.port).toBe(22);
+  expect(moba[0]!.username).toBe("ops");
+  expect(moba[1]!.port).toBe(22);
+  expect(moba[2]!.port).toBe(2200);
+  expect(moba[2]!.username).toBe("dev");
+
+  const crt = parseSecurecrtSessions(
+    [
+      "[crt-bastion]",
+      "Hostname=192.0.2.71",
+      "Port=2200",
+      "Username=admin",
+      "Protocol=SSH2",
+      "[crt-one]",
+      "Hostname=192.0.2.72",
+      "Protocol=SSH1",
+      "[crt-telnet]",
+      "Hostname=192.0.2.73",
+      "Protocol=TELNET",
+      "[crt-empty]",
+      "Protocol=SSH2",
+    ].join("\r\n"),
+    data([host({ id: "h2", name: "crt-one", address: "192.0.2.72" })]),
+  );
+  expect(crt.map((item) => item.name)).toEqual(["crt-bastion", "crt-one"]);
+  expect(crt[0]!.source).toBe("securecrt");
+  expect(crt[0]!.address).toBe("192.0.2.71");
+  expect(crt[0]!.port).toBe(2200);
+  expect(crt[0]!.username).toBe("admin");
+  expect(crt[1]!.conflict).toBe(true);
+  expect(crt[1]!.conflictWith).toBe("h2");
+  expect(crt[1]!.port).toBe(22);
+});
+
+test("merges other sources into the import preview with summaries", async () => {
+  const scan: SshScan = {
+    supported: true,
+    available: true,
+    config: CONFIG,
+    knownHosts: null,
+    keys: [],
+  };
+  const other: OtherSourcesScan = {
+    supported: true,
+    sources: [
+      {
+        id: "putty",
+        supported: true,
+        available: true,
+        config: "[putty-web]\nHostName=203.0.113.60\nUserName=deploy\n[putty-rdp]\nHostName=203.0.113.61\nProtocol=rdp\n",
+        error: null,
+      },
+      {
+        id: "mobaxterm",
+        supported: true,
+        available: false,
+        config: null,
+        error: "denied",
+      },
+      {
+        id: "securecrt",
+        supported: true,
+        available: true,
+        config: "[crt-bastion]\nHostname=192.0.2.71\nProtocol=SSH2\n",
+        error: null,
+      },
+    ],
+  };
+  const vault = data([
+    host({ id: "h-existing", name: "existing-conflict", address: "198.51.100.7" }),
+  ]);
+  const preview = await buildImportPreview(
+    scan,
+    fakeSource(scan, {}),
+    vault,
+    other,
+  );
+  expect(preview.hosts.map((item) => item.name)).toEqual([
+    "web-import",
+    "existing-conflict",
+    "last",
+    "putty-web",
+    "crt-bastion",
+  ]);
+  expect(preview.hosts.map((item) => item.source)).toEqual([
+    "ssh",
+    "ssh",
+    "ssh",
+    "putty",
+    "securecrt",
+  ]);
+  expect(preview.otherSources).toEqual([
+    { id: "putty", supported: true, available: true, error: null, hostCount: 1 },
+    { id: "mobaxterm", supported: true, available: false, error: "denied", hostCount: 0 },
+    { id: "securecrt", supported: true, available: true, error: null, hostCount: 1 },
+  ]);
+  preview.hosts[1]!.choice = "keep-both";
+  const resolved = resolveImport(preview, vault)!;
+  expect(resolved.hosts.map((item) => item.name)).toEqual([
+    "web-import",
+    "existing-conflict copy",
+    "last",
+    "putty-web",
+    "crt-bastion",
+  ]);
 });

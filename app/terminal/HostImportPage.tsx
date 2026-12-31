@@ -17,6 +17,7 @@ import {
   type ImportConflictChoice,
   type ImportHostItem,
   type ImportPreview,
+  type OtherSourcesScan,
 } from "../vault/sshImport";
 import { shortFingerprint } from "../vault/sshKey";
 import { Button } from "../ui/Button";
@@ -57,10 +58,21 @@ export function HostImportPage(props: HostsPushProps) {
   const load = () => {
     loading.set(true);
     scanError.set("");
-    void workspace.sshSource
-      .scan()
-      .then((scan) =>
-        buildImportPreview(scan, workspace.sshSource, workspace.vault.data()),
+    void Promise.all([
+      workspace.sshSource.scan(),
+      workspace.sshSource.scanOther?.() ??
+        Promise.resolve<OtherSourcesScan>({
+          supported: false,
+          sources: [],
+        }),
+    ])
+      .then(([scan, other]) =>
+        buildImportPreview(
+          scan,
+          workspace.sshSource,
+          workspace.vault.data(),
+          other,
+        ),
       )
       .then((result) => {
         preview.set(result);
@@ -119,6 +131,13 @@ export function HostImportPage(props: HostsPushProps) {
     if (current === null) return 0;
     return current.keys.length;
   });
+  const sshHostCount = computed(
+    () => hostItems().filter((host) => host.source === "ssh").length,
+  );
+  const otherSummary = (id: "putty" | "mobaxterm" | "securecrt") => {
+    const current = preview();
+    return current?.otherSources.find((item) => item.id === id);
+  };
 
   const updateHost = (id: string, patch: Partial<ImportHostItem>) => {
     preview.update((current) =>
@@ -228,7 +247,7 @@ export function HostImportPage(props: HostsPushProps) {
                   ? t("hosts.importScanning")
                   : sshAvailable()
                     ? t("hosts.sourceSshSummary", {
-                        hosts: hostItems().length,
+                        hosts: sshHostCount(),
                         keys: scanKeyCount(),
                         knownHosts: knownHostItems().length,
                       })
@@ -261,10 +280,38 @@ export function HostImportPage(props: HostsPushProps) {
                   <Text class="text-(length:--text-caption) text-ink-1">
                     {t(source().labelKey)}
                   </Text>
-                  <Text class="text-(length:--text-micro) text-ink-3">
-                    {t("hosts.sourceUnsupported")}
+                  <Text
+                    class="text-(length:--text-micro) text-ink-3"
+                    testID={`host-import-source-${source().id}-summary`}
+                  >
+                    {(() => {
+                      const item = otherSummary(source().id);
+                      if (item === undefined || !item.supported) {
+                        return t("hosts.sourceUnsupported");
+                      }
+                      if (item.error !== null) {
+                        return t("hosts.sourceReadError");
+                      }
+                      if (!item.available) return t("hosts.sourceUnavailable");
+                      return item.hostCount === 1
+                        ? t("hosts.sourceOtherHostsOne")
+                        : t("hosts.sourceOtherHosts", {
+                            count: item.hostCount,
+                          });
+                    })()}
                   </Text>
                 </View>
+                <If
+                  when={
+                    otherSummary(source().id)?.available === true &&
+                    (otherSummary(source().id)?.hostCount ?? 0) > 0
+                  }
+                >
+                  <HostsChip
+                    label={t("hosts.sourceFound")}
+                    testID={`host-import-source-${source().id}-chip`}
+                  />
+                </If>
               </View>
             )}
           </Each>

@@ -74,8 +74,8 @@ impl VaultStore {
     /// `{"supported":true,"available":bool,"config":string|null,
     /// "knownHosts":string|null,"keys":[string]}`. Only regular,
     /// non-symlinked files owned by the current user are read; sizes are
-    /// bounded. PuTTY/MobaXterm/SecureCRT discovery is not available in this
-    /// build and is reported separately by the caller.
+    /// bounded. PuTTY/MobaXterm/SecureCRT sessions are scanned separately via
+    /// `scan_other_sources` so local file failures stay isolated per source.
     pub async fn scan_ssh() -> Result<String, String> {
         #[cfg(target_arch = "wasm32")]
         {
@@ -89,6 +89,26 @@ impl VaultStore {
             blocking(move || scan_ssh_in(&ssh_dir).map_err(|error| format!("ssh scan: {error}")))
                 .await
                 .map_err(|error| format!("ssh scan task: {error}"))?
+        }
+    }
+
+    /// Scans other terminal apps' session stores for host-import preview
+    /// data: PuTTY (`~/.putty/sessions` or `%APPDATA%/PuTTY/sessions`),
+    /// MobaXterm (`~/.mobaxterm/MobaXterm.ini` or the Windows AppData INI)
+    /// and SecureCRT (`~/.securecrt` / `%APPDATA%/VanDyke/SecureCRT/Config/Sessions`).
+    /// Returns JSON `[{"id":"putty","supported":true,"available":bool,
+    /// "config":string|null,"error":string|null}]`. Each file is bounded to
+    /// 512 KiB, checked for regular/finite size and never followed through a
+    /// symlink; parse errors are reported per source instead of failing the
+    /// whole scan.
+    pub async fn scan_other_sources() -> Result<String, String> {
+        #[cfg(target_arch = "wasm32")]
+        {
+            Ok("[{\"id\":\"putty\",\"supported\":false,\"available\":false,\"config\":null,\"error\":null},{\"id\":\"mobaxterm\",\"supported\":false,\"available\":false,\"config\":null,\"error\":null},{\"id\":\"securecrt\",\"supported\":false,\"available\":false,\"config\":null,\"error\":null}]".into())
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            blocking(scan_other_sources_sync).await.map_err(|error| format!("other sources task: {error}"))
         }
     }
 
@@ -164,6 +184,184 @@ fn json_string(value: &str) -> String {
     }
     out.push('"');
     out
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+const MAX_OTHER_SOURCE_BYTES: usize = 512 * 1024;
+
+#[cfg(not(target_arch = "wasm32"))]
+fn other_source_result(id: &str, supported: bool, available: bool, config: Option<&str>, error: Option<&str>) -> String {
+    format!(
+        "{{\"id\":{},\"supported\":{},\"available\":{},\"config\":{},\"error\":{}}}",
+        json_string(id),
+        supported,
+        available,
+        config.map(json_string).unwrap_or_else(|| "null".into()),
+        error.map(json_string).unwrap_or_else(|| "null".into())
+    )
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn other_source_candidates_at(id: &str, home: &Path, appdata: Option<&Path>) -> Vec<Vec<PathBuf>> {
+    let mut out = Vec::new();
+    if id == "putty" {
+        out.push(vec![home.join(".putty").join("sessions")]);
+        if let Some(dir) = appdata {
+            out.push(vec![dir.join("PuTTY").join("sessions")]);
+        }
+    } else if id == "mobaxterm" {
+        out.push(vec![
+            home.join(".mobaxterm").join("MobaXterm.ini"),
+            home.join("Documents").join("MobaXterm").join("MobaXterm.ini"),
+        ]);
+        if let Some(dir) = appdata {
+            out.push(vec![dir.join("MobaXterm").join("MobaXterm.ini")]);
+        }
+    } else if id == "securecrt" {
+        out.push(vec![
+            home.join(".securecrt").join("Sessions"),
+            home
+                .join("Library")
+                .join("Application Support")
+                .join("VanDyke")
+                .join("SecureCRT")
+                .join("Config")
+                .join("Sessions"),
+        ]);
+        if let Some(dir) = appdata {
+            out.push(vec![dir
+                .join("VanDyke")
+                .join("SecureCRT")
+                .join("Config")
+                .join("Sessions")]);
+        }
+    }
+    out
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn current_home() -> PathBuf {
+    #[cfg(windows)]
+    let home = std::env::var_os("USERPROFILE");
+    #[cfg(not(windows))]
+    let home = std::env::var_os("HOME");
+    home.map(PathBuf::from).unwrap_or_default()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn current_appdata() -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        std::env::var_os("APPDATA").map(PathBuf::from)
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn read_other_sessions_dir(dir: &Path) -> io::Result<(usize, Vec<(String, String)>)> {
+    if !check_ssh_dir(dir)? {
+        return Ok((0, Vec::new()));
+    }
+    let mut files = Vec::new();
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        if !name.ends_with(".ini") && name != "session.ini" {
+            continue;
+        }
+        // PuTTY session names are the file stems; SecureCRT uses .ini names.
+        let Some(text) = open_ssh_file(dir, name, MAX_OTHER_SOURCE_BYTES).unwrap_or(None) else {
+            continue;
+        };
+        let label = name.strip_suffix(".ini").unwrap_or(name).to_owned();
+        files.push((label, text));
+        if files.len() >= 500 {
+            break;
+        }
+    }
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    let count = files.len();
+    Ok((count, files))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn scan_other_sources_sync() -> String {
+    scan_other_sources_at(&current_home(), current_appdata().as_deref())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn scan_other_sources_at(home: &Path, appdata: Option<&Path>) -> String {
+    let mut items = Vec::new();
+    for id in ["putty", "mobaxterm", "securecrt"] {
+        let mut config: Option<String> = None;
+        let mut available = false;
+        let mut error: Option<String> = None;
+        let mut supported = false;
+        for candidate in other_source_candidates_at(id, home, appdata) {
+            if candidate.is_empty() {
+                continue;
+            }
+            supported = true;
+            let first = &candidate[0];
+            // A candidate is either a sessions directory (PuTTY/SecureCRT)
+            // or a single INI file (MobaXterm).
+            let is_dir = fs::symlink_metadata(first)
+                .map(|meta| meta.is_dir() && !meta.file_type().is_symlink())
+                .unwrap_or(false);
+            if is_dir {
+                let mut sections = Vec::new();
+                let mut had_any = false;
+                for path in &candidate {
+                    match read_other_sessions_dir(path) {
+                        Ok((0, _)) => continue,
+                        Ok((_, files)) => {
+                            had_any = true;
+                            for (label, text) in files {
+                                sections.push(format!("[{}]\n{}", label, text.trim_end()));
+                            }
+                        }
+                        Err(err) => {
+                            error = Some(format!("{}", err));
+                        }
+                    }
+                }
+                if had_any {
+                    available = true;
+                    config = Some(sections.join("\n"));
+                    error = None;
+                    break;
+                }
+            } else {
+                for path in &candidate {
+                    match open_ssh_file(
+                        path.parent().unwrap_or(Path::new(".")),
+                        path.file_name().and_then(|name| name.to_str()).unwrap_or(""),
+                        MAX_OTHER_SOURCE_BYTES,
+                    ) {
+                        Ok(Some(text)) => {
+                            available = true;
+                            config = Some(text);
+                            error = None;
+                            break;
+                        }
+                        Ok(None) => {}
+                        Err(err) => {
+                            error = Some(format!("{}", err));
+                        }
+                    }
+                }
+                if available {
+                    break;
+                }
+            }
+        }
+        items.push(other_source_result(id, supported, available, config.as_deref(), error.as_deref()));
+    }
+    format!("[{}]", items.join(","))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -680,6 +878,43 @@ mod tests {
         assert!(read_ssh_key_in(&ssh, "id_link").is_err());
         let scan = scan_ssh_in(&ssh).unwrap();
         assert!(!scan.contains("id_link"));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn scans_other_terminal_session_sources() {
+        let root = temp_root("other-sources");
+        let putty = root.join(".putty").join("sessions");
+        fs::create_dir_all(&putty).unwrap();
+        fs::write(
+            putty.join("web-prod.ini"),
+            "HostName=203.0.113.20\nPortNumber=2222\nUserName=deploy\nProtocol=ssh\n",
+        )
+        .unwrap();
+        let moba = root.join(".mobaxterm");
+        fs::create_dir_all(&moba).unwrap();
+        fs::write(
+            moba.join("MobaXterm.ini"),
+            "[Bookmarks]\nprod-db = #109#0%198.51.100.30%22%ops%-1\n",
+        )
+        .unwrap();
+        let crt = root.join(".securecrt").join("Sessions");
+        fs::create_dir_all(&crt).unwrap();
+        fs::write(
+            crt.join("bastion.ini"),
+            "Hostname=192.0.2.55\nPort=2200\nUsername=admin\nProtocol=SSH2\n",
+        )
+        .unwrap();
+        let json = scan_other_sources_at(&root, None);
+        assert!(json.contains("\"id\":\"putty\",\"supported\":true,\"available\":true"));
+        assert!(json.contains("203.0.113.20"));
+        assert!(json.contains("\"id\":\"mobaxterm\",\"supported\":true,\"available\":true"));
+        assert!(json.contains("prod-db"));
+        assert!(json.contains("\"id\":\"securecrt\",\"supported\":true,\"available\":true"));
+        assert!(json.contains("bastion"));
+        let empty = scan_other_sources_at(&root.join("missing"), None);
+        assert!(empty.contains("\"available\":false"));
+        assert!(!empty.contains("\"config\":\""));
         let _ = fs::remove_dir_all(&root);
     }
 

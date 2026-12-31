@@ -2067,6 +2067,18 @@ hosts.sourceUnsupported:
   en: "Not available in this build"
   zh-CN: "当前版本暂不支持"
 
+hosts.sourceOtherHosts:
+  en: "%{count} hosts found"
+  zh-CN: "检测到 %{count} 台主机"
+
+hosts.sourceOtherHostsOne:
+  en: "1 host found"
+  zh-CN: "检测到 1 台主机"
+
+hosts.sourceReadError:
+  en: "Could not read this source"
+  zh-CN: "无法读取该来源"
+
 hosts.sourcePutty:
   en: "PuTTY (registry)"
   zh-CN: "PuTTY（注册表）"

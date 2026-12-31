@@ -697,8 +697,17 @@ test("import preview resolves conflicts and imports hosts, keys and known_hosts"
   expect(
     app.texts("id:host-import-source-summary").join(""),
   ).toContain("1 known hosts");
-  expect(app.texts("id:host-import-new-chip").join("")).toBe("2 new");
+  expect(app.texts("id:host-import-new-chip").join("")).toBe("5 new");
   expect(app.texts("id:host-import-conflict-chip").join("")).toBe("1 conflicts");
+  expect(
+    app.texts("id:host-import-source-putty-summary").join(""),
+  ).toBe("1 host found");
+  expect(
+    app.texts("id:host-import-source-mobaxterm-summary").join(""),
+  ).toBe("1 host found");
+  expect(
+    app.texts("id:host-import-source-securecrt-summary").join(""),
+  ).toBe("1 host found");
   expect(app.texts("id:host-import-name-0").join("")).toBe("web-import");
   expect(app.texts("id:host-import-address-0").join("")).toBe(
     "203.0.113.50:2222 · deploy",
@@ -719,13 +728,13 @@ test("import preview resolves conflicts and imports hosts, keys and known_hosts"
   expect(app.accessibility("id:host-import-cta")?.disabled).toBe(false);
   await app.press("id:host-import-include-2");
   await app.waitUntil(
-    () => app.texts("id:host-import-cta").join("").includes("2 hosts"),
+    () => app.texts("id:host-import-cta").join("").includes("5 hosts"),
     { timeout: 5000 },
   );
   expect(app.texts("id:host-import-cta").join("")).toContain("1 keys");
   await app.press("id:host-import-cta");
   await app.waitUntil(() => app.shows("id:hosts-library"), { timeout: 5000 });
-  await app.waitUntil(() => vaultState(app).hosts.length === 3, {
+  await app.waitUntil(() => vaultState(app).hosts.length === 6, {
     timeout: 5000,
   });
   const state = vaultState(app);
@@ -733,6 +742,9 @@ test("import preview resolves conflicts and imports hosts, keys and known_hosts"
     "existing-conflict",
     "web-import",
     "existing-conflict copy",
+    "putty-web",
+    "moba-db",
+    "crt-bastion",
   ]);
   expect(state.keys.length).toBe(1);
   const key = state.keys[0]!;

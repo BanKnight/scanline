@@ -35,10 +35,88 @@ export interface SshScan {
   keys: string[];
 }
 
+export type OtherSourceId = "putty" | "mobaxterm" | "securecrt";
+
+export interface OtherSourceScan {
+  id: OtherSourceId;
+  supported: boolean;
+  available: boolean;
+  /** Raw INI/config text; parsed into hosts by the importer. */
+  config: string | null;
+  error: string | null;
+}
+
+export interface OtherSourcesScan {
+  sources: OtherSourceScan[];
+  /** True when this platform/build can scan the other terminal apps. */
+  supported: boolean;
+}
+
+function otherSourceId(value: unknown): OtherSourceId | null {
+  return value === "putty" || value === "mobaxterm" || value === "securecrt"
+    ? value
+    : null;
+}
+
+export function parseOtherSources(json: string): OtherSourcesScan {
+  const empty = (supported: boolean): OtherSourcesScan => ({
+    supported,
+    sources: (["putty", "mobaxterm", "securecrt"] as const).map((id) => ({
+      id,
+      supported,
+      available: false,
+      config: null,
+      error: null,
+    })),
+  });
+  let raw: unknown;
+  try {
+    raw = JSON.parse(json);
+  } catch {
+    return empty(false);
+  }
+  if (!Array.isArray(raw)) return empty(false);
+  const byId = new Map<OtherSourceId, OtherSourceScan>();
+  for (const item of raw) {
+    if (typeof item !== "object" || item === null) continue;
+    const record = item as Record<string, unknown>;
+    const id = otherSourceId(record.id);
+    if (id === null) continue;
+    const config =
+      typeof record.config === "string" && record.config.length > 0
+        ? record.config
+        : null;
+    const error =
+      typeof record.error === "string" && record.error.length > 0
+        ? record.error
+        : null;
+    byId.set(id, {
+      id,
+      supported: record.supported === true,
+      available: record.available === true && config !== null,
+      config,
+      error,
+    });
+  }
+  const sources = (["putty", "mobaxterm", "securecrt"] as const).map(
+    (id) =>
+      byId.get(id) ?? {
+        id,
+        supported: false,
+        available: false,
+        config: null,
+        error: null,
+      },
+  );
+  return { supported: sources.some((source) => source.supported), sources };
+}
+
 /** Injectable local SSH file source (tests provide an in-memory fake). */
 export interface SshSource {
   scan(): Promise<SshScan>;
   readKey(fileName: string): Promise<string | null>;
+  /** Optional scan of PuTTY/MobaXterm/SecureCRT session stores. */
+  scanOther?(): Promise<OtherSourcesScan>;
 }
 
 export const NATIVE_SSH_SOURCE: SshSource = {
@@ -60,6 +138,8 @@ export const NATIVE_SSH_SOURCE: SshSource = {
     const text = await VaultStore.readSshKey(fileName);
     return text === null ? null : text;
   },
+  scanOther: async () =>
+    parseOtherSources(await VaultStore.scanOtherSources()),
 };
 
 export interface ConfigHost {
@@ -243,6 +323,8 @@ export type ImportConflictChoice = "keep-both" | "merge-group" | "";
 
 export interface ImportHostItem {
   id: string;
+  /** Where the host came from (SSH config or another terminal app). */
+  source: "ssh" | OtherSourceId;
   name: string;
   address: string;
   port: number;
@@ -258,6 +340,14 @@ export interface ImportHostItem {
   skipped: boolean;
 }
 
+export interface OtherSourceSummary {
+  id: OtherSourceId;
+  supported: boolean;
+  available: boolean;
+  error: string | null;
+  hostCount: number;
+}
+
 export interface ImportPreview {
   supported: boolean;
   available: boolean;
@@ -265,8 +355,8 @@ export interface ImportPreview {
   keys: ImportKeyItem[];
   keyErrors: ImportKeyError[];
   knownHosts: ParsedKnownHost[];
-  /** Summary of local sources outside `~/.ssh` (not available yet). */
-  otherSources: { id: "putty" | "mobaxterm" | "securecrt"; supported: boolean }[];
+  /** Summary of local sources outside `~/.ssh` (PuTTY/MobaXterm/SecureCRT). */
+  otherSources: OtherSourceSummary[];
 }
 
 function uniqueKeyName(base: string, taken: Set<string>): string {
@@ -293,11 +383,195 @@ export function keyNameFromFile(
   );
 }
 
+function iniNumber(value: string | undefined, fallback: number): number {
+  if (value === undefined) return fallback;
+  const port = validPort(value.trim().replace(/^"|"$/g, ""));
+  return port ?? fallback;
+}
+
+/** Parses PuTTY saved sessions (`sessions/*.ini` INI-style key=value). */
+export function parsePuttySessions(
+  text: string,
+  vault: VaultData,
+): ImportHostItem[] {
+  const blocks: string[][] = [];
+  let current: string[] = [];
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (line.startsWith("[") && line.endsWith("]")) {
+      if (current.length > 0) blocks.push(current);
+      current = [line];
+      continue;
+    }
+    if (line.length > 0) current.push(line);
+  }
+  if (current.length > 0) blocks.push(current);
+  const out: ImportHostItem[] = [];
+  for (const lines of blocks) {
+    const header = lines[0];
+    if (header === undefined || !header.startsWith("[") || !header.endsWith("]")) {
+      continue;
+    }
+    const name = header.slice(1, -1).trim().slice(0, 64);
+    if (!validateHostName(name)) continue;
+    const fields = new Map<string, string>();
+    for (const line of lines.slice(1)) {
+      const index = line.indexOf("=");
+      if (index <= 0) continue;
+      fields.set(line.slice(0, index).trim().toLowerCase(), line.slice(index + 1).trim());
+    }
+    const protocol = (fields.get("protocol") ?? "ssh").toLowerCase();
+    if (protocol !== "ssh" && protocol !== "raw" && protocol !== "") continue;
+    const address = (fields.get("hostname") ?? "").slice(0, 253);
+    if (address.length === 0) continue;
+    const port = iniNumber(fields.get("portnumber"), 22);
+    const username = (fields.get("username") ?? "").slice(0, 64);
+    const existing = vault.hosts.find(
+      (host) => host.name === name || (host.address === address && host.port === port),
+    );
+    out.push({
+      id: `putty-${out.length}-${name}`,
+      source: "putty",
+      name,
+      address,
+      port,
+      username,
+      group: "",
+      keyFile: "",
+      keyName: "",
+      conflict: existing !== undefined,
+      conflictWith: existing?.id ?? "",
+      choice: "",
+      skipped: false,
+    });
+  }
+  return out;
+}
+
+function validateHostName(name: string): boolean {
+  return name.length > 0 && name.length <= 64 && !/[\u0000-\u001f\u007f]/.test(name);
+}
+
+/**
+ * Parses MobaXterm bookmarks from `[Bookmarks]` and `[Bookmarks_*]` INI
+ * sections. Each value has the form `#<type>#<proto>%<host>%<port>%<user>…`;
+ * only SSH entries (proto 0) with numeric ports are imported.
+ */
+export function parseMobaxtermBookmarks(
+  text: string,
+  vault: VaultData,
+): ImportHostItem[] {
+  const out: ImportHostItem[] = [];
+  let inBookmarks = false;
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (line.startsWith("[") && line.endsWith("]")) {
+      inBookmarks = /^\[Bookmarks(?:_[^\]]*)?\]$/i.test(line);
+      continue;
+    }
+    if (!inBookmarks) continue;
+    const index = line.indexOf("=");
+    if (index <= 0) continue;
+    const name = line.slice(0, index).trim().slice(0, 64);
+    const value = line.slice(index + 1).trim().replace(/^"|"$/g, "");
+    if (!validateHostName(name)) continue;
+    const parts = value.split("%");
+    if (parts.length < 5) continue;
+    const head = parts[0]!;
+    // `#109#0` means SSH session type 109 (PuTTY-family), protocol 0 = SSH.
+    if (!/^#\d+#0$/.test(head)) continue;
+    const address = parts[1]!.trim().slice(0, 253);
+    if (address.length === 0 || !/^(\d{1,3}\.){3}\d{1,3}$|^[A-Za-z0-9.-]+$/.test(address)) {
+      continue;
+    }
+    const port = iniNumber(parts[2], 22);
+    const username = parts[3]!.trim().slice(0, 64);
+    if (username.length > 64) continue;
+    const existing = vault.hosts.find(
+      (host) => host.name === name || (host.address === address && host.port === port),
+    );
+    out.push({
+      id: `moba-${out.length}-${name}`,
+      source: "mobaxterm",
+      name,
+      address,
+      port,
+      username,
+      group: "",
+      keyFile: "",
+      keyName: "",
+      conflict: existing !== undefined,
+      conflictWith: existing?.id ?? "",
+      choice: "",
+      skipped: false,
+    });
+  }
+  return out;
+}
+
+/** Parses SecureCRT session `.ini` files (key=value with `Hostname`). */
+export function parseSecurecrtSessions(
+  text: string,
+  vault: VaultData,
+): ImportHostItem[] {
+  const out: ImportHostItem[] = [];
+  const blocks: { name: string; lines: string[] }[] = [];
+  let current: { name: string; lines: string[] } | null = null;
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (line.startsWith("[") && line.endsWith("]")) {
+      current = { name: line.slice(1, -1).trim(), lines: [] };
+      blocks.push(current);
+      continue;
+    }
+    if (current !== null && line.length > 0) current.lines.push(line);
+  }
+  for (const block of blocks) {
+    const name = block.name.slice(0, 64);
+    if (!validateHostName(name)) continue;
+    const fields = new Map<string, string>();
+    for (const line of block.lines) {
+      const index = line.indexOf("=");
+      if (index <= 0) continue;
+      fields.set(line.slice(0, index).trim().toLowerCase(), line.slice(index + 1).trim().replace(/^"|"$/g, ""));
+    }
+    const hostname = (fields.get("hostname") ?? "").slice(0, 253);
+    if (hostname.length === 0) continue;
+    // Only SSH2 sessions; Telnet/Serial are not host-library protocols.
+    const protocol = (fields.get("protocol") ?? "ssh2").toLowerCase();
+    if (protocol !== "ssh2" && protocol !== "ssh1" && protocol !== "ssh") {
+      continue;
+    }
+    const port = iniNumber(fields.get("port"), 22);
+    const username = (fields.get("username") ?? "").slice(0, 64);
+    const existing = vault.hosts.find(
+      (host) => host.name === name || (host.address === hostname && host.port === port),
+    );
+    out.push({
+      id: `crt-${out.length}-${name}`,
+      source: "securecrt",
+      name,
+      address: hostname,
+      port,
+      username,
+      group: "",
+      keyFile: "",
+      keyName: "",
+      conflict: existing !== undefined,
+      conflictWith: existing?.id ?? "",
+      choice: "",
+      skipped: false,
+    });
+  }
+  return out;
+}
+
 /** Builds the import preview from a scan and the current vault. */
 export async function buildImportPreview(
   scan: SshScan,
   source: SshSource,
   data: VaultData,
+  other: OtherSourcesScan | null = null,
 ): Promise<ImportPreview> {
   const keys: ImportKeyItem[] = [];
   const keyErrors: ImportKeyError[] = [];
@@ -393,6 +667,7 @@ export async function buildImportPreview(
     if (!valid.ok) continue;
     hosts.push({
       id: `cfg-${hosts.length}-${config.alias}`,
+      source: "ssh",
       name: config.alias,
       address: config.address,
       port: config.port,
@@ -407,6 +682,34 @@ export async function buildImportPreview(
     });
   }
 
+  const otherSources: OtherSourceSummary[] = [];
+  for (const item of other?.sources ?? []) {
+    let extra: ImportHostItem[] = [];
+    if (item.available && item.config !== null) {
+      extra =
+        item.id === "putty"
+          ? parsePuttySessions(item.config, data)
+          : item.id === "mobaxterm"
+            ? parseMobaxtermBookmarks(item.config, data)
+            : parseSecurecrtSessions(item.config, data);
+    }
+    hosts.push(...extra);
+    otherSources.push({
+      id: item.id,
+      supported: item.supported,
+      available: item.available,
+      error: item.error,
+      hostCount: extra.length,
+    });
+  }
+  if (otherSources.length === 0) {
+    otherSources.push(
+      { id: "putty", supported: false, available: false, error: null, hostCount: 0 },
+      { id: "mobaxterm", supported: false, available: false, error: null, hostCount: 0 },
+      { id: "securecrt", supported: false, available: false, error: null, hostCount: 0 },
+    );
+  }
+
   return {
     supported: scan.supported,
     available: scan.available,
@@ -414,11 +717,7 @@ export async function buildImportPreview(
     keys,
     keyErrors,
     knownHosts: await parseKnownHosts(scan.knownHosts ?? ""),
-    otherSources: [
-      { id: "putty", supported: false },
-      { id: "mobaxterm", supported: false },
-      { id: "securecrt", supported: false },
-    ],
+    otherSources,
   };
 }
 
