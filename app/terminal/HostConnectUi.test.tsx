@@ -322,3 +322,27 @@ test("honest errors: agent auth, missing username, RDP and rejected password", a
   expect(after.panels).toBe(1);
   expect(after.lastConnected["h-fail"]).toBeNull();
 });
+
+test("host edit object menu connects the saved host", async () => {
+  const app = await openHosts();
+  await app.press("id:host-open-h-pass");
+  await app.waitUntil(() => app.shows("id:host-edit-view"), { timeout: 5000 });
+  await app.press("id:host-edit-menu");
+  await app.waitUntil(() => app.shows("id:host-edit-connect"), {
+    timeout: 5000,
+  });
+  await app.press("id:host-edit-connect");
+  await app.waitUntil(() => app.shows("id:host-credential-card"), {
+    timeout: 5000,
+  });
+  expect(app.shows("id:host-edit-view")).toBe(false);
+  await enterCredential(app, "s3cret");
+  await waitState(
+    app,
+    (value) =>
+      value.calls.some((call) => call.startsWith("startRemote:")) &&
+      !value.pending,
+  );
+  expect(state(app).panels).toBe(2);
+  expect(state(app).lastConnected["h-pass"]).not.toBeNull();
+});

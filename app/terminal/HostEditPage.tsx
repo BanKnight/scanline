@@ -209,8 +209,13 @@ export function HostEditPage(props: HostsPushProps) {
       <MenuItem
         icon="terminal"
         label={t("hosts.connect")}
-        disabled
+        disabled={hostId === null || !workspace.canConnectHosts()}
         testID="host-edit-connect"
+        onSelect={() => {
+          if (hostId === null) return;
+          workspace.closeHostEdit();
+          void workspace.connectHost(hostId);
+        }}
       />
       <MenuItem
         icon="copy"
