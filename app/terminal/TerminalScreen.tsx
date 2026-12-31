@@ -416,7 +416,8 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
       workspace.importKeyOpen() ||
       workspace.keyDetail() !== "" ||
       workspace.hostImportOpen() ||
-      workspace.identityEdit() !== null
+      workspace.identityEdit() !== null ||
+      workspace.agentKeysOpen()
     ) {
       return;
     }

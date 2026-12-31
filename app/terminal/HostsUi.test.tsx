@@ -58,6 +58,7 @@ interface FixtureState {
   persisted: boolean;
   hosts: FixtureHost[];
   keys: FixtureKey[];
+  agentKeys: { id: string; label: string; fingerprint: string }[];
   identities: FixtureIdentity[];
   knownHosts: FixtureKnownHost[];
 }
@@ -230,7 +231,7 @@ test("keys generate, copy, rename, reference-protect and delete", async () => {
     timeout: 5000,
   });
   expect(app.accessibility("id:hosts-menu-import-key")?.disabled).toBe(false);
-  expect(app.accessibility("id:hosts-menu-agent-key")?.disabled).toBe(true);
+  expect(app.accessibility("id:hosts-menu-agent-key")?.disabled).toBe(false);
   await app.press("id:hosts-menu-generate-key");
   await app.waitUntil(() => app.shows("id:keygen-view"), { timeout: 5000 });
   expect(app.texts("id:keygen-title").join("")).toBe("Generate key");
@@ -405,7 +406,7 @@ test("mobile host library uses FAB and app bar back for pushes", async () => {
   });
   expect(
     app.accessibility("id:hosts-mobile-menu-agent-key")?.disabled,
-  ).toBe(true);
+  ).toBe(false);
   await app.press("id:hosts-mobile-menu-generate-key");
   await app.waitUntil(() => app.shows("id:keygen-view"), { timeout: 5000 });
   expect(app.texts("id:mobile-appbar-title").join("")).toBe("Generate key");
@@ -424,6 +425,21 @@ test("mobile host library uses FAB and app bar back for pushes", async () => {
   await app.press("id:mobile-appbar-back");
   await app.waitUntil(() => app.shows("id:hosts-library"), { timeout: 5000 });
 
+  // The third source opens the ssh-agent key reference page.
+  await app.press("id:hosts-fab");
+  await app.waitUntil(() => app.shows("id:hosts-mobile-menu-agent-key"), {
+    timeout: 5000,
+  });
+  await app.press("id:hosts-mobile-menu-agent-key");
+  await app.waitUntil(() => app.shows("id:agent-keys-view"), { timeout: 5000 });
+  expect(app.texts("id:mobile-appbar-title").join("")).toBe("Agent keys");
+  expect(app.texts("id:mobile-appbar-back").join("")).toContain("Keys");
+  await app.waitUntil(() => app.shows("id:agent-key-row-0"), {
+    timeout: 5000,
+  });
+  await app.press("id:mobile-appbar-back");
+  await app.waitUntil(() => app.shows("id:hosts-library"), { timeout: 5000 });
+
   // Android system back also pops the generation push page.
   await app.press("id:hosts-fab");
   await app.waitUntil(() => app.shows("id:hosts-mobile-menu-generate-key"), {
@@ -433,6 +449,116 @@ test("mobile host library uses FAB and app bar back for pushes", async () => {
   await app.waitUntil(() => app.shows("id:keygen-view"), { timeout: 5000 });
   await app.back();
   await app.waitUntil(() => app.shows("id:hosts-library"), { timeout: 5000 });
+});
+
+test("agent keys scan, reference, register all, remove and keep private keys out", async () => {
+  const app = await openHosts("./HostsFixture.tsx", DESKTOP);
+  await app.press("id:hosts-tab-keys");
+  await app.waitUntil(() => app.shows("id:hosts-keys-empty"), {
+    timeout: 5000,
+  });
+  expect(app.texts("id:hosts-agent-count").join("")).toBe("0 registered");
+
+  // The agent group card opens the reference push page directly.
+  await app.press("id:hosts-agent-group-open");
+  await app.waitUntil(() => app.shows("id:agent-keys-view"), { timeout: 5000 });
+  expect(app.texts("id:agent-keys-title").join("")).toBe("Agent keys");
+  await app.waitUntil(() => app.shows("id:agent-key-row-1"), {
+    timeout: 5000,
+  });
+  expect(app.texts("id:agent-key-label-0").join("")).toBe("deploy@laptop");
+  expect(app.texts("id:agent-key-meta-0").join("")).toContain("ssh-ed25519");
+  expect(app.texts("id:agent-key-label-1").join("")).toBe("ops@yubikey");
+  expect(app.shows("id:agent-keys-referenced-empty")).toBe(true);
+  expect(app.shows("id:agent-key-referenced-0")).toBe(false);
+
+  // Reference one key: the vault stores only label and fingerprint.
+  await app.press("id:agent-key-reference-0");
+  await app.waitUntil(() => vaultState(app).agentKeys.length === 1, {
+    timeout: 5000,
+  });
+  await app.waitUntil(() => app.shows("id:agent-key-referenced-0"), {
+    timeout: 5000,
+  });
+  expect(app.shows("id:agent-key-reference-0")).toBe(false);
+  expect(app.shows("id:agent-ref-row-0")).toBe(true);
+  expect(app.texts("id:agent-ref-label-0").join("")).toBe("deploy@laptop");
+  const stored = vaultState(app).agentKeys[0]!;
+  expect(stored.label).toBe("deploy@laptop");
+  expect(stored.fingerprint).toBe(
+    "SHA256:Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZmdoaWo=",
+  );
+  expect(JSON.stringify(stored)).not.toContain("PRIVATE");
+
+  // Reference all registers the remaining identity once.
+  await app.press("id:agent-keys-reference-all");
+  await app.waitUntil(() => vaultState(app).agentKeys.length === 2, {
+    timeout: 5000,
+  });
+  await app.waitUntil(() => app.shows("id:agent-key-referenced-1"), {
+    timeout: 5000,
+  });
+  expect(
+    app.accessibility("id:agent-keys-reference-all")?.disabled,
+  ).toBe(true);
+
+  // Esc returns to the library, which shows the registered count and row.
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => app.shows("id:hosts-library"), { timeout: 5000 });
+  expect(app.texts("id:hosts-agent-count").join("")).toBe("2 registered");
+  await app.press("id:hosts-plus-menu");
+  await app.waitUntil(() => app.shows("id:hosts-menu-agent-key"), {
+    timeout: 5000,
+  });
+  await app.press("id:hosts-menu-agent-key");
+  await app.waitUntil(() => app.shows("id:agent-keys-view"), { timeout: 5000 });
+  await app.waitUntil(() => app.shows("id:agent-ref-row-1"), {
+    timeout: 5000,
+  });
+
+  // Removing a registration works immediately and can be referenced again.
+  await app.press("id:agent-ref-remove-0");
+  await app.waitUntil(() => vaultState(app).agentKeys.length === 1, {
+    timeout: 5000,
+  });
+  await app.waitUntil(() => app.shows("id:agent-key-reference-0"), {
+    timeout: 5000,
+  });
+  expect(app.texts("id:agent-ref-label-0").join("")).toBe("ops@yubikey");
+
+  // Back button returns to the library.
+  await app.press("id:agent-keys-back");
+  await app.waitUntil(() => app.shows("id:hosts-library"), { timeout: 5000 });
+  expect(app.texts("id:hosts-agent-count").join("")).toBe("1 registered");
+});
+
+test("agent keys page reports unavailable, empty and timeout states honestly", async () => {
+  const app = await openHosts("./AgentKeysErrorFixture.tsx", DESKTOP);
+  await app.press("id:hosts-tab-keys");
+  await app.waitUntil(() => app.shows("id:hosts-agent-group-open"), {
+    timeout: 5000,
+  });
+  await app.press("id:hosts-agent-group-open");
+  await app.waitUntil(() => app.shows("id:agent-keys-error"), { timeout: 5000 });
+  expect(app.texts("id:agent-keys-error").join("")).toContain(
+    "No SSH agent is reachable",
+  );
+  expect(app.shows("id:agent-key-row-0")).toBe(false);
+
+  // Rescanning an empty agent shows the empty note.
+  await app.press("id:agent-keys-rescan");
+  await app.waitUntil(() => app.shows("id:agent-keys-empty"), {
+    timeout: 5000,
+  });
+  expect(app.texts("id:agent-keys-empty").join("")).toContain(
+    "No keys are loaded",
+  );
+  expect(app.shows("id:agent-keys-error")).toBe(false);
+
+  // Back returns to the library without changing the vault.
+  await app.press("id:agent-keys-back");
+  await app.waitUntil(() => app.shows("id:hosts-library"), { timeout: 5000 });
+  expect(vaultState(app).agentKeys.length).toBe(0);
 });
 
 test("import key file picks, previews, imports and reports parse errors", async () => {

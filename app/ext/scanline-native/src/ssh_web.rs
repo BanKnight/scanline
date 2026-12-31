@@ -48,6 +48,12 @@ impl SshClient {
         Err("SSH is not available on this platform".to_owned())
     }
 
+    /// Lists the local SSH agent identities (unavailable on the web).
+    pub async fn list_agent_keys(this: Instance<Self>) -> Result<String, String> {
+        let _ = this;
+        Err("SSH is not available on this platform".to_owned())
+    }
+
     /// Authenticates through the local SSH agent (unavailable on the web).
     pub async fn authenticate_agent(this: Instance<Self>, user: String) -> Result<(), String> {
         let _ = (this, user);

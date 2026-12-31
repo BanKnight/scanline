@@ -73,6 +73,10 @@ import {
 } from "./hostConnect";
 import type { TerminalTransport } from "./transport";
 import { checkKnownHost, isHostKeyFingerprint } from "../vault/knownHosts";
+import {
+  NATIVE_AGENT_KEY_SOURCE,
+  type AgentKeySource,
+} from "../vault/agentKeys";
 import { NATIVE_SSH_SOURCE, type SshSource } from "../vault/sshImport";
 import type {
   HostKeyDecision,
@@ -328,6 +332,8 @@ export interface TerminalWorkspaceOptions {
   vaultPersistence?: VaultPersistence | null;
   /** Overrides the local `~/.ssh` scan source (tests). */
   sshSource?: SshSource;
+  /** Overrides the local ssh-agent key listing source (tests). */
+  agentKeySource?: AgentKeySource;
   /**
    * Overrides the SSH connection seam (tests); `null` reports Connect as
    * unavailable (e.g. web) and disables the host Connect buttons.
@@ -429,6 +435,8 @@ export class TerminalWorkspace {
   readonly keygenOpen = signal(false);
   /** Single key-file import push page inside the key library. */
   readonly importKeyOpen = signal(false);
+  /** ssh-agent key reference push page inside the key library. */
+  readonly agentKeysOpen = signal(false);
   /** Key detail push page id; "" when closed. */
   readonly keyDetail = signal("");
   /** Host import preview push page inside the host library. */
@@ -439,6 +447,7 @@ export class TerminalWorkspace {
   readonly vault: VaultController;
   /** Local `~/.ssh` scan source for the import preview. */
   readonly sshSource: SshSource;
+  readonly agentKeySource: AgentKeySource;
   /** Font size offset from the configured size (mobile pinch zoom). */
   readonly terminalFontStep = signal(0);
   /** Key set editor push page (design spec §7.6); false when closed. */
@@ -552,6 +561,7 @@ export class TerminalWorkspace {
     this.keybarSave = options.keybarSave ?? saveKeybarConfig;
     this.configSave = options.configSave ?? saveConfigPatch;
     this.sshSource = options.sshSource ?? NATIVE_SSH_SOURCE;
+    this.agentKeySource = options.agentKeySource ?? NATIVE_AGENT_KEY_SOURCE;
     this.hostConnectorFactory =
       options.hostConnector === undefined
         ? canConnectNative()
@@ -602,6 +612,7 @@ export class TerminalWorkspace {
         this.hostEdit() !== null ||
         this.keygenOpen() ||
         this.importKeyOpen() ||
+        this.agentKeysOpen() ||
         this.keyDetail() !== "" ||
         this.hostImportOpen() ||
         this.identityEdit() !== null;
@@ -745,6 +756,7 @@ export class TerminalWorkspace {
     if (this.disposed || this.view() !== "hosts") return;
     this.keygenOpen.set(false);
     this.importKeyOpen.set(false);
+    this.agentKeysOpen.set(false);
     this.keyDetail.set("");
     this.hostImportOpen.set(false);
     this.identityEdit.set(null);
@@ -762,6 +774,7 @@ export class TerminalWorkspace {
   openKeygen() {
     if (this.disposed || this.view() !== "hosts") return;
     this.importKeyOpen.set(false);
+    this.agentKeysOpen.set(false);
     this.keyDetail.set("");
     this.hostEdit.set(null);
     this.hostImportOpen.set(false);
@@ -775,10 +788,29 @@ export class TerminalWorkspace {
     this.keygenOpen.set(false);
   }
 
+  /** Pushes the ssh-agent key reference page inside the key library. */
+  openAgentKeys() {
+    if (this.disposed || this.view() !== "hosts") return;
+    this.keygenOpen.set(false);
+    this.importKeyOpen.set(false);
+    this.keyDetail.set("");
+    this.hostEdit.set(null);
+    this.hostImportOpen.set(false);
+    this.identityEdit.set(null);
+    if (!this.agentKeysOpen()) this.agentKeysOpen.set(true);
+  }
+
+  /** Pops the ssh-agent key reference page. */
+  closeAgentKeys() {
+    if (!this.agentKeysOpen()) return;
+    this.agentKeysOpen.set(false);
+  }
+
   /** Pushes the single key-file import page inside the key library. */
   openImportKey() {
     if (this.disposed || this.view() !== "hosts") return;
     this.keygenOpen.set(false);
+    this.agentKeysOpen.set(false);
     this.keyDetail.set("");
     this.hostEdit.set(null);
     this.hostImportOpen.set(false);
@@ -797,6 +829,7 @@ export class TerminalWorkspace {
     if (this.disposed || this.view() !== "hosts") return;
     this.keygenOpen.set(false);
     this.importKeyOpen.set(false);
+    this.agentKeysOpen.set(false);
     this.hostEdit.set(null);
     this.hostImportOpen.set(false);
     this.identityEdit.set(null);
@@ -815,6 +848,7 @@ export class TerminalWorkspace {
     if (this.disposed || this.view() !== "hosts") return;
     this.keygenOpen.set(false);
     this.importKeyOpen.set(false);
+    this.agentKeysOpen.set(false);
     this.keyDetail.set("");
     this.hostEdit.set(null);
     this.identityEdit.set(null);
@@ -832,6 +866,7 @@ export class TerminalWorkspace {
     if (this.disposed || this.view() !== "hosts") return;
     this.keygenOpen.set(false);
     this.importKeyOpen.set(false);
+    this.agentKeysOpen.set(false);
     this.keyDetail.set("");
     this.hostEdit.set(null);
     this.hostImportOpen.set(false);
@@ -861,6 +896,10 @@ export class TerminalWorkspace {
     }
     if (this.importKeyOpen()) {
       this.importKeyOpen.set(false);
+      return true;
+    }
+    if (this.agentKeysOpen()) {
+      this.agentKeysOpen.set(false);
       return true;
     }
     if (this.keyDetail() !== "") {

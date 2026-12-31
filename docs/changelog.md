@@ -3,6 +3,15 @@
 > 项目变更 / 交付 / 规则进化的**唯一流水账**（倒序追加）。
 > 当前状态快照见 [STATUS.md](STATUS.md)；待办见 [gtd/next-actions.md](gtd/next-actions.md)；会话交接见 [handoff/current.md](handoff/current.md)。
 
+## 2026-12-31 — 🔑 特性 26 批 D 第四片（密钥库引用 agent 密钥）
+
+- **Rust（`ext/scanline-native/src/ssh.rs`）**：新增 `SshClient::list_agent_keys()`（`background` 包 `do_list_agent_keys`，Unix `connect_env()` / Windows named pipe + Pageant，15s 超时，返回 `label`/`algorithm`/`fingerprint` JSON，`json_escape` 转义控制字符；仅公钥信息，私钥不出 agent）；`ssh_web.rs` 补同名 stub；`agent_auth_signs_with_loaded_identity` 增加 listing 断言（已加载身份 label + SHA-256 指纹、空 agent `[]`、不存在 socket 报错前缀）。
+- **TS / Vault**：`vault/agentKeys.ts`（`LiveAgentKey`/`AgentKeyScan`/`AgentKeySource`、`parseAgentKeys` 严格校验、`NATIVE_AGENT_KEY_SOURCE`）；`vault/store.ts` 新增 `addAgentKey`（label 去控制字符 trim 截断 120、`isHostKeyFingerprint` 校验、按指纹去重、100 条上限）与 `removeAgentKey`；`workspace.ts` 增加 `agentKeySource` option、`agentKeysOpen` signal 与 `openAgentKeys`/`closeAgentKeys`、`closeHostsPush` 分支与各 open 互斥清理。
+- **UI**：`terminal/AgentKeysPage.tsx`（push 页：说明卡、本机 agent 密钥列表含 label / 算法 · 短指纹、单条 Reference、Reference all、已登记区 Remove、Rescan、loading/empty/unavailable/timeout/action error 本地化）；`HostsView.tsx` 桌面/移动 `＋` 菜单 `hosts-menu-agent-key`/`hosts-mobile-menu-agent-key` 启用并打开 push 页，密钥库 agent 组卡改为可点击行（计数 + chevron，移除「桥接待接入」占位文案）；`MobileAppBar.tsx` 标题 `Agent keys` 与 `Keys` 返回；`TerminalScreen.tsx` Esc 守卫；`locales/app.yml` 新增 `hosts.agentKey`/`agentKeys*`/`agentKeyReference(d)`/`agentKeyRemove` 文案并删除 `hosts.agentKeySoon`/`hosts.agentSoon`。
+- **测试**：`HostsUi.test.tsx` 新增「agent keys scan, reference, register all, remove and keep private keys out」与「agent keys page reports unavailable, empty and timeout states honestly」（`AgentKeysErrorFixture.tsx`），更新原菜单 disabled 断言；`vault/store.test.ts` 新增 agent key 注册/去重/校验/持久化/移除测试；`vault/agentKeys.test.ts` 覆盖解析器；`HostsFixture`/`HostsMobileFixture`/`.visual/HostsApp.tsx` 注入 fake `agentKeySource`；`vault.store` 暴露 `agentKeys`。
+- **截图**：新增 `docs/screenshots/current-agent-keys.png`（`.visual/Capture.test.tsx` 新用例，确定性 fake agent，不含真实 agent 内容）；`docs/screenshots/README.md` 更新为 GTK 28 张 / 共 29 张。
+- **验证**：`nsh check` 通过、`nsh build` 通过（1.0 MB js / 3.0 MB bytecode / 35 assets）、全量 `nsh test` **360 项（359 通过 + 0 失败 + 1 跳过）**；Rust 定向 `agent_auth` 通过；GTK `current-agent-keys` 截图用例通过。
+
 ## 2026-12-31 — 🔑 特性 26 批 D 第三片（真实 SSH agent 认证）
 
 - **Rust（`ext/scanline-native/src/ssh.rs`）**：`SshClient::authenticate_agent(user)` 经 `russh` `AgentClient` 连接本地 ssh-agent（Unix `connect_env()` 读 `SSH_AUTH_SOCK`；Windows `connect_named_pipe(\\.\pipe\openssh-ssh-agent)`，失败回退 Pageant；其他平台返回不可用），`request_identities()` 后逐一尝试 `authenticate_publickey_with`（RSA 用服务器支持的 hash）与证书身份 `authenticate_certificate_with`；agent 私有密钥不出 agent，仅公钥 blob 与签名经 socket；错误分类为 `ssh agent: unavailable: …` / `ssh agent: no identities` / `ssh auth: agent key rejected`，空身份直接拒绝。`ssh_web.rs` 补同名 web stub（诚实返回不可用）。

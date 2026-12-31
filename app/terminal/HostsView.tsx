@@ -35,6 +35,7 @@ import { Menu, MenuIconTrigger, MenuItem } from "../ui/Menu";
 import { isMobilePlatform } from "../ui/platform";
 import { Segmented } from "../ui/Segmented";
 import { TextField } from "../ui/TextField";
+import { AgentKeysPage } from "./AgentKeysPage";
 import { HostEditPage } from "./HostEditPage";
 import { HostImportPage } from "./HostImportPage";
 import { IdentityPage } from "./IdentityPage";
@@ -75,7 +76,8 @@ export function HostsView(props: HostsViewProps) {
       workspace.importKeyOpen() ||
       workspace.keyDetail() !== "" ||
       workspace.hostImportOpen() ||
-      workspace.identityEdit() !== null,
+      workspace.identityEdit() !== null ||
+      workspace.agentKeysOpen(),
   );
 
   // Esc returns from a pushed host/key page to the library before the
@@ -144,6 +146,19 @@ export function HostsView(props: HostsViewProps) {
         }
       >
         <IdentityPage workspace={workspace} />
+      </If>
+      <If
+        when={
+          workspace.hostEdit() === null &&
+          !workspace.keygenOpen() &&
+          !workspace.importKeyOpen() &&
+          workspace.keyDetail() === "" &&
+          !workspace.hostImportOpen() &&
+          workspace.identityEdit() === null &&
+          workspace.agentKeysOpen()
+        }
+      >
+        <AgentKeysPage workspace={workspace} />
       </If>
       <If when={!pushOpen() && !mobile}>
         <HostsLibrary
@@ -297,9 +312,9 @@ function HostsLibrary(props: HostsLibraryProps) {
               />
               <MenuItem
                 icon="server"
-                label={t("hosts.agentKeySoon")}
-                disabled
+                label={t("hosts.agentKey")}
                 testID="hosts-menu-agent-key"
+                onSelect={() => workspace.openAgentKeys()}
               />
             </Menu>
           </If>
@@ -581,7 +596,12 @@ function HostsLibrary(props: HostsLibraryProps) {
             </HostsCard>
           </If>
           <HostsCard testID="hosts-agent-group">
-            <View class="min-h-[52px] flex-row items-center gap-3 px-3 py-2.5">
+            <BaseButton
+              accessibilityLabel={t("hosts.agentKey")}
+              onPress={() => workspace.openAgentKeys()}
+              testID="hosts-agent-group-open"
+              class="min-h-[52px] flex-row items-center gap-3 px-3 py-2.5 text-left hover:bg-tint active:bg-fill-search transition-colors duration-[120ms] focus-visible:ring-2 focus-visible:ring-primary motion-reduce:transition-none"
+            >
               <Icon name="server" size={16} tone="ink-3" />
               <View class="min-w-0 flex-1 flex-col gap-0.5">
                 <Text class="text-(length:--text-caption) font-semibold text-ink-1">
@@ -590,12 +610,6 @@ function HostsLibrary(props: HostsLibraryProps) {
                 <Text class="text-(length:--text-micro) text-ink-3">
                   {t("hosts.agentGroupDesc")}
                 </Text>
-                <Text
-                  class="text-(length:--text-micro) text-ink-3"
-                  testID="hosts-agent-soon"
-                >
-                  {t("hosts.agentSoon")}
-                </Text>
               </View>
               <HostsChip
                 label={t("hosts.agentKeysCount", {
@@ -603,7 +617,8 @@ function HostsLibrary(props: HostsLibraryProps) {
                 })}
                 testID="hosts-agent-count"
               />
-            </View>
+              <Icon name="chevron-right" size={14} tone="ink-3" />
+            </BaseButton>
           </HostsCard>
         </If>
       </Scroll>
@@ -654,9 +669,9 @@ function HostsLibrary(props: HostsLibraryProps) {
             />
             <MenuItem
               icon="server"
-              label={t("hosts.agentKeySoon")}
-              disabled
+              label={t("hosts.agentKey")}
               testID="hosts-mobile-menu-agent-key"
+              onSelect={() => workspace.openAgentKeys()}
             />
           </Menu>
         </If>

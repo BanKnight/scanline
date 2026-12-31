@@ -8,7 +8,11 @@
 import { platform, signal, Storage } from "nsh";
 import { VaultStore } from "scanline-native";
 
-import { findKnownHost, pruneUnusedKnownHosts } from "./knownHosts";
+import {
+  findKnownHost,
+  isHostKeyFingerprint,
+  pruneUnusedKnownHosts,
+} from "./knownHosts";
 import {
   defaultKeyName,
   emptyVault,
@@ -607,6 +611,52 @@ export class VaultController {
       return this.commit({
         ...data,
         identities: data.identities.filter((identity) => identity.id !== id),
+      });
+    });
+  }
+
+  /**
+   * Registers a public identity offered by the local ssh-agent. Only the
+   * label and fingerprint are stored; the private key stays in the agent.
+   */
+  addAgentKey(input: {
+    label: string;
+    fingerprint: string;
+  }): Promise<VaultOpResult> {
+    return this.run(async (data) => {
+      const label = input.label
+        .replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ")
+        .trim()
+        .slice(0, 120);
+      const fingerprint = input.fingerprint.trim();
+      if (label.length === 0 || !isHostKeyFingerprint(fingerprint)) {
+        return { ok: false, error: "invalid" as const };
+      }
+      if (data.agentKeys.some((key) => key.fingerprint === fingerprint)) {
+        return { ok: true as const };
+      }
+      if (data.agentKeys.length >= 100) {
+        return { ok: false, error: "invalid" as const };
+      }
+      return this.commit({
+        ...data,
+        agentKeys: [
+          ...data.agentKeys,
+          { id: newId(this.idFn), label, fingerprint },
+        ],
+      });
+    });
+  }
+
+  /** Removes an ssh-agent reference from the key library. */
+  removeAgentKey(id: string): Promise<VaultOpResult> {
+    return this.run(async (data) => {
+      if (!data.agentKeys.some((key) => key.id === id)) {
+        return { ok: false, error: "notFound" as const };
+      }
+      return this.commit({
+        ...data,
+        agentKeys: data.agentKeys.filter((key) => key.id !== id),
       });
     });
   }

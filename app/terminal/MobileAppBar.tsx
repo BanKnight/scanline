@@ -31,7 +31,8 @@ export function MobileAppBar(props: MobileAppBarProps) {
         workspace.importKeyOpen() ||
         workspace.keyDetail() !== "" ||
         workspace.hostImportOpen() ||
-        workspace.identityEdit() !== null),
+        workspace.identityEdit() !== null ||
+        workspace.agentKeysOpen()),
   );
   const title = computed(() => {
     if (workspace.keybarEditorOpen()) return t("keybar.editorTitle");
@@ -40,6 +41,7 @@ export function MobileAppBar(props: MobileAppBarProps) {
     const view = workspace.view();
     if (view === "hosts") {
       if (workspace.hostImportOpen()) return t("hosts.importTitle");
+      if (workspace.agentKeysOpen()) return t("hosts.agentKeysTitle");
       const identityTarget = workspace.identityEdit();
       if (identityTarget !== null) {
         const identity =
@@ -99,7 +101,8 @@ export function MobileAppBar(props: MobileAppBarProps) {
       return workspace.keygenOpen() ||
         workspace.importKeyOpen() ||
         workspace.keyDetail() !== "" ||
-        workspace.identityEdit() !== null
+        workspace.identityEdit() !== null ||
+        workspace.agentKeysOpen()
         ? t("hosts.backKeys")
         : t("hosts.back");
     }

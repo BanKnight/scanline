@@ -240,6 +240,25 @@ fn json_string(value: &str) -> Result<String, String> {
     Ok(format!("\"{value}\""))
 }
 
+/// Escapes an arbitrary agent key label into a JSON string value.
+fn json_escape(value: &str) -> String {
+    let mut out = String::with_capacity(value.len() + 2);
+    out.push('"');
+    for ch in value.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if c.is_control() => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
 impl HostKeyObservation {
     fn to_json(&self) -> Result<String, String> {
         Ok(format!(
@@ -489,6 +508,87 @@ impl SshInner {
         tokio::time::timeout(AGENT_TIMEOUT, self.do_authenticate_agent_with(user, agent))
             .await
             .map_err(|_| "ssh agent: timed out".to_owned())?
+    }
+
+    /// Lists the identities the local ssh-agent offers as JSON
+    /// `[{"label":"…","algorithm":"…","fingerprint":"SHA256:…"}]`.
+    /// Only public metadata is returned; private keys stay in the agent.
+    #[cfg(unix)]
+    async fn do_list_agent_keys(&self) -> Result<String, String> {
+        tokio::time::timeout(AGENT_TIMEOUT, async {
+            let mut agent = AgentClient::connect_env()
+                .await
+                .map_err(|error| format!("ssh agent: unavailable: {error}"))?;
+            self.list_agent_keys_with(&mut agent).await
+        })
+        .await
+        .map_err(|_| "ssh agent: timed out".to_owned())?
+    }
+
+    #[cfg(windows)]
+    async fn do_list_agent_keys(&self) -> Result<String, String> {
+        tokio::time::timeout(AGENT_TIMEOUT, async {
+            match AgentClient::connect_named_pipe(r"\\.\pipe\openssh-ssh-agent").await {
+                Ok(mut agent) => self.list_agent_keys_with(&mut agent).await,
+                Err(pipe_error) => {
+                    let mut agent = AgentClient::connect_pageant().await.map_err(|error| {
+                        format!("ssh agent: unavailable: {error} (named pipe: {pipe_error})")
+                    })?;
+                    self.list_agent_keys_with(&mut agent).await
+                }
+            }
+        })
+        .await
+        .map_err(|_| "ssh agent: timed out".to_owned())?
+    }
+
+    #[cfg(not(any(unix, windows)))]
+    async fn do_list_agent_keys(&self) -> Result<String, String> {
+        Err("ssh agent: unavailable: no SSH agent on this platform".to_owned())
+    }
+
+    #[cfg(all(unix, test))]
+    async fn do_list_agent_keys_at(&self, socket: String) -> Result<String, String> {
+        tokio::time::timeout(AGENT_TIMEOUT, async {
+            let mut agent = AgentClient::connect_uds(socket)
+                .await
+                .map_err(|error| format!("ssh agent: unavailable: {error}"))?;
+            self.list_agent_keys_with(&mut agent).await
+        })
+        .await
+        .map_err(|_| "ssh agent: timed out".to_owned())?
+    }
+
+    async fn list_agent_keys_with<S>(
+        &self,
+        agent: &mut AgentClient<S>,
+    ) -> Result<String, String>
+    where
+        S: AgentStream + Send + Unpin,
+    {
+        let identities = agent
+            .request_identities()
+            .await
+            .map_err(|error| format!("ssh agent: {error}"))?;
+        let mut items = Vec::with_capacity(identities.len());
+        for identity in identities {
+            let key = identity.public_key();
+            let algorithm = key.algorithm().to_string();
+            let fingerprint = key.fingerprint(HashAlg::Sha256).to_string();
+            let comment = identity.comment().trim();
+            let label: String = if comment.is_empty() {
+                algorithm.clone()
+            } else {
+                comment.chars().take(80).collect()
+            };
+            items.push(format!(
+                "{{\"label\":{},\"algorithm\":{},\"fingerprint\":{}}}",
+                json_escape(&label),
+                json_escape(&algorithm),
+                json_escape(&fingerprint)
+            ));
+        }
+        Ok(format!("[{}]", items.join(",")))
     }
 
     async fn do_authenticate_agent_with<S>(
@@ -791,6 +891,15 @@ impl SshClient {
         background(async move { inner.do_authenticate_password(user, password).await })
             .await
             .map_err(|error| format!("ssh auth task: {error}"))?
+    }
+
+    /// Lists the public identities registered in the local ssh-agent as JSON
+    /// (`label`, `algorithm`, `fingerprint`); private keys never leave it.
+    pub async fn list_agent_keys(this: Instance<Self>) -> Result<String, String> {
+        let inner = this.with(|client| Arc::clone(&client.inner));
+        background(async move { inner.do_list_agent_keys().await })
+            .await
+            .map_err(|error| format!("ssh agent task: {error}"))?
     }
 
     /// Authenticates through the local ssh-agent, trying each loaded identity
@@ -1231,6 +1340,38 @@ qOnGpoSygkYrQItZKAGrAAAAEnNjYW5saW5lLXRlc3QtaG9zdAECAw==
         let rt = runtime();
         rt.block_on(async {
             let inner = Arc::new(SshInner::new());
+            let listed = inner
+                .do_list_agent_keys_at(loaded.socket.clone())
+                .await
+                .unwrap();
+            let expected_fp = decode_secret_key(CLIENT_KEY, None)
+                .unwrap()
+                .public_key()
+                .fingerprint(HashAlg::Sha256)
+                .to_string();
+            assert!(
+                listed.contains("\"label\":\"scanline-test-user\""),
+                "{listed}"
+            );
+            assert!(
+                listed.contains(&format!("\"fingerprint\":\"{expected_fp}\"")),
+                "{listed}"
+            );
+            assert!(
+                inner
+                    .do_list_agent_keys_at(empty.socket.clone())
+                    .await
+                    .unwrap()
+                    == "[]"
+            );
+            let list_missing = inner
+                .do_list_agent_keys_at("/nonexistent/scanline-agent.sock".into())
+                .await
+                .unwrap_err();
+            assert!(
+                list_missing.starts_with("ssh agent: unavailable:"),
+                "{list_missing}"
+            );
             inner
                 .do_connect("127.0.0.1".into(), port as u32)
                 .await

@@ -2,6 +2,7 @@ import { mount, signal, Text, View } from "nsh";
 import { Window } from "nsh/desktop";
 
 import { DEFAULT_CONFIG, type AppConfig } from "../settings/config";
+import type { AgentKeySource } from "../vault/agentKeys";
 import type { SshSource } from "../vault/sshImport";
 import type { VaultPersistence } from "../vault/store";
 import { TerminalScreen } from "./TerminalScreen";
@@ -25,12 +26,33 @@ const sshSource: SshSource = {
   }),
   readKey: async () => null,
 };
+const agentKeySource: AgentKeySource = {
+  scan: async () => ({
+    ok: true,
+    keys: [
+      {
+        label: "deploy@laptop",
+        algorithm: "ssh-ed25519",
+        fingerprint:
+          "SHA256:Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZmdoaWo=",
+      },
+      {
+        label: "ops@yubikey",
+        algorithm: "ssh-rsa",
+        fingerprint:
+          "SHA256:YWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXowMTIzNDU=",
+      },
+    ],
+    error: "",
+  }),
+};
 const config = signal<AppConfig>({ ...DEFAULT_CONFIG });
 const workspace = new TerminalWorkspace({
   trustPersistence: null,
   historyPersistence: null,
   vaultPersistence: memory,
   sshSource,
+  agentKeySource,
   hostConnector: null,
 });
 
@@ -53,6 +75,11 @@ function HostsMobileFixture() {
             keys: workspace.vault.data().keys.map((key) => ({
               id: key.id,
               name: key.name,
+            })),
+            agentKeys: workspace.vault.data().agentKeys.map((key) => ({
+              id: key.id,
+              label: key.label,
+              fingerprint: key.fingerprint,
             })),
           })}
         </Text>

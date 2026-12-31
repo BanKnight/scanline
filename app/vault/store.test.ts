@@ -635,3 +635,58 @@ test("importKey encrypts one private key, deduplicates by fingerprint and reject
   ).toEqual({ ok: false, error: "unsupported" });
   expect(vault.data().keys.length).toBe(1);
 });
+
+test("agent keys register public identities only, deduplicate and remove", async () => {
+  const memory = memoryPersistence();
+  const vault = controller(memory.persistence);
+  await vault.start();
+  const first = {
+    label: "deploy@laptop",
+    fingerprint: "SHA256:Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZmdoaWo=",
+  };
+  expect(await vault.addAgentKey(first)).toEqual({ ok: true });
+  expect(vault.data().agentKeys).toHaveLength(1);
+  expect(vault.data().agentKeys[0]!.label).toBe("deploy@laptop");
+  expect(vault.data().agentKeys[0]!.fingerprint).toBe(first.fingerprint);
+
+  // Registering the same fingerprint again is a no-op.
+  const writesBefore = memory.writes.length;
+  expect(await vault.addAgentKey(first)).toEqual({ ok: true });
+  expect(memory.writes.length).toBe(writesBefore);
+  expect(vault.data().agentKeys).toHaveLength(1);
+
+  // Invalid fingerprints and empty labels are rejected; labels are sanitized.
+  expect(
+    await vault.addAgentKey({ label: "bad", fingerprint: "MD5:not-a-key" }),
+  ).toEqual({ ok: false, error: "invalid" });
+  expect(
+    await vault.addAgentKey({ label: "  \u0000 ", fingerprint: first.fingerprint }),
+  ).toEqual({ ok: false, error: "invalid" });
+  expect(
+    await vault.addAgentKey({
+      label: "ops\n@yubikey",
+      fingerprint: "SHA256:YWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXowMTIzNDU=",
+    }),
+  ).toEqual({ ok: true });
+  expect(vault.data().agentKeys[1]!.label).toBe("ops @yubikey");
+
+  // Registration persists across controllers and never stores key material.
+  const stored = memory.files.get("vault.json")!;
+  expect(stored).not.toContain("PRIVATE KEY");
+  const reopened = controller(memory.persistence);
+  await reopened.start();
+  expect(reopened.data().agentKeys.map((key) => key.label)).toEqual([
+    "deploy@laptop",
+    "ops @yubikey",
+  ]);
+
+  const id = reopened.data().agentKeys[0]!.id;
+  expect(await reopened.removeAgentKey(id)).toEqual({ ok: true });
+  expect(reopened.data().agentKeys.map((key) => key.label)).toEqual([
+    "ops @yubikey",
+  ]);
+  expect(await reopened.removeAgentKey(id)).toEqual({
+    ok: false,
+    error: "notFound",
+  });
+});

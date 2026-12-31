@@ -1344,9 +1344,61 @@ hosts.importingKey:
   en: "Importing…"
   zh-CN: "正在导入…"
 
-hosts.agentKeySoon:
-  en: "Reference agent key (soon)"
-  zh-CN: "引用 agent 密钥（即将提供）"
+hosts.agentKey:
+  en: "Reference agent key"
+  zh-CN: "引用 agent 密钥"
+
+hosts.agentKeysTitle:
+  en: "Agent keys"
+  zh-CN: "Agent 密钥"
+
+hosts.agentKeysNote:
+  en: "Lists the public keys offered by the local ssh-agent and registers the ones you choose. Private keys stay inside the agent and are never written to Scanline's vault."
+  zh-CN: "列出本机 ssh-agent 提供的公钥，并登记你选择引用的密钥。私钥始终留在 agent 内，不会写入 Scanline 密钥库。"
+
+hosts.agentKeysLive:
+  en: "In the local agent"
+  zh-CN: "本机 agent 中的密钥"
+
+hosts.agentKeysReferenced:
+  en: "Registered in key library"
+  zh-CN: "已在密钥库登记"
+
+hosts.agentKeysReferencedEmpty:
+  en: "No agent keys are registered yet. Reference a key above to select it for sign-in."
+  zh-CN: "尚未登记 agent 密钥。在上方引用密钥后即可在登录时选用。"
+
+hosts.agentKeysScanning:
+  en: "Reading keys from the local SSH agent…"
+  zh-CN: "正在读取本机 SSH agent 中的密钥…"
+
+hosts.agentKeysRescan:
+  en: "Rescan"
+  zh-CN: "重新扫描"
+
+hosts.agentKeysEmpty:
+  en: "No keys are loaded in the local SSH agent. Add one with ssh-add, then rescan."
+  zh-CN: "本机 SSH agent 中没有已加载的密钥。请用 ssh-add 添加后重新扫描。"
+
+hosts.agentKeysTimedOut:
+  en: "The SSH agent did not respond in time. Unlock it and rescan."
+  zh-CN: "SSH agent 未及时响应。请解锁后重新扫描。"
+
+hosts.agentKeysReferenceAll:
+  en: "Reference all"
+  zh-CN: "全部引用"
+
+hosts.agentKeyReference:
+  en: "Reference"
+  zh-CN: "引用"
+
+hosts.agentKeyReferenced:
+  en: "Registered"
+  zh-CN: "已登记"
+
+hosts.agentKeyRemove:
+  en: "Remove"
+  zh-CN: "移除"
 
 hosts.generatedKey:
   en: "Generate new key"
@@ -1555,10 +1607,6 @@ hosts.agentGroupDesc:
 hosts.agentKeysCount:
   en: "%{count} registered"
   zh-CN: "%{count} 把在册"
-
-hosts.agentSoon:
-  en: "ssh-agent bridge arrives with the transport layer"
-  zh-CN: "ssh-agent 桥接将在传输层接入后提供"
 
 hosts.keyReferenced:
   en: "%{count} references"

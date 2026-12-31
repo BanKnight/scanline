@@ -3,6 +3,7 @@ import { Window } from "nsh/desktop";
 
 import { DEFAULT_CONFIG, type AppConfig } from "../settings/config";
 import { generateSshKey } from "../vault/sshKey";
+import type { AgentKeySource } from "../vault/agentKeys";
 import type { SshSource } from "../vault/sshImport";
 import type { VaultPersistence } from "../vault/store";
 import { TerminalScreen } from "../terminal/TerminalScreen";
@@ -164,12 +165,33 @@ const sshSource: SshSource = {
     return null;
   },
 };
+const agentKeySource: AgentKeySource = {
+  scan: async () => ({
+    ok: true,
+    keys: [
+      {
+        label: "deploy@workstation",
+        algorithm: "ssh-ed25519",
+        fingerprint:
+          "SHA256:Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZmdoaWo=",
+      },
+      {
+        label: "ops@yubikey-5",
+        algorithm: "ssh-rsa",
+        fingerprint:
+          "SHA256:YWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXowMTIzNDU=",
+      },
+    ],
+    error: "",
+  }),
+};
 const config = signal<AppConfig>({ ...DEFAULT_CONFIG });
 const workspace = new TerminalWorkspace({
   trustPersistence: null,
   historyPersistence: null,
   vaultPersistence: memory,
   sshSource,
+  agentKeySource,
 });
 
 function HostsApp() {
