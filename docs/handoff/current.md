@@ -1,6 +1,6 @@
 # 当前状态（current.md — 滚动更新）
 
-> 最后更新：2026-12-31（特性 26 主机库/密钥库批 C 完成并验证；全量门禁 347 项 346 通过 + 1 跳过，Rust 33 通过 + 1 忽略；GTK 截图仍被共享缓存损坏 rlib 阻塞；待提交推送 `main`）
+> 最后更新：2026-12-31（特性 26 主机库/密钥库批 C 完成并验证；全量门禁 348 项 347 通过 + 1 跳过，Rust 33 通过 + 1 忽略；GTK 截图仍被共享缓存损坏 rlib 阻塞；待提交推送 `main`）
 
 ## 一句话状态
 
@@ -49,7 +49,7 @@ M1、M2 Alpha B、M3 Alpha C、M4 Beta 特性 20/21/23、48px 活动栏与目标
 ## 易丢的关键上下文
 
 - 本批未提交改动见 `git status --short`：`app/ext/scanline-native/{Cargo.toml,Cargo.lock,src/{lib.rs,pty.rs,stream.rs,ssh.rs,ssh_web.rs}}`、`app/kernel/namespaces.ts`、`app/locales/app.yml`、`app/terminal/{HostsShared.tsx,HostsView.tsx,TerminalScreen.tsx,Trust.test.tsx,trust.ts,workspace.ts,session.ts,transport.ts,HostKeyOverlay.tsx,HostKeyFixture.tsx,HostKeyUi.test.tsx,hostKey.ts,hostConnect.ts,HostCredentialOverlay.tsx,HostConnectFixture.tsx,HostConnectUi.test.tsx,HostsFixture.tsx,HostsMobileFixture.tsx}`、`app/vault/{model.ts,store.ts,store.test.ts,knownHosts.ts,knownHosts.test.ts}`；文档 `docs/{STATUS.md,changelog.md,gtd/next-actions.md,handoff/current.md,screenshots/README.md}`（README 未改）、`app/DESIGN.md`。
-- 关键门禁结果：`nsh check` OK；`nsh build` 1013.4 KB js / 2.9 MB bytecode / 35 assets；`nsh test` **347 项（346 通过 + 0 失败 + 1 跳过）**；`cargo test` 33 通过 + 1 忽略。
+- 关键门禁结果：`nsh check` OK；`nsh build` 1013.4 KB js / 2.9 MB bytecode / 35 assets；`nsh test` **348 项（347 通过 + 0 失败 + 1 跳过）**；`cargo test` 33 通过 + 1 忽略。
 - 提交 trailer：`Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`；开发期直接提交/推送 `main` 已授权。
 
 ## 下一步
