@@ -9,7 +9,10 @@
 //! 2. [`SshClient::decide_host_key`] accepts (the handshake completes) or
 //!    rejects (the connection closes). Nothing is trusted until TSX decides.
 //! 3. [`SshClient::authenticate_key`] / [`SshClient::authenticate_password`]
-//!    authenticate.
+//!    / [`SshClient::authenticate_agent`] authenticate. Agent authentication
+//!    delegates signing to the user's ssh-agent (`SSH_AUTH_SOCK` on Unix,
+//!    the OpenSSH named pipe or Pageant on Windows); no key text enters the
+//!    app.
 //! 4. [`SshClient::open_shell`] opens a PTY + shell channel; output streams
 //!    into the same bounded buffer as the local PTY and input is queued to a
 //!    writer task so the engine thread never blocks on the network.
@@ -25,6 +28,8 @@ use std::time::Duration;
 use nsh_core::prelude::*;
 use russh::ChannelMsg;
 use russh::client::{self, Handle};
+use russh::keys::agent::AgentIdentity;
+use russh::keys::agent::client::{AgentClient, AgentStream};
 use russh::keys::{
     HashAlg, PrivateKeyWithHashAlg, PublicKeyOrCertificate, decode_secret_key,
 };
@@ -39,6 +44,9 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_INPUT_BYTES: usize = 2 * 1024 * 1024;
 /// Output chunks between the tokio reader and the blocking buffer thread.
 const OUTPUT_QUEUE_CHUNKS: usize = 16;
+/// Upper bound for agent connect / identity listing / signing so a hung
+/// agent never blocks the connection UI forever.
+const AGENT_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// The server host key reported by the handshake before any trust decision.
 #[derive(Clone)]
@@ -415,6 +423,147 @@ impl SshInner {
         }
     }
 
+    /// Authenticates by asking the local ssh-agent to sign with each of its
+    /// identities in turn. The agent keeps the private keys; only public-key
+    /// blobs and signatures cross the socket.
+    async fn connect_agent<S>(
+        future: impl std::future::Future<Output = Result<AgentClient<S>, russh::keys::Error>>,
+    ) -> Result<AgentClient<S>, String>
+    where
+        S: AgentStream + Send + Unpin,
+    {
+        tokio::time::timeout(AGENT_TIMEOUT, future)
+            .await
+            .map_err(|_| "ssh agent: unavailable: timed out".to_owned())?
+            .map_err(|error| format!("ssh agent: unavailable: {error}"))
+    }
+
+    #[cfg(unix)]
+    async fn do_authenticate_agent(&self, user: String) -> Result<(), String> {
+        let mut agent = Self::connect_agent(AgentClient::connect_env()).await?;
+        self.authenticate_agent_timeout(user, &mut agent).await
+    }
+
+    #[cfg(windows)]
+    async fn do_authenticate_agent(&self, user: String) -> Result<(), String> {
+        match Self::connect_agent(AgentClient::connect_named_pipe(
+            r"\\.\pipe\openssh-ssh-agent",
+        ))
+        .await
+        {
+            Ok(mut agent) => self.authenticate_agent_timeout(user, &mut agent).await,
+            Err(pipe_error) => {
+                let mut agent = Self::connect_agent(AgentClient::connect_pageant())
+                    .await
+                    .map_err(|error| format!("{error} (named pipe: {pipe_error})"))?;
+                self.authenticate_agent_timeout(user, &mut agent).await
+            }
+        }
+    }
+
+    #[cfg(not(any(unix, windows)))]
+    async fn do_authenticate_agent(&self, _user: String) -> Result<(), String> {
+        Err("ssh agent: unavailable: no SSH agent on this platform".to_owned())
+    }
+
+    /// Agent authentication against an explicit Unix socket so tests can use
+    /// a throwaway `ssh-agent` without touching the process environment.
+    #[cfg(all(unix, test))]
+    async fn do_authenticate_agent_at(
+        &self,
+        user: String,
+        socket: String,
+    ) -> Result<(), String> {
+        let mut agent = Self::connect_agent(AgentClient::connect_uds(socket)).await?;
+        self.authenticate_agent_timeout(user, &mut agent).await
+    }
+
+    async fn authenticate_agent_timeout<S>(
+        &self,
+        user: String,
+        agent: &mut AgentClient<S>,
+    ) -> Result<(), String>
+    where
+        S: AgentStream + Send + Unpin,
+    {
+        tokio::time::timeout(AGENT_TIMEOUT, self.do_authenticate_agent_with(user, agent))
+            .await
+            .map_err(|_| "ssh agent: timed out".to_owned())?
+    }
+
+    async fn do_authenticate_agent_with<S>(
+        &self,
+        user: String,
+        agent: &mut AgentClient<S>,
+    ) -> Result<(), String>
+    where
+        S: AgentStream + Send + Unpin,
+    {
+        let identities = agent
+            .request_identities()
+            .await
+            .map_err(|error| format!("ssh agent: {error}"))?;
+        if identities.is_empty() {
+            return Err("ssh agent: no identities".to_owned());
+        }
+        let mut state = self.state.lock().await;
+        let handle = state.handle.as_mut().ok_or("SSH is not connected")?;
+        let hash = handle
+            .best_supported_rsa_hash()
+            .await
+            .map_err(|error| format!("ssh auth: {error}"))?
+            .flatten();
+        let mut accepted = false;
+        let mut sign_error: Option<String> = None;
+        for identity in identities {
+            let result = match identity {
+                AgentIdentity::PublicKey { key, .. } => {
+                    let hash = if matches!(key.algorithm(), russh::keys::Algorithm::Rsa { .. }) {
+                        hash
+                    } else {
+                        None
+                    };
+                    handle
+                        .authenticate_publickey_with(user.clone(), key, hash, agent)
+                        .await
+                }
+                AgentIdentity::Certificate { certificate, .. } => {
+                    let hash = if matches!(
+                        certificate.algorithm(),
+                        russh::keys::Algorithm::Rsa { .. }
+                    ) {
+                        hash
+                    } else {
+                        None
+                    };
+                    handle
+                        .authenticate_certificate_with(user.clone(), certificate, hash, agent)
+                        .await
+                }
+            };
+            match result {
+                Ok(outcome) if outcome.success() => {
+                    accepted = true;
+                    break;
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    // One unusable identity (locked smartcard, declined
+                    // confirmation) must not block later identities.
+                    sign_error = Some(format!("ssh agent: {error}"));
+                }
+            }
+        }
+        if accepted {
+            state.authenticated = true;
+            Ok(())
+        } else if let Some(error) = sign_error {
+            Err(error)
+        } else {
+            Err("ssh auth: agent key rejected".to_owned())
+        }
+    }
+
     async fn do_open_shell(
         self: &Arc<Self>,
         cols: u32,
@@ -644,6 +793,15 @@ impl SshClient {
             .map_err(|error| format!("ssh auth task: {error}"))?
     }
 
+    /// Authenticates through the local ssh-agent, trying each loaded identity
+    /// (including OpenSSH certificates) until the server accepts one.
+    pub async fn authenticate_agent(this: Instance<Self>, user: String) -> Result<(), String> {
+        let inner = this.with(|client| Arc::clone(&client.inner));
+        background(async move { inner.do_authenticate_agent(user).await })
+            .await
+            .map_err(|error| format!("ssh auth task: {error}"))?
+    }
+
     /// Opens a session channel with a PTY sized `cols` x `rows` and a login
     /// shell. Requires a successful authentication first.
     pub async fn open_shell(
@@ -715,16 +873,22 @@ qOnGpoSygkYrQItZKAGrAAAAEnNjYW5saW5lLXRlc3QtaG9zdAECAw==
 -----END OPENSSH PRIVATE KEY-----";
     const CLIENT_KEY: &str = "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW\nQyNTUxOQAAACBTDcOB7qbzCwO97jqYQCuYIGhlhDDCiHzSktI2ixpCkwAAAJh9hDVifYQ1\nYgAAAAtzc2gtZWQyNTUxOQAAACBTDcOB7qbzCwO97jqYQCuYIGhlhDDCiHzSktI2ixpCkw\nAAAEDRVlV4FONsJvZTrsvOZZAO9iFkTO517fk2ov8bP9AjjVMNw4HupvMLA73uOphAK5gg\naGWEMMKIfNKS0jaLGkKTAAAAEnNjYW5saW5lLXRlc3QtdXNlcgECAw==\n-----END OPENSSH PRIVATE KEY-----";
 
-    struct TestServer;
+    struct TestServer {
+        accept_keys: bool,
+    }
 
     impl russh::server::Server for TestServer {
         type Handler = TestHandler;
         fn new_client(&mut self, _: Option<SocketAddr>) -> TestHandler {
-            TestHandler
+            TestHandler {
+                accept_keys: self.accept_keys,
+            }
         }
     }
 
-    struct TestHandler;
+    struct TestHandler {
+        accept_keys: bool,
+    }
 
     impl russh::server::Handler for TestHandler {
         type Error = russh::Error;
@@ -734,7 +898,11 @@ qOnGpoSygkYrQItZKAGrAAAAEnNjYW5saW5lLXRlc3QtaG9zdAECAw==
             _user: &str,
             _key: VerifiedPublicKey<'_>,
         ) -> Result<Auth, Self::Error> {
-            Ok(Auth::Accept)
+            if self.accept_keys {
+                Ok(Auth::Accept)
+            } else {
+                Ok(Auth::reject())
+            }
         }
 
         async fn auth_password(
@@ -802,6 +970,14 @@ qOnGpoSygkYrQItZKAGrAAAAEnNjYW5saW5lLXRlc3QtaG9zdAECAw==
     }
 
     fn start_server() -> u16 {
+        start_server_with(true)
+    }
+
+    fn start_rejecting_server() -> u16 {
+        start_server_with(false)
+    }
+
+    fn start_server_with(accept_keys: bool) -> u16 {
         let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let port = listener.local_addr().unwrap().port();
         listener.set_nonblocking(true).unwrap();
@@ -816,7 +992,7 @@ qOnGpoSygkYrQItZKAGrAAAAEnNjYW5saW5lLXRlc3QtaG9zdAECAw==
                 config.keys = vec![decode_secret_key(HOST_KEY, None).unwrap()];
                 config.auth_rejection_time = Duration::from_millis(10);
                 config.auth_rejection_time_initial = Some(Duration::from_millis(0));
-                let mut server = TestServer;
+                let mut server = TestServer { accept_keys };
                 let _ = server.run_on_socket(Arc::new(config), &socket).await;
             });
         });
@@ -951,6 +1127,165 @@ qOnGpoSygkYrQItZKAGrAAAAEnNjYW5saW5lLXRlc3QtaG9zdAECAw==
             assert!(invalid.do_connect("127.0.0.1".into(), 70_000).await.is_err());
             assert!(checked_size(0, 24).is_err());
             assert!(validate_term("xterm\nfoo".into()).is_err());
+        });
+    }
+
+    #[cfg(unix)]
+    struct TestAgent {
+        child: std::process::Child,
+        dir: std::path::PathBuf,
+        socket: String,
+    }
+
+    #[cfg(unix)]
+    impl Drop for TestAgent {
+        fn drop(&mut self) {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    /// Starts a throwaway `ssh-agent` on its own socket and optionally loads
+    /// the test client key into it (never the user's agent or keys).
+    #[cfg(unix)]
+    fn start_agent(load_key: bool) -> Option<TestAgent> {
+        use std::os::unix::fs::PermissionsExt;
+        use std::process::{Command, Stdio};
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "scanline-ssh-agent-{}-{stamp}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let socket = dir.join("agent.sock");
+        let socket_string = socket.to_string_lossy().into_owned();
+        let child = match Command::new("ssh-agent")
+            .args(["-D", "-a", &socket_string])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+        {
+            Ok(child) => child,
+            Err(error) => {
+                eprintln!("skipping agent test: ssh-agent unavailable: {error}");
+                let _ = std::fs::remove_dir_all(&dir);
+                return None;
+            }
+        };
+        let agent = TestAgent {
+            child,
+            dir,
+            socket: socket_string,
+        };
+        for _ in 0..100 {
+            if std::path::Path::new(&agent.socket).exists() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(
+            std::path::Path::new(&agent.socket).exists(),
+            "ssh-agent did not create its socket"
+        );
+        if load_key {
+            let key_path = agent.dir.join("id_ed25519");
+            // OpenSSH tools expect the trailing newline the const omits.
+            std::fs::write(&key_path, format!("{CLIENT_KEY}\n")).unwrap();
+            std::fs::set_permissions(&key_path, std::fs::Permissions::from_mode(0o600))
+                .unwrap();
+            let status = match Command::new("ssh-add")
+                .arg(&key_path)
+                .env("SSH_AUTH_SOCK", &agent.socket)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+            {
+                Ok(status) => status,
+                Err(error) => {
+                    eprintln!("skipping agent test: ssh-add unavailable: {error}");
+                    return None;
+                }
+            };
+            assert!(status.success(), "ssh-add failed");
+        }
+        Some(agent)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn agent_auth_signs_with_loaded_identity() {
+        let Some(loaded) = start_agent(true) else {
+            return;
+        };
+        let Some(empty) = start_agent(false) else {
+            return;
+        };
+        let port = start_server();
+        let rt = runtime();
+        rt.block_on(async {
+            let inner = Arc::new(SshInner::new());
+            inner
+                .do_connect("127.0.0.1".into(), port as u32)
+                .await
+                .unwrap();
+            assert!(inner.do_decide_host_key(true).await.unwrap());
+            inner
+                .do_authenticate_agent_at("deploy".into(), loaded.socket.clone())
+                .await
+                .unwrap();
+            inner.close();
+
+            let blank = Arc::new(SshInner::new());
+            blank
+                .do_connect("127.0.0.1".into(), port as u32)
+                .await
+                .unwrap();
+            assert!(blank.do_decide_host_key(true).await.unwrap());
+            let error = blank
+                .do_authenticate_agent_at("deploy".into(), empty.socket.clone())
+                .await
+                .unwrap_err();
+            assert_eq!(error, "ssh agent: no identities");
+            blank.close();
+
+            let missing = Arc::new(SshInner::new());
+            missing
+                .do_connect("127.0.0.1".into(), port as u32)
+                .await
+                .unwrap();
+            assert!(missing.do_decide_host_key(true).await.unwrap());
+            let error = missing
+                .do_authenticate_agent_at(
+                    "deploy".into(),
+                    "/nonexistent/scanline-agent.sock".into(),
+                )
+                .await
+                .unwrap_err();
+            assert!(error.starts_with("ssh agent: unavailable:"), "{error}");
+            missing.close();
+
+            // A server that rejects the agent's key reports the rejected
+            // branch instead of inventing success.
+            let rejecting = start_rejecting_server();
+            let refused = Arc::new(SshInner::new());
+            refused
+                .do_connect("127.0.0.1".into(), rejecting as u32)
+                .await
+                .unwrap();
+            assert!(refused.do_decide_host_key(true).await.unwrap());
+            let error = refused
+                .do_authenticate_agent_at("deploy".into(), loaded.socket.clone())
+                .await
+                .unwrap_err();
+            assert_eq!(error, "ssh auth: agent key rejected");
+            refused.close();
         });
     }
 

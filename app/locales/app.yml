@@ -1365,8 +1365,20 @@ hosts.connectNoUsername:
   zh-CN: "连接前请为主机或其身份设置用户名。"
 
 hosts.connectAgentUnavailable:
-  en: "Agent authentication is not wired yet; use a key file or password."
-  zh-CN: "agent 认证尚未接入；请使用密钥文件或密码。"
+  en: "No SSH agent is reachable. Start the SSH agent (OpenSSH Agent or Pageant on Windows) and load a key, then try again."
+  zh-CN: "无法连接到 SSH agent。请启动 SSH agent（Windows 可用 OpenSSH Agent 或 Pageant）并加载密钥后重试。"
+
+hosts.connectAgentNoKeys:
+  en: "The SSH agent has no keys loaded. Add one with ssh-add and try again."
+  zh-CN: "SSH agent 中没有可用密钥。请先用 ssh-add 添加密钥后重试。"
+
+hosts.connectAgentRejected:
+  en: "The SSH agent has no key accepted by this server."
+  zh-CN: "SSH agent 中没有被该服务器接受的密钥。"
+
+hosts.connectAgentFailed:
+  en: "Agent sign-in failed. Make sure the SSH agent is running and unlocked, then try again."
+  zh-CN: "agent 认证失败。请确认 SSH agent 正在运行且已解锁后重试。"
 
 hosts.connectBusy:
   en: "A connection is already in progress or waiting for an answer."
@@ -1813,8 +1825,8 @@ hosts.authPasswordNote:
   zh-CN: "密码不保存，连接时再询问。"
 
 hosts.authAgentNote:
-  en: "Uses keys from the local ssh-agent (bridge pending)."
-  zh-CN: "使用本机 ssh-agent 中的密钥（桥接待接入）。"
+  en: "Uses keys from the local ssh-agent."
+  zh-CN: "使用本机 ssh-agent 中的密钥。"
 
 hosts.authKeyPick:
   en: "Key"

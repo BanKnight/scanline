@@ -2313,10 +2313,6 @@ export class TerminalWorkspace {
       this.hostConnectError.set(t("hosts.connectNoUsername"));
       return;
     }
-    if (method === "agent") {
-      this.hostConnectError.set(t("hosts.connectAgentUnavailable"));
-      return;
-    }
     if (this.hasGlobalApproval() || this.pasteConfirmPanel() !== "") {
       this.hostConnectError.set(t("hosts.connectBusy"));
       return;
@@ -2338,7 +2334,7 @@ export class TerminalWorkspace {
         });
         if (secret === null) return;
         password = secret;
-      } else {
+      } else if (method === "key") {
         const keyId = identity !== undefined ? identity.keyId : host.keyId;
         const key = data.keys.find((item) => item.id === keyId);
         if (key === undefined) {
@@ -2413,6 +2409,8 @@ export class TerminalWorkspace {
       }
       if (method === "password") {
         await connector.authenticatePassword(username, password);
+      } else if (method === "agent") {
+        await connector.authenticateAgent(username);
       } else {
         await connector.authenticateKey(username, privateKey);
       }
@@ -2430,11 +2428,24 @@ export class TerminalWorkspace {
       const detail = sanitizeInlineText(
         cause instanceof Error ? cause.message : String(cause),
       );
-      this.hostConnectError.set(
-        t("hosts.connectFailed", {
-          error: detail.length > 0 ? detail : t("hosts.errorInvalid"),
-        }),
-      );
+      if (detail.includes("ssh agent: unavailable")) {
+        this.hostConnectError.set(t("hosts.connectAgentUnavailable"));
+      } else if (detail.includes("ssh agent: no identities")) {
+        this.hostConnectError.set(t("hosts.connectAgentNoKeys"));
+      } else if (detail.includes("ssh auth: agent key rejected")) {
+        this.hostConnectError.set(t("hosts.connectAgentRejected"));
+      } else if (
+        detail.startsWith("ssh agent:") ||
+        detail.startsWith("ssh auth: agent")
+      ) {
+        this.hostConnectError.set(t("hosts.connectAgentFailed"));
+      } else {
+        this.hostConnectError.set(
+          t("hosts.connectFailed", {
+            error: detail.length > 0 ? detail : t("hosts.errorInvalid"),
+          }),
+        );
+      }
     } finally {
       if (!this.disposed) this.hostConnectPending.set(false);
     }

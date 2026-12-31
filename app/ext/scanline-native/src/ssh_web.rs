@@ -48,6 +48,12 @@ impl SshClient {
         Err("SSH is not available on this platform".to_owned())
     }
 
+    /// Authenticates through the local SSH agent (unavailable on the web).
+    pub async fn authenticate_agent(this: Instance<Self>, user: String) -> Result<(), String> {
+        let _ = (this, user);
+        Err("SSH is not available on this platform".to_owned())
+    }
+
     /// Opens a session channel with a PTY sized `cols` x `rows` and a login shell.
     pub async fn open_shell(
         this: Instance<Self>,

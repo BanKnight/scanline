@@ -3,6 +3,15 @@
 > 项目变更 / 交付 / 规则进化的**唯一流水账**（倒序追加）。
 > 当前状态快照见 [STATUS.md](STATUS.md)；待办见 [gtd/next-actions.md](gtd/next-actions.md)；会话交接见 [handoff/current.md](handoff/current.md)。
 
+## 2026-12-31 — 🔑 特性 26 批 D 第三片（真实 SSH agent 认证）
+
+- **Rust（`ext/scanline-native/src/ssh.rs`）**：`SshClient::authenticate_agent(user)` 经 `russh` `AgentClient` 连接本地 ssh-agent（Unix `connect_env()` 读 `SSH_AUTH_SOCK`；Windows `connect_named_pipe(\\.\pipe\openssh-ssh-agent)`，失败回退 Pageant；其他平台返回不可用），`request_identities()` 后逐一尝试 `authenticate_publickey_with`（RSA 用服务器支持的 hash）与证书身份 `authenticate_certificate_with`；agent 私有密钥不出 agent，仅公钥 blob 与签名经 socket；错误分类为 `ssh agent: unavailable: …` / `ssh agent: no identities` / `ssh auth: agent key rejected`，空身份直接拒绝。`ssh_web.rs` 补同名 web stub（诚实返回不可用）。
+- **TS（`terminal/hostConnect.ts`、`terminal/workspace.ts`）**：`HostConnector` 增加 `authenticateAgent(username)`；`NativeHostConnector` 转发 `SshClient.authenticateAgent`；`workspace.connectHost` 移除 `agent` 早退，走正常 host-key 审批/`decideHostKey` 后调用 `authenticateAgent`（不弹密码/口令），错误映射到新文案 `hosts.connectAgentNoKeys` / `hosts.connectAgentRejected` / 更新后的 `hosts.connectAgentUnavailable`（en + zh-CN）；其余失败仍 `hosts.connectFailed`。
+- **测试**：Rust 新增 `agent_auth_signs_with_loaded_identity`（在临时目录启动独立 `ssh-agent -D -a <sock>` + `ssh-add` 测试密钥，绝不触碰用户 agent/密钥；覆盖成功签名、空 agent `no identities`、不存在 socket `unavailable`）；`HostConnectFixture` 增加 `authenticateAgent` 日志与 `h-agent-fail` 拒绝主机，补齐 `h-agent` 的 `known_hosts`；`HostConnectUi.test.tsx` 覆盖 agent 免提示登录成功（`connect → decide:true → authAgent:deploy → transport → startRemote`）与拒绝时本地化错误并 `close`。
+- **安全审查与加固（security-reviewer 复核通过，无 High/Medium）**：agent 连接与认证整体 15s 超时（避免挂起 agent 永久卡住 `hostConnectPending`，Windows named pipe 无限重试也被超时截断）；单个 identity 签名失败不再中止后续 identity（记录最后错误，全部失败才回报）；未匹配的 agent 失败映射为本地化 `hosts.connectAgentFailed`，不再直出内部英文前缀；`hosts.connectAgentUnavailable` 改为平台中立文案（不再只提 `SSH_AUTH_SOCK`）；主机编辑 `hosts.authAgentNote` 去掉「桥接待接入」过期措辞；Rust 测试服务器可配置拒绝公钥，覆盖 `ssh auth: agent key rejected` 分支，临时目录 0700，缺 `ssh-agent`/`ssh-add` 时跳过；UI 测试覆盖 unavailable / no keys / generic failure 三个映射。
+- **验证**：`nsh check` 通过（无 warning）；`nsh build` 通过（1.0 MB js / 2.9 MB bytecode / 35 assets）；全量 `nsh test` **356 项（355 通过 + 0 失败 + 1 跳过）**。
+- **限制**：密钥库「引用 agent 密钥」列表/导入仍为占位（宿主/身份选 `agent` 认证已真实可用）；PuTTY/MobaXterm/SecureCRT 检测、隧道/SFTP/RDP/快速连接、主机编辑跳转密钥库仍待后续。
+
 ## 2026-12-31 — 📱 特性 26 批 D 次片（移动端密钥库 FAB 三源菜单）
 
 - **移动端密钥库 FAB**：`terminal/HostsView.tsx` 的移动端 FAB 按 tab 分流——Hosts 仍直接打开新建主机 push 页；Keys 打开 `Menu`（`placement="top" align="end"`）：生成新密钥 / 导入密钥文件 / 新建身份 / agent key 禁用占位，镜像桌面 `＋` 密钥菜单（设计规格 §6.2：移动 FAB = 新建主机/导入密钥；`sessions-hosts-keys.html` 三源菜单），使单密钥文件导入在手机端可达。

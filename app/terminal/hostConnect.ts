@@ -26,6 +26,8 @@ export interface HostConnector {
   decideHostKey(accept: boolean): Promise<boolean>;
   authenticateKey(username: string, secret: string): Promise<void>;
   authenticatePassword(username: string, password: string): Promise<void>;
+  /** Signs in with whichever identity the local ssh-agent offers. */
+  authenticateAgent(username: string): Promise<void>;
   /** Transport for the shell channel, sharing this connection's client. */
   transport(): TerminalTransport;
   /** Closes the connection when no session took it over. */
@@ -92,6 +94,10 @@ class NativeHostConnector implements HostConnector {
 
   authenticatePassword(username: string, password: string): Promise<void> {
     return this.client.authenticatePassword(username, password);
+  }
+
+  authenticateAgent(username: string): Promise<void> {
+    return this.client.authenticateAgent(username);
   }
 
   transport(): TerminalTransport {

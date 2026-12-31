@@ -51,6 +51,10 @@ const seed = {
     host("h-changed", "changed-host", "203.0.113.99", 22, "deploy", "password"),
     host("h-fail", "fail-auth", "203.0.113.12", 22, "deploy", "password"),
     host("h-agent", "agent-host", "192.0.2.40", 22, "deploy", "agent"),
+    host("h-agent-fail", "agent-rejected", "192.0.2.43", 22, "deploy", "agent"),
+    host("h-agent-none", "agent-missing", "192.0.2.44", 22, "deploy", "agent"),
+    host("h-agent-empty", "agent-empty", "192.0.2.45", 22, "deploy", "agent"),
+    host("h-agent-error", "agent-stuck", "192.0.2.46", 22, "deploy", "agent"),
     host("h-nouser", "no-user", "192.0.2.41", 22, "", "password"),
     host("h-rdp", "rdp-host", "192.0.2.42", 3389, "Administrator", "password", {
       protocol: "rdp",
@@ -96,6 +100,33 @@ const seed = {
       updatedAt: 1000,
       previousFingerprint: "",
     },
+    {
+      address: "192.0.2.40",
+      port: 22,
+      algorithm: "ssh-ed25519",
+      fingerprint: STORED,
+      addedAt: 1000,
+      updatedAt: 1000,
+      previousFingerprint: "",
+    },
+    {
+      address: "192.0.2.43",
+      port: 22,
+      algorithm: "ssh-ed25519",
+      fingerprint: STORED,
+      addedAt: 1000,
+      updatedAt: 1000,
+      previousFingerprint: "",
+    },
+    ...[44, 45, 46].map((last) => ({
+      address: `192.0.2.${last}`,
+      port: 22,
+      algorithm: "ssh-ed25519",
+      fingerprint: STORED,
+      addedAt: 1000,
+      updatedAt: 1000,
+      previousFingerprint: "",
+    })),
   ],
   agentKeys: [],
 };
@@ -116,6 +147,10 @@ const SERVER_FINGERPRINTS: Record<string, string> = {
   "203.0.113.99": NEW,
   "203.0.113.12": STORED,
   "192.0.2.40": STORED,
+  "192.0.2.43": STORED,
+  "192.0.2.44": STORED,
+  "192.0.2.45": STORED,
+  "192.0.2.46": STORED,
   "192.0.2.41": STORED,
   "192.0.2.42": STORED,
 };
@@ -186,6 +221,22 @@ class FakeConnector implements HostConnector {
     }
     if (password !== "s3cret") {
       throw new Error("ssh auth: password rejected");
+    }
+  }
+
+  async authenticateAgent(username: string): Promise<void> {
+    log(`authAgent:${username}`);
+    if (this.address === "192.0.2.43") {
+      throw new Error("ssh auth: agent key rejected");
+    }
+    if (this.address === "192.0.2.44") {
+      throw new Error("ssh agent: unavailable: SSH_AUTH_SOCK");
+    }
+    if (this.address === "192.0.2.45") {
+      throw new Error("ssh agent: no identities");
+    }
+    if (this.address === "192.0.2.46") {
+      throw new Error("ssh agent: timed out");
     }
   }
 

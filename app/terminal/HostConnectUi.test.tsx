@@ -292,13 +292,89 @@ test("three wrong passphrases close the prompt with an error", async () => {
   expect(state(app).calls).toEqual([]);
 });
 
-test("honest errors: agent auth, missing username, RDP and rejected password", async () => {
+test("agent authentication signs in with the ssh-agent without prompting", async () => {
+  const app = await openHosts();
+  await connect(app, "h-agent");
+  await waitState(
+    app,
+    (value) =>
+      value.calls.some((call) => call.startsWith("startRemote:")) &&
+      !value.pending,
+  );
+  expect(app.shows("id:host-credential-overlay")).toBe(false);
+  const after = state(app);
+  expect(after.error).toBe("");
+  expect(after.panels).toBe(2);
+  expect(typeof after.lastConnected["h-agent"]).toBe("number");
+  expect(core(after.calls)).toEqual([
+    "connect:192.0.2.40:22",
+    "decide:true",
+    "authAgent:deploy",
+    "transport",
+    "createTransport",
+    "startRemote:80x24",
+  ]);
+});
+
+test("agent rejection surfaces a localized error and closes the connection", async () => {
+  const app = await openHosts();
+  await connect(app, "h-agent-fail");
+  await waitState(app, (value) => value.error.length > 0 && !value.pending);
+  const after = state(app);
+  expect(after.error).toBe("The SSH agent has no key accepted by this server.");
+  expect(core(after.calls)).toEqual([
+    "connect:192.0.2.43:22",
+    "decide:true",
+    "authAgent:deploy",
+    "close",
+  ]);
+  expect(after.panels).toBe(1);
+  expect(after.lastConnected["h-agent-fail"]).toBeNull();
+  expect(app.shows("id:hosts-connect-error")).toBe(true);
+});
+
+test("agent failures map to localized messages and close the connection", async () => {
   const app = await openHosts();
 
-  await connect(app, "h-agent");
-  await waitState(app, (value) => value.error.includes("Agent authentication"));
-  expect(app.shows("id:host-credential-overlay")).toBe(false);
-  expect(state(app).calls).toEqual([]);
+  await connect(app, "h-agent-none");
+  await waitState(app, (value) => value.error.length > 0 && !value.pending);
+  expect(state(app).error).toBe(
+    "No SSH agent is reachable. Start the SSH agent (OpenSSH Agent or Pageant on Windows) and load a key, then try again.",
+  );
+  expect(core(state(app).calls)).toEqual([
+    "connect:192.0.2.44:22",
+    "decide:true",
+    "authAgent:deploy",
+    "close",
+  ]);
+  expect(state(app).panels).toBe(1);
+
+  await connect(app, "h-agent-empty");
+  await waitState(
+    app,
+    (value) =>
+      value.error.includes("no keys loaded") &&
+      value.calls.filter((call) => call === "close").length === 2,
+  );
+  expect(state(app).error).toBe(
+    "The SSH agent has no keys loaded. Add one with ssh-add and try again.",
+  );
+
+  await connect(app, "h-agent-error");
+  await waitState(
+    app,
+    (value) =>
+      value.error.includes("Agent sign-in failed") &&
+      value.calls.filter((call) => call === "close").length === 3,
+  );
+  expect(state(app).error).toBe(
+    "Agent sign-in failed. Make sure the SSH agent is running and unlocked, then try again.",
+  );
+  expect(state(app).panels).toBe(1);
+});
+
+test("honest errors: missing username, RDP and rejected password", async () => {
+  const app = await openHosts();
 
   await connect(app, "h-nouser");
   await waitState(app, (value) => value.error.includes("Set a username"));
