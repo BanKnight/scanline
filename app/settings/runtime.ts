@@ -1,14 +1,17 @@
 import fs from "fs/promises";
-import { signal } from "nsh";
+import { platform, setColorScheme, signal } from "nsh";
 import { join } from "path";
 
 import { applyCrtTheme } from "../terminal/crt";
 import {
   DEFAULT_CONFIG,
+  mergeConfig,
   parseConfigToml,
+  updateConfigToml,
   updateKeybarToml,
   type AppConfig,
   type ConfigError,
+  type ConfigPatch,
   type KeybarConfig,
 } from "./config";
 import {
@@ -17,6 +20,11 @@ import {
   type ConfigReader,
   type ConfigWatcherOptions,
 } from "./watcher";
+
+/** Apple platforms use Command for `mod` in shortcut labels and conflicts. */
+export function appleKeysForPlatform(): boolean {
+  return platform.os === "macos" || platform.os === "ios";
+}
 
 /** The live settings, updated when `scanline.toml` is saved. */
 export const appConfig = signal<AppConfig>({ ...DEFAULT_CONFIG });
@@ -30,19 +38,51 @@ let subscribers = 0;
 // Module-level so a screen remount does not re-run the whole-site setTheme
 // for the theme that is already applied.
 let appliedTheme: AppConfig["theme"] | null = null;
+let appliedColorScheme: AppConfig["colorScheme"] | null = null;
+
+/** Applies whole-site runtime effects for a new config (theme, scheme). */
+function applyRuntimeConfig(next: AppConfig): void {
+  if (next.theme !== appliedTheme) {
+    appliedTheme = next.theme;
+    applyCrtTheme(next.theme);
+  }
+  if (next.colorScheme !== appliedColorScheme) {
+    appliedColorScheme = next.colorScheme;
+    setColorScheme(next.colorScheme);
+  }
+}
+
+function sameShortcuts(
+  a: Readonly<Record<string, string>>,
+  b: Readonly<Record<string, string>>,
+): boolean {
+  const aKeys = Object.keys(a);
+  const bKeys = Object.keys(b);
+  if (aKeys.length !== bKeys.length) return false;
+  for (const key of aKeys) {
+    if (a[key] !== b[key]) return false;
+  }
+  return true;
+}
 
 function sameConfig(a: AppConfig, b: AppConfig): boolean {
   return (
     a.theme === b.theme &&
     a.scanlines === b.scanlines &&
+    a.colorScheme === b.colorScheme &&
     a.fontFamily === b.fontFamily &&
     a.fontSize === b.fontSize &&
     a.lineHeight === b.lineHeight &&
     a.scrollback === b.scrollback &&
+    a.cursorStyle === b.cursorStyle &&
+    a.copyOnSelect === b.copyOnSelect &&
+    a.rightClickPaste === b.rightClickPaste &&
+    a.shell === b.shell &&
     a.keybar.visible === b.keybar.visible &&
     sameKeybarKeys(a.keybar.keys, b.keybar.keys) &&
     sameAi(a.ai, b.ai) &&
-    sameSnippets(a.snippets, b.snippets)
+    sameSnippets(a.snippets, b.snippets) &&
+    sameShortcuts(a.shortcuts, b.shortcuts)
   );
 }
 
@@ -252,11 +292,53 @@ export async function saveKeybarConfig(
   });
 }
 
+/**
+ * Applies a settings-page patch to `scanline.toml` without disturbing other
+ * keys, comments or tables. The written file is validated by the parser
+ * before replacing the file; the live `appConfig` updates immediately on
+ * success (and runtime effects such as the theme or color scheme follow).
+ */
+export async function saveConfigPatch(
+  patch: ConfigPatch,
+  options: SaveConfigOptions = {},
+): Promise<ConfigSaveResult> {
+  const path = options.path === undefined ? configFilePath() : options.path;
+  if (path === null) {
+    return { ok: false, error: "config path unavailable" };
+  }
+  const store = options.store ?? defaultConfigStore;
+  const appleKeys = appleKeysForPlatform();
+  return enqueueConfigSave(async () => {
+    try {
+      const source = await store.read(path);
+      const next = updateConfigToml(source ?? "", patch, { appleKeys });
+      const parsed = parseConfigToml(next, { appleKeys });
+      if (parsed.errors.length > 0) {
+        return {
+          ok: false,
+          error: "scanline.toml has errors; fix them before saving",
+        };
+      }
+      await store.write(path, next);
+      if (options.apply !== false) {
+        const merged = mergeConfig(DEFAULT_CONFIG, parsed.overrides);
+        applyRuntimeConfig(merged);
+        appConfig.set(merged);
+      }
+      return { ok: true };
+    } catch (cause) {
+      return { ok: false, error: configErrorMessage(cause) };
+    }
+  });
+}
+
 export interface SettingsSource {
   path: string | null;
   read: ConfigReader;
   schedule?: ConfigWatcherOptions["schedule"];
   pollMs?: number;
+  /** Apple shortcut conventions (`mod` = Command); defaults to the platform. */
+  appleKeys?: boolean;
 }
 
 /** Starts watching a settings source; returns a stop function for cleanup. */
@@ -264,18 +346,18 @@ export function startSettingsWith(source: SettingsSource): () => void {
   activeWatcher?.stop();
   activeWatcher = null;
   if (source.path === null) return () => {};
+  const appleKeys =
+    source.appleKeys === undefined ? appleKeysForPlatform() : source.appleKeys;
   const watcher = new ConfigWatcher({
     path: source.path,
     read: source.read,
     schedule: source.schedule,
     pollMs: source.pollMs,
+    appleKeys,
     onChange: (next) => {
       // Editing font/scrollback must not rebuild and reapply the whole-site
       // theme; only a theme value change triggers setTheme.
-      if (next.theme !== appliedTheme) {
-        appliedTheme = next.theme;
-        applyCrtTheme(next.theme);
-      }
+      applyRuntimeConfig(next);
       if (appConfigErrors().length > 0) appConfigErrors.set([]);
       if (!sameConfig(appConfig(), next)) appConfig.set(next);
     },

@@ -27,6 +27,7 @@ import {
   type AppConfig,
   type SnippetConfig,
 } from "../settings/config";
+import { resolveShortcut } from "../settings/shortcuts";
 import { Button } from "../ui/Button";
 import { Icon, type IconName, type IconTone } from "../ui/Icon";
 import { IconButton } from "../ui/IconButton";
@@ -221,7 +222,9 @@ export function Palette(props: PaletteProps) {
         id: `cmd-${def.id}`,
         title,
         subtitle: "",
-        shortcut: def.shortcutKey ?? "",
+        shortcut: def.actionId
+          ? resolveShortcut(config.shortcuts, def.actionId)
+          : def.shortcutKey ?? "",
         icon: def.icon,
         command: def,
       });
@@ -693,7 +696,7 @@ export function Palette(props: PaletteProps) {
           />
           <If when={!mobile}>
             <Text class="shrink-0 rounded-(--r-chip) border border-sep bg-card px-1.5 py-0.5 text-(length:--text-micro) text-ink-3">
-              {keymap.label("mod+k")}
+              {keymap.label(resolveShortcut(props.config().shortcuts, "palette"))}
             </Text>
           </If>
           <IconButton

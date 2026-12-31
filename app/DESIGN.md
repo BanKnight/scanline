@@ -620,6 +620,7 @@ request still passes the feature-20 trust gate. The surfaces follow the design a
 | Block history card hover / press | Card body background wash on hover and active press | `transition-colors duration-[120ms]`; `motion-reduce:transition-none` |
 | Hosts / Settings views | Destinations mount in place; settings values update live on config reload; buttons share `Button` transitions | instant (`If`); no enter transition; reduced motion unaffected |
 | Desktop settings group nav | 200px left nav rows crossfade inactive (`text-ink-2`/`hover:bg-tint`) ↔ selected (`bg-tint`/`text-primary`/semibold); the right pane swaps group cards in place with the heading binding | `transition-colors duration-[120ms]` on nav rows; instant (`If`) group content; `motion-reduce:transition-none` |
+| Settings field editing (all nine groups) | Theme rows, switches, segmented controls, selects, text fields and shortcut recorder update the live app in place after `saveConfig` (`theme`/`colorScheme`/terminal/AI/`[keys]` write back to `scanline.toml`); the inline `Saving…`/`Saved` status swaps in place and clears after 1.8s; validation errors (AI, shortcut invalid/reserved/conflict, save failure) appear/disappear in place | theme row and nav-row hover/active washes `transition-colors duration-[120ms]`, theme preview block uses the theme palette; `Switch`/`Segmented`/`Select`/`ShortcutInput` share `Button` transitions (`duration-[120ms]`, `motion-reduce:transition-none`); status/error text instant (`If`) |
 
 Verification: inspect the running shell in light and dark (plus amber/ice screenshots) with scanlines on and off, hover/press/focus
 controls, resize the window (regular and compact), switch locale (`zh-CN`), open/close/switch tabs, split
@@ -786,12 +787,21 @@ native `ShellIntegration` (no TSX `fs.write` capability).
 - Activity rail & destinations (design spec §3): inactive items use `ink-3` because the prototype's
   `ink-4` has no `theme.json` token. `HistoryView` searches command/output/session title rather than
   working directory (captured blocks carry no cwd field) and covers only blocks of sessions alive in the
-  current app run (blocks are in-memory; no persistence yet). `SettingsView` now follows the
-  spec's two-column shell on desktop: a 200px left group nav (`settings-nav-*`, appearance / terminal /
-  AI / config) beside the selected group's live read-only rows; the default group is appearance, and
-  the mobile group list + push detail share the same `SettingsGroupDetail` body. The prototype's other
-  groups (plugins / shortcuts / sync / security / about) and the remaining in-app editing UI are
-  deferred, while key set writes use the `[keybar]` write-back path. `HostsView` is the v1.0 guidance state (the SSH
+  current app run (blocks are in-memory; no persistence yet). `SettingsView` follows the
+  spec's two-column shell on desktop: a 200px left group nav (`settings-nav-*`, all nine groups:
+  appearance / terminal / AI / plugins / shortcuts / sync / security / about / config) beside the
+  selected group's content; the default group is appearance, and the mobile group list + push detail
+  share the same `SettingsGroupDetail` body. Fields edit in place through `workspace.saveConfig`
+  (`scanline.toml` write-back: theme family, color scheme, scanlines, terminal font/size/line-height/
+  scrollback/cursor style/mouse/shell, AI provider/endpoint/model/key-env/toggles/timeout, `[keys]`
+  shortcuts) with inline saving/saved/error feedback; key set writes keep the `[keybar]` path. Sync
+  and security show their design structure with every control honestly disabled until those services
+  exist; theme import, ligatures/follow-output/start-directory/session restore/update channel/export
+  logs have no backing capability and are not rendered as fake controls (or shown disabled where the
+  prototype expects the row); plugin rows are read-only owner summaries from the kernel snapshot
+  (no trusted chip yet — the plugin manager UI awaits the §3.4 prototype decision); about uses
+  `appInfo`, `checkForUpdate`, `openUrl` and `openPath`; cursor-style overrides map onto NSH's native
+  cursor box (`cursorStyleOverrides`). `HostsView` is the v1.0 guidance state (the SSH
   host/key vault is feature 26).
 - Block drawer chrome: no prototype token exists for a translucent drawer over the terminal or a scrim;
   the drawer uses `bg-elevated` + `sep-strong` (same elevation language as `Menu`/search), and the paste
@@ -824,11 +834,12 @@ native `ShellIntegration` (no TSX `fs.write` capability).
   only define amber/ice values for `bg-term` and ANSI 0–15; chrome has `$value`/`$light` only, so remapping
   chrome would require inventing colors (and light-theme contrast would need new values). The app keeps
   chrome constant; remapping it awaits token/spec values. Scanline texture is feature 23.
-- CRT cursor shape / animation: NSH `Terminal` exposes one cursor appearance (a foreground block while
-  focused, an outline otherwise), `cursorClass`/`cursorStyle`, and `cursorBlink` (honoring reduced motion);
-  it has no cursor-shape API (bar/underline/block) and no custom keyframe animation hook. The theme family
-  currently supplies the identity-slot color plus native blink (`crtCursorSpec`); the settings behavior
-  page's cursor-style三段 and custom `Theme.cursor_anim` values are deferred until NSH exposes them.
+- CRT cursor shape / animation: NSH `Terminal` exposes one cursor box (`cursorClass`/`cursorStyle` props)
+  and `cursorBlink` (honoring reduced motion); it has no custom keyframe animation hook. The theme family
+  supplies the identity-slot color plus native blink (`crtCursorSpec`); `[terminal] cursor_style`
+  `block`/`bar`/`underline` maps onto the one-cell cursor box via `cursorStyleOverrides` (2px bar at the
+  cell start, 2px underline at the cell bottom, full-cell block), and custom `Theme.cursor_anim` values
+  remain deferred until NSH exposes an animation hook.
 - Multi-language shell copy is `en` + `zh-CN` via `locales/app.yml`; adding a language adds its text there
   (`nsh check` verifies keys and `%{name}` placeholders). `nsh.json` does not list `locales` yet because
   `Intl` output only needs the translation languages and English.

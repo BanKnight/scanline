@@ -1,6 +1,8 @@
 import { platform } from "nsh";
 import { ShellIntegration } from "scanline-native";
 
+import { validateShellSetting } from "../settings/config";
+
 export interface ShellCommand {
   program: string;
   args: string[];
@@ -112,13 +114,34 @@ export function ensureBashIntegrationRc(): Promise<string | null> {
 }
 
 /**
- * Picks the default shell for this platform. On Linux bash gets the OSC 133
- * integration rc file when the data directory is writable; otherwise (and on
- * zsh/PowerShell for now) the shell starts with its normal startup files and
- * the terminal still works without command blocks.
+ * Picks the shell for this platform, or `custom` when `[terminal] shell` is
+ * set. On Linux bash gets the OSC 133 integration rc file when the data
+ * directory is writable; otherwise (and on zsh/PowerShell for now) the shell
+ * starts with its normal startup files and the terminal still works without
+ * command blocks. The program is passed as argv[0] to the PTY spawn, never
+ * through a shell; an invalid custom value falls back to the default.
  */
-export async function prepareShell(): Promise<ShellCommand> {
+export async function prepareShell(custom: string | null = null): Promise<ShellCommand> {
   const env = { TERM: "xterm-256color", COLORTERM: "truecolor" };
+  if (custom !== null) {
+    const validated = validateShellSetting(custom);
+    if (validated.ok) {
+      const program = validated.value;
+      if (platform.os === "windows") {
+        return { program, args: [], env };
+      }
+      if (
+        platform.os === "linux" &&
+        (program === "bash" || program === "/bin/bash")
+      ) {
+        const rc = await ensureBashIntegrationRc();
+        if (rc !== null) {
+          return { program, args: ["--rcfile", rc, "-i"], env };
+        }
+      }
+      return { program, args: ["-l"], env };
+    }
+  }
   if (platform.os === "windows") {
     return { program: "powershell.exe", args: ["-NoLogo"], env };
   }

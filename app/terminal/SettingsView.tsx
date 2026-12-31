@@ -1,6 +1,11 @@
 import { Button as BaseButton } from "nsh/base";
 import {
+  appInfo,
   computed,
+  effect,
+  keymap,
+  openUrl,
+  platform,
   Scroll,
   signal,
   Text,
@@ -9,13 +14,43 @@ import {
   type Accessor,
   type JSX,
 } from "nsh";
+import { openPath } from "nsh/desktop";
 import { t, type TranslationKey } from "nsh/i18n";
+import { checkForUpdate } from "nsh/updater";
 
-import { aiProviderName } from "../ai/client";
-import { keybarPresetFor, type AppConfig, type CrtTheme } from "../settings/config";
-import { configFilePath } from "../settings/runtime";
+import { AI_DEFAULT_ENDPOINTS, aiProviderName } from "../ai/client";
+import {
+  AI_KEY_ENV_BY_PROVIDER,
+  AI_PROVIDER_KINDS,
+  keybarPresetFor,
+  validateAiConfig,
+  type AiConfig,
+  type AiProviderKind,
+  type AppConfig,
+  type ColorSchemeSetting,
+  type ConfigPatch,
+  type CrtTheme,
+  type CursorStyleSetting,
+} from "../settings/config";
+import { appleKeysForPlatform, configFilePath } from "../settings/runtime";
+import {
+  SHORTCUT_DEFS,
+  isReservedKeystroke,
+  normalizeKeystroke,
+  resolveShortcut,
+  shortcutConflict,
+  shortcutTitleKey,
+  validateKeystroke,
+  type ShortcutActionId,
+} from "../settings/shortcuts";
+import { Button } from "../ui/Button";
 import { Icon, type IconName } from "../ui/Icon";
 import { isMobilePlatform } from "../ui/platform";
+import { Segmented } from "../ui/Segmented";
+import { Select, type SelectOption } from "../ui/Select";
+import { ShortcutInput } from "../ui/ShortcutInput";
+import { Switch } from "../ui/Switch";
+import { TextField } from "../ui/TextField";
 import type { SettingsGroupId, TerminalWorkspace } from "./workspace";
 
 const THEME_KEYS: Record<CrtTheme, TranslationKey> = {
@@ -24,10 +59,28 @@ const THEME_KEYS: Record<CrtTheme, TranslationKey> = {
   ice: "theme.iceCrt",
 };
 
+const THEME_HINT_KEYS: Record<CrtTheme, TranslationKey> = {
+  phosphor: "settings.themePhosphorHint",
+  amber: "settings.themeAmberHint",
+  ice: "settings.themeIceHint",
+};
+
+/** Prototype `.samp` accent per theme (`--pv`): brand / warning / primary. */
+const THEME_PREVIEW: Record<CrtTheme, { text: string; bg: string }> = {
+  phosphor: { text: "text-brand", bg: "bg-brand" },
+  amber: { text: "text-warning", bg: "bg-warning" },
+  ice: { text: "text-primary", bg: "bg-primary" },
+};
+
 export const SETTINGS_GROUP_TITLE: Record<SettingsGroupId, TranslationKey> = {
   appearance: "settings.groupAppearance",
   terminal: "settings.groupTerminal",
   ai: "settings.groupAi",
+  plugin: "settings.groupPlugin",
+  shortcuts: "settings.groupShortcuts",
+  sync: "settings.groupSync",
+  security: "settings.groupSecurity",
+  about: "settings.groupAbout",
   config: "settings.groupConfig",
 };
 
@@ -37,21 +90,50 @@ interface MobileGroupDef {
   testID: string;
 }
 
-/** Mobile group list rows (design spec §7.6): the desktop left nav, listified. */
+/** Mobile group list rows (design spec §7.6, `settings-mobile.html`). */
 const MOBILE_GROUPS: readonly MobileGroupDef[] = [
-  { id: "appearance", icon: "sliders", testID: "settings-mobile-row-appearance" },
+  { id: "appearance", icon: "palette", testID: "settings-mobile-row-appearance" },
   { id: "terminal", icon: "terminal", testID: "settings-mobile-row-terminal" },
   { id: "ai", icon: "sparkles", testID: "settings-mobile-row-ai" },
+  { id: "plugin", icon: "archivebox", testID: "settings-mobile-row-plugin" },
+  { id: "shortcuts", icon: "keyboard", testID: "settings-mobile-row-shortcuts" },
+  { id: "sync", icon: "sync", testID: "settings-mobile-row-sync" },
+  { id: "security", icon: "key", testID: "settings-mobile-row-security" },
+  { id: "about", icon: "info", testID: "settings-mobile-row-about" },
   { id: "config", icon: "doc", testID: "settings-mobile-row-config" },
 ];
 
 /** Desktop left group navigation (design spec §3.1, `settings.html`). */
 const DESKTOP_GROUPS: readonly MobileGroupDef[] = [
-  { id: "appearance", icon: "sliders", testID: "settings-nav-appearance" },
+  { id: "appearance", icon: "palette", testID: "settings-nav-appearance" },
   { id: "terminal", icon: "terminal", testID: "settings-nav-terminal" },
   { id: "ai", icon: "sparkles", testID: "settings-nav-ai" },
+  { id: "plugin", icon: "archivebox", testID: "settings-nav-plugin" },
+  { id: "shortcuts", icon: "keyboard", testID: "settings-nav-shortcuts" },
+  { id: "sync", icon: "sync", testID: "settings-nav-sync" },
+  { id: "security", icon: "key", testID: "settings-nav-security" },
+  { id: "about", icon: "info", testID: "settings-nav-about" },
   { id: "config", icon: "doc", testID: "settings-nav-config" },
 ];
+
+const FONT_SIZE_OPTIONS = [12, 13, 14, 16, 18, 20, 24, 28, 32] as const;
+const LINE_HEIGHT_OPTIONS = [14, 16, 18, 20, 22, 24, 28, 32] as const;
+const SCROLLBACK_OPTIONS = [1000, 5000, 10000, 50000, 100000] as const;
+const AI_TIMEOUT_OPTIONS = [5000, 10000, 20000, 30000, 60000] as const;
+
+function groupedNumber(value: number): string {
+  return String(value).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+}
+
+function shellCandidates(): readonly string[] {
+  if (platform.os === "windows") return ["pwsh.exe", "powershell.exe", "cmd.exe"];
+  if (platform.os === "macos") return ["/bin/zsh", "/bin/bash", "/bin/sh"];
+  return ["/bin/bash", "/bin/zsh", "/bin/sh"];
+}
+
+function errorText(cause: unknown): string {
+  return cause instanceof Error ? cause.message : String(cause);
+}
 
 export interface SettingsViewProps {
   workspace: TerminalWorkspace;
@@ -59,12 +141,12 @@ export interface SettingsViewProps {
 }
 
 /**
- * Settings view (M4 activity rail, `settings.html`): a read-only live
- * summary of the current `scanline.toml` values. Editing stays in the file
- * for now — the watcher applies saved changes live without a restart — so
- * this view never diverges from the running configuration. On mobile
- * (§7.6 / `settings-mobile.html`) the same groups become a list; tapping a
- * group pushes its content with the app bar's back button.
+ * Settings view (M4 activity rail, `settings.html`): grouped navigation over
+ * the live `scanline.toml` values. Edits on the page write through
+ * `workspace.saveConfig` (a `saveConfigPatch` patch into the file), and the
+ * watcher keeps the view in sync with external edits. On mobile (§7.6 /
+ * `settings-mobile.html`) the same groups become a list; tapping a group
+ * pushes its content with the app bar's back button.
  */
 export function SettingsView(props: SettingsViewProps) {
   const workspace = props.workspace;
@@ -78,55 +160,6 @@ export function SettingsView(props: SettingsViewProps) {
   const fontFamily = computed(
     () => config().fontFamily ?? t("settings.default"),
   );
-  const fontSize = computed(() =>
-    config().fontSize === null
-      ? t("settings.default")
-      : t("settings.pxValue", { px: config().fontSize ?? 0 }),
-  );
-  const lineHeight = computed(() =>
-    config().lineHeight === null
-      ? t("settings.default")
-      : t("settings.pxValue", { px: config().lineHeight ?? 0 }),
-  );
-  const scrollback = computed(() =>
-    config().scrollback === null
-      ? t("settings.default")
-      : String(config().scrollback ?? ""),
-  );
-  const aiProvider = computed(() => {
-    const provider = config().ai.provider;
-    return provider === null
-      ? t("settings.notConfigured")
-      : aiProviderName(provider);
-  });
-  const aiEndpoint = computed(
-    () => config().ai.endpoint ?? t("settings.default"),
-  );
-  const aiModel = computed(() => config().ai.model ?? t("settings.default"));
-  const aiGhost = computed(() =>
-    config().ai.ghostCompletion ? t("settings.on") : t("settings.off"),
-  );
-  const aiExplain = computed(() =>
-    config().ai.explain ? t("settings.on") : t("settings.off"),
-  );
-  const aiTimeout = computed(() =>
-    t("settings.msValue", { ms: config().ai.timeoutMs }),
-  );
-  const configPath = computed(
-    () => configFilePath() ?? t("settings.pathUnavailable"),
-  );
-  const keybarSummary = computed(() => {
-    const keys = config().keybar.keys;
-    const preset = keybarPresetFor(keys);
-    const label = t(
-      preset === "default"
-        ? "keybar.presetDefault"
-        : preset === "vi"
-          ? "keybar.presetVi"
-          : "keybar.presetCustom",
-    );
-    return t("keybar.summary", { preset: label, count: keys.length });
-  });
   const summaries = computed<Record<SettingsGroupId, string>>(() => {
     const ai = config().ai;
     return {
@@ -144,7 +177,12 @@ export function SettingsView(props: SettingsViewProps) {
         ai.provider === null
           ? t("settings.summaryAiUnconfigured")
           : aiProviderName(ai.provider),
-      config: configPath(),
+      plugin: t("settings.summaryPlugin"),
+      shortcuts: t("settings.summaryShortcuts"),
+      sync: t("settings.summarySync"),
+      security: t("settings.summarySecurity"),
+      about: t("settings.summaryAbout"),
+      config: configFilePath() ?? t("settings.pathUnavailable"),
     };
   });
 
@@ -314,52 +352,241 @@ function SettingsGroupDetail(props: SettingsGroupDetailProps) {
   const workspace = props.workspace;
   const config = props.config;
   const mobile = isMobilePlatform();
-  const themeLabel = computed(() => t(THEME_KEYS[config().theme]));
-  const scanlinesLabel = computed(() =>
-    config().scanlines ? t("settings.on") : t("settings.off"),
-  );
-  const fontFamily = computed(
-    () => config().fontFamily ?? t("settings.default"),
-  );
-  const fontSize = computed(() =>
-    config().fontSize === null
-      ? t("settings.default")
-      : t("settings.pxValue", { px: config().fontSize ?? 0 }),
-  );
-  const lineHeight = computed(() =>
-    config().lineHeight === null
-      ? t("settings.default")
-      : t("settings.pxValue", { px: config().lineHeight ?? 0 }),
-  );
-  const scrollback = computed(() =>
-    config().scrollback === null
-      ? t("settings.default")
-      : String(config().scrollback ?? ""),
-  );
-  const aiProvider = computed(() => {
-    const provider = config().ai.provider;
-    return provider === null
-      ? t("settings.notConfigured")
-      : aiProviderName(provider);
+
+  // ---- Save feedback (shared by every editable group) ----
+  const saveError = signal("");
+  const saveStatus = signal<"" | "saving" | "saved">("");
+  let savedTimer: ReturnType<typeof setTimeout> | null = null;
+  effect(() => {
+    return () => {
+      if (savedTimer !== null) clearTimeout(savedTimer);
+    };
   });
-  const aiEndpoint = computed(
-    () => config().ai.endpoint ?? t("settings.default"),
+  const save = (patch: ConfigPatch) => {
+    saveError.set("");
+    saveStatus.set("saving");
+    void workspace.saveConfig(patch).then((result) => {
+      if (result.ok) {
+        saveStatus.set("saved");
+        if (savedTimer !== null) clearTimeout(savedTimer);
+        savedTimer = setTimeout(() => {
+          savedTimer = null;
+          saveStatus.set("");
+        }, 1800);
+      } else {
+        saveStatus.set("");
+        saveError.set(
+          t("settings.saveFailed", {
+            error: result.error ?? "unknown error",
+          }),
+        );
+      }
+    });
+  };
+
+  return (
+    <>
+      <If when={props.group() === "appearance"}>
+        <AppearanceGroup config={config} save={save} />
+      </If>
+      <If when={props.group() === "terminal"}>
+        <TerminalGroup
+          config={config}
+          save={save}
+          workspace={workspace}
+          mobile={mobile}
+        />
+      </If>
+      <If when={props.group() === "ai"}>
+        <AiGroup config={config} save={save} />
+      </If>
+      <If when={props.group() === "plugin"}>
+        <PluginGroup workspace={workspace} />
+      </If>
+      <If when={props.group() === "shortcuts"}>
+        <ShortcutsGroup config={config} save={save} />
+      </If>
+      <If when={props.group() === "sync"}>
+        <SyncGroup />
+      </If>
+      <If when={props.group() === "security"}>
+        <SecurityGroup />
+      </If>
+      <If when={props.group() === "about"}>
+        <AboutGroup />
+      </If>
+      <If when={props.group() === "config"}>
+        <SettingGroup
+          title={t("settings.groupConfig")}
+          testID="settings-group-config"
+        >
+          <SettingRow
+            label={t("settings.configPath")}
+            value={configFilePath() ?? t("settings.pathUnavailable")}
+            mono
+            testID="settings-config-path"
+            last
+          />
+        </SettingGroup>
+      </If>
+      <If when={saveError()}>
+        {(message) => (
+          <Text
+            class="text-(length:--text-caption) text-danger"
+            testID="settings-save-error"
+          >
+            {message()}
+          </Text>
+        )}
+      </If>
+      <If when={saveStatus()}>
+        {(status) => (
+          <Text
+            class="text-(length:--text-micro) text-ink-3"
+            testID="settings-save-status"
+          >
+            {status() === "saving" ? t("settings.saving") : t("settings.saved")}
+          </Text>
+        )}
+      </If>
+    </>
   );
-  const aiModel = computed(() => config().ai.model ?? t("settings.default"));
-  const aiGhost = computed(() =>
-    config().ai.ghostCompletion ? t("settings.on") : t("settings.off"),
+}
+
+interface GroupProps {
+  config: Accessor<AppConfig>;
+  save: (patch: ConfigPatch) => void;
+}
+
+function AppearanceGroup(props: GroupProps) {
+  return (
+    <>
+      <SettingGroup
+        title={t("settings.themeFamily")}
+        testID="settings-group-appearance"
+      >
+        <Each of={(["phosphor", "amber", "ice"] as const)} key={(theme) => theme}>
+          {(theme) => (
+            <BaseButton
+              accessibilityLabel={t(THEME_KEYS[theme()])}
+              selected={props.config().theme === theme()}
+              onPress={() =>
+                props.save({ appearance: { theme: theme() } })
+              }
+              testID={`settings-theme-row-${theme()}`}
+              class={`min-h-[56px] flex-row items-center gap-3 border-b border-sep-row px-3 py-2 transition-colors duration-[120ms] focus-visible:ring-2 focus-visible:ring-primary motion-reduce:transition-none ${
+                props.config().theme === theme()
+                  ? "bg-tint"
+                  : "hover:bg-tint active:bg-fill-search"
+              }`}
+            >
+              <View class="h-[30px] w-[72px] shrink-0 flex-row items-center gap-1 rounded-[8px] bg-term px-2">
+                <Text
+                  class={`text-(length:--text-caption) font-bold ${THEME_PREVIEW[theme()].text}`}
+                >
+                  ❯
+                </Text>
+                <Text class="text-(length:--text-caption) text-term-ink-2">
+                  ls
+                </Text>
+                <View
+                  class={`h-[10px] w-[5px] opacity-70 ${THEME_PREVIEW[theme()].bg}`}
+                />
+              </View>
+              <View class="min-w-0 flex-1 flex-col gap-0.5">
+                <Text class="text-(length:--text-caption) font-semibold text-ink-1">
+                  {t(THEME_KEYS[theme()])}
+                </Text>
+                <Text class="text-(length:--text-micro) text-ink-3">
+                  {t(THEME_HINT_KEYS[theme()])}
+                </Text>
+              </View>
+              <If when={props.config().theme === theme()}>
+                <View class="shrink-0 rounded-(--r-chip) border border-sep bg-elevated px-2 py-0.5">
+                  <Text
+                    class="text-(length:--text-micro) text-ink-2"
+                    testID="settings-theme-value"
+                  >
+                    {t(THEME_KEYS[theme()])}
+                  </Text>
+                </View>
+              </If>
+            </BaseButton>
+          )}
+        </Each>
+        <SettingButtonRow
+          label={t("settings.themeImport")}
+          hint={t("settings.themeImportHint")}
+          icon="palette"
+          disabled
+          testID="settings-theme-import"
+          last
+        />
+      </SettingGroup>
+      <SettingGroup
+        title={t("settings.interfaceAppearance")}
+        testID="settings-appearance-interface"
+      >
+        <SettingRow
+          label={t("settings.colorScheme")}
+          hint={t("settings.colorSchemeHint")}
+          testID="settings-color-scheme"
+        >
+          <Segmented<ColorSchemeSetting>
+            value={props.config().colorScheme}
+            accessibilityLabel={t("settings.colorScheme")}
+            options={[
+              {
+                value: "dark",
+                label: t("settings.colorSchemeDark"),
+                testID: "settings-color-scheme-dark",
+              },
+              {
+                value: "light",
+                label: t("settings.colorSchemeLight"),
+                testID: "settings-color-scheme-light",
+              },
+              {
+                value: "system",
+                label: t("settings.colorSchemeSystem"),
+                testID: "settings-color-scheme-system",
+              },
+            ]}
+            onChange={(value) =>
+              props.save({ appearance: { colorScheme: value } })
+            }
+          />
+        </SettingRow>
+        <SettingRow
+          label={t("settings.scanlines")}
+          hint={t("settings.scanlinesHint")}
+          value={props.config().scanlines ? t("settings.on") : t("settings.off")}
+          testID="settings-scanlines"
+          last
+        >
+          <Switch
+            checked={props.config().scanlines}
+            accessibilityLabel={t("settings.scanlines")}
+            testID="settings-scanlines-switch"
+            onChange={(checked) =>
+              props.save({ appearance: { scanlines: checked } })
+            }
+          />
+        </SettingRow>
+      </SettingGroup>
+    </>
   );
-  const aiExplain = computed(() =>
-    config().ai.explain ? t("settings.on") : t("settings.off"),
-  );
-  const aiTimeout = computed(() =>
-    t("settings.msValue", { ms: config().ai.timeoutMs }),
-  );
-  const configPath = computed(
-    () => configFilePath() ?? t("settings.pathUnavailable"),
-  );
+}
+
+interface TerminalGroupProps extends GroupProps {
+  workspace: TerminalWorkspace;
+  mobile: boolean;
+}
+
+function TerminalGroup(props: TerminalGroupProps) {
+  const fontFamilyDraft = signal(props.config().fontFamily ?? "");
   const keybarSummary = computed(() => {
-    const keys = config().keybar.keys;
+    const keys = props.config().keybar.keys;
     const preset = keybarPresetFor(keys);
     const label = t(
       preset === "default"
@@ -370,140 +597,1112 @@ function SettingsGroupDetail(props: SettingsGroupDetailProps) {
     );
     return t("keybar.summary", { preset: label, count: keys.length });
   });
-
+  const applyFontFamily = () => {
+    const raw = fontFamilyDraft().trim();
+    props.save({ terminal: { fontFamily: raw.length === 0 ? null : raw } });
+  };
   return (
     <>
-      <If when={props.group() === "appearance"}>
-        <SettingGroup
-          title={t("settings.groupAppearance")}
-          testID="settings-group-appearance"
+      <SettingGroup
+        title={t("settings.groupTerminal")}
+        testID="settings-group-terminal"
+      >
+        <SettingRow
+          label={t("settings.fontFamily")}
+          hint={t("settings.fontFamilyHint")}
+          testID="settings-font-family"
         >
-          <SettingRow
-            label={t("settings.theme")}
-            value={themeLabel()}
-            testID="settings-theme"
-          />
-          <SettingRow
-            label={t("settings.scanlines")}
-            value={scanlinesLabel()}
-            testID="settings-scanlines"
-            last
-          />
-        </SettingGroup>
-      </If>
-      <If when={props.group() === "terminal"}>
-        <SettingGroup
-          title={t("settings.groupTerminal")}
-          testID="settings-group-terminal"
+          <View class="w-[200px] flex-row items-center gap-2">
+            <TextField
+              value={fontFamilyDraft()}
+              placeholder={t("settings.default")}
+              accessibilityLabel={t("settings.fontFamily")}
+              testID="settings-font-family-input"
+              onChange={(value) => fontFamilyDraft.set(value)}
+              onSubmit={applyFontFamily}
+              class="min-w-0 flex-1"
+            />
+            <Button
+              label={t("settings.apply")}
+              size="sm"
+              variant="secondary"
+              testID="settings-font-family-apply"
+              onPress={applyFontFamily}
+            />
+          </View>
+        </SettingRow>
+        <SettingRow
+          label={t("settings.fontSize")}
+          hint={t("settings.fontSizeHint")}
+          testID="settings-font-size"
         >
-          <SettingRow
-            label={t("settings.fontFamily")}
-            value={fontFamily()}
-            mono
-            testID="settings-font-family"
-          />
-          <SettingRow
-            label={t("settings.fontSize")}
-            value={fontSize()}
-            testID="settings-font-size"
-          />
-          <SettingRow
-            label={t("settings.lineHeight")}
-            value={lineHeight()}
-            testID="settings-line-height"
-          />
-          <SettingRow
-            label={t("settings.scrollback")}
-            value={scrollback()}
-            testID="settings-scrollback"
-          />
-          <If
-            when={mobile}
-            else={
-              <SettingRow
-                label={t("settings.keybar")}
-                value={keybarSummary()}
-                testID="settings-keybar"
-                last
-              />
+          <Select
+            value={
+              props.config().fontSize === null
+                ? "default"
+                : String(props.config().fontSize)
             }
-          >
-            <BaseButton
-              accessibilityLabel={t("settings.keybar")}
-              onPress={() => workspace.openKeybarEditor("settings")}
-              testID="settings-keybar-row"
-              class="min-h-[56px] flex-row items-center gap-3 px-3 py-2 hover:bg-tint active:bg-fill-search transition-colors duration-[120ms] focus-visible:ring-2 focus-visible:ring-primary motion-reduce:transition-none"
-            >
-              <Text
-                class="shrink-0 text-(length:--text-caption) text-ink-2"
-                style={{ width: 136 }}
-              >
-                {t("settings.keybar")}
-              </Text>
-              <Text
-                class="min-w-0 flex-1 truncate text-(length:--text-caption) text-ink-1"
-                style={{ minWidth: 0 }}
-                testID="settings-keybar-row-value"
-              >
-                {keybarSummary()}
-              </Text>
-              <Icon name="chevron-right" size={14} tone="ink-3" />
-            </BaseButton>
-          </If>
-        </SettingGroup>
-      </If>
-      <If when={props.group() === "ai"}>
-        <SettingGroup title={t("settings.groupAi")} testID="settings-group-ai">
-          <SettingRow
-            label={t("settings.aiProvider")}
-            value={aiProvider()}
-            testID="settings-ai-provider"
+            accessibilityLabel={t("settings.fontSize")}
+            testID="settings-font-size-select"
+            valueTestID="settings-font-size-value"
+            options={[
+              { value: "default", title: t("settings.default") },
+              ...FONT_SIZE_OPTIONS.map((px) => ({
+                value: String(px),
+                title: t("settings.pxValue", { px }),
+              })),
+            ]}
+            onChange={(value) =>
+              props.save({
+                terminal: {
+                  fontSize: value === "default" ? null : Number(value),
+                },
+              })
+            }
           />
-          <SettingRow
-            label={t("settings.aiEndpoint")}
-            value={aiEndpoint()}
-            mono
-            testID="settings-ai-endpoint"
-          />
-          <SettingRow
-            label={t("settings.aiModel")}
-            value={aiModel()}
-            mono
-            testID="settings-ai-model"
-          />
-          <SettingRow
-            label={t("settings.aiGhost")}
-            value={aiGhost()}
-            testID="settings-ai-ghost"
-          />
-          <SettingRow
-            label={t("settings.aiExplain")}
-            value={aiExplain()}
-            testID="settings-ai-explain"
-          />
-          <SettingRow
-            label={t("settings.aiTimeout")}
-            value={aiTimeout()}
-            testID="settings-ai-timeout"
-            last
-          />
-        </SettingGroup>
-      </If>
-      <If when={props.group() === "config"}>
-        <SettingGroup
-          title={t("settings.groupConfig")}
-          testID="settings-group-config"
+        </SettingRow>
+        <SettingRow
+          label={t("settings.lineHeight")}
+          hint={t("settings.lineHeightHint")}
+          testID="settings-line-height"
         >
+          <Select
+            value={
+              props.config().lineHeight === null
+                ? "default"
+                : String(props.config().lineHeight)
+            }
+            accessibilityLabel={t("settings.lineHeight")}
+            testID="settings-line-height-select"
+            valueTestID="settings-line-height-value"
+            options={[
+              { value: "default", title: t("settings.default") },
+              ...LINE_HEIGHT_OPTIONS.map((px) => ({
+                value: String(px),
+                title: t("settings.pxValue", { px }),
+              })),
+            ]}
+            onChange={(value) =>
+              props.save({
+                terminal: {
+                  lineHeight: value === "default" ? null : Number(value),
+                },
+              })
+            }
+          />
+        </SettingRow>
+        <SettingRow
+          label={t("settings.scrollback")}
+          hint={t("settings.scrollbackHint")}
+          testID="settings-scrollback"
+        >
+          <Select
+            value={
+              props.config().scrollback === null
+                ? "default"
+                : String(props.config().scrollback)
+            }
+            accessibilityLabel={t("settings.scrollback")}
+            testID="settings-scrollback-select"
+            valueTestID="settings-scrollback-value"
+            options={[
+              { value: "default", title: t("settings.default") },
+              ...SCROLLBACK_OPTIONS.map((lines) => ({
+                value: String(lines),
+                title: t("settings.linesValue", { lines: groupedNumber(lines) }),
+              })),
+            ]}
+            onChange={(value) =>
+              props.save({
+                terminal: {
+                  scrollback: value === "default" ? null : Number(value),
+                },
+              })
+            }
+          />
+        </SettingRow>
+        <If
+          when={props.mobile}
+          else={
+            <SettingRow
+              label={t("settings.keybar")}
+              value={keybarSummary()}
+              testID="settings-keybar"
+              last
+            />
+          }
+        >
+          <BaseButton
+            accessibilityLabel={t("settings.keybar")}
+            onPress={() => props.workspace.openKeybarEditor("settings")}
+            testID="settings-keybar-row"
+            class="min-h-[56px] flex-row items-center gap-3 px-3 py-2 hover:bg-tint active:bg-fill-search transition-colors duration-[120ms] focus-visible:ring-2 focus-visible:ring-primary motion-reduce:transition-none"
+          >
+            <Text
+              class="shrink-0 text-(length:--text-caption) text-ink-2"
+              style={{ width: 136 }}
+            >
+              {t("settings.keybar")}
+            </Text>
+            <Text
+              class="min-w-0 flex-1 truncate text-(length:--text-caption) text-ink-1"
+              style={{ minWidth: 0 }}
+              testID="settings-keybar-row-value"
+            >
+              {keybarSummary()}
+            </Text>
+            <Icon name="chevron-right" size={14} tone="ink-3" />
+          </BaseButton>
+        </If>
+      </SettingGroup>
+      <SettingGroup
+        title={t("settings.cursorAndScroll")}
+        testID="settings-terminal-cursor"
+      >
+        <SettingRow
+          label={t("settings.cursorStyle")}
+          hint={t("settings.cursorStyleHint")}
+          testID="settings-cursor-style"
+          last
+        >
+          <Segmented<CursorStyleSetting>
+            value={props.config().cursorStyle}
+            accessibilityLabel={t("settings.cursorStyle")}
+            options={[
+              {
+                value: "block",
+                label: t("settings.cursorBlock"),
+                testID: "settings-cursor-style-block",
+              },
+              {
+                value: "bar",
+                label: t("settings.cursorBar"),
+                testID: "settings-cursor-style-bar",
+              },
+              {
+                value: "underline",
+                label: t("settings.cursorUnderline"),
+                testID: "settings-cursor-style-underline",
+              },
+            ]}
+            onChange={(value) =>
+              props.save({ terminal: { cursorStyle: value } })
+            }
+          />
+        </SettingRow>
+      </SettingGroup>
+      <SettingGroup title={t("settings.mouse")} testID="settings-terminal-mouse">
+        <SettingRow
+          label={t("settings.copyOnSelect")}
+          hint={t("settings.copyOnSelectHint")}
+          value={props.config().copyOnSelect ? t("settings.on") : t("settings.off")}
+          testID="settings-copy-on-select"
+        >
+          <Switch
+            checked={props.config().copyOnSelect}
+            accessibilityLabel={t("settings.copyOnSelect")}
+            testID="settings-copy-on-select-switch"
+            onChange={(checked) =>
+              props.save({ terminal: { copyOnSelect: checked } })
+            }
+          />
+        </SettingRow>
+        <SettingRow
+          label={t("settings.rightClickPaste")}
+          hint={t("settings.rightClickPasteHint")}
+          value={
+            props.config().rightClickPaste ? t("settings.on") : t("settings.off")
+          }
+          testID="settings-right-click-paste"
+          last
+        >
+          <Switch
+            checked={props.config().rightClickPaste}
+            accessibilityLabel={t("settings.rightClickPaste")}
+            testID="settings-right-click-paste-switch"
+            onChange={(checked) =>
+              props.save({ terminal: { rightClickPaste: checked } })
+            }
+          />
+        </SettingRow>
+      </SettingGroup>
+      <SettingGroup
+        title={t("settings.sessionStart")}
+        testID="settings-terminal-session"
+      >
+        <SettingRow
+          label={t("settings.shell")}
+          hint={t("settings.shellHint")}
+          testID="settings-shell"
+        >
+          <Select
+            value={props.config().shell ?? "default"}
+            accessibilityLabel={t("settings.shell")}
+            testID="settings-shell-select"
+            valueTestID="settings-shell-value"
+            options={[
+              { value: "default", title: t("settings.default") },
+              ...shellCandidates().map((program) => ({
+                value: program,
+                title: program,
+              })),
+            ]}
+            onChange={(value) =>
+              props.save({
+                terminal: { shell: value === "default" ? null : value },
+              })
+            }
+          />
+        </SettingRow>
+        <SettingRow
+          label={t("settings.sessionNote")}
+          testID="settings-session-note"
+          last
+        />
+      </SettingGroup>
+    </>
+  );
+}
+
+function AiGroup(props: GroupProps) {
+  const initial = props.config().ai;
+  const providerDraft = signal(initial.provider ?? "none");
+  const endpointDraft = signal(initial.endpoint ?? "");
+  const modelDraft = signal(initial.model ?? "");
+  const keyEnvDraft = signal(initial.apiKeyEnv ?? "none");
+  const ghostDraft = signal(initial.ghostCompletion);
+  const explainDraft = signal(initial.explain);
+  const timeoutDraft = signal(String(initial.timeoutMs));
+  const aiError = signal("");
+  const saveAi = () => {
+    aiError.set("");
+    const provider: AiProviderKind | null =
+      AI_PROVIDER_KINDS.find((kind) => kind === providerDraft()) ?? null;
+    const endpoint = endpointDraft().trim();
+    const model = modelDraft().trim();
+    const env = keyEnvDraft();
+    const timeout = Number(timeoutDraft());
+    const ai: AiConfig = {
+      provider,
+      endpoint: endpoint.length === 0 ? null : endpoint,
+      model: model.length === 0 ? null : model,
+      apiKeyEnv: env === "none" ? null : env,
+      ghostCompletion: ghostDraft(),
+      explain: explainDraft(),
+      timeoutMs: Number.isFinite(timeout) ? timeout : 10000,
+    };
+    const invalid = validateAiConfig(ai);
+    if (invalid !== null) {
+      aiError.set(t("settings.aiInvalid", { error: invalid }));
+      return;
+    }
+    props.save({ ai });
+  };
+  return (
+    <>
+      <If when={props.config().ai.provider === null}>
+        <GuideBanner text={t("settings.aiGuide")} testID="settings-ai-guide" />
+      </If>
+      <SettingGroup title={t("settings.groupAi")} testID="settings-group-ai">
+        <SettingRow
+          label={t("settings.aiProvider")}
+          hint={t("settings.aiProviderHint")}
+          testID="settings-ai-provider"
+        >
+          <Select
+            value={providerDraft()}
+            accessibilityLabel={t("settings.aiProvider")}
+            testID="settings-ai-provider-select"
+            valueTestID="settings-ai-provider-value"
+            options={[
+              { value: "none", title: t("settings.notConfigured") },
+              ...AI_PROVIDER_KINDS.map((kind) => ({
+                value: kind,
+                title: aiProviderName(kind),
+              })),
+            ]}
+            onChange={(value) => {
+              providerDraft.set(value);
+              aiError.set("");
+              const kind = AI_PROVIDER_KINDS.find((entry) => entry === value);
+              if (kind === undefined) {
+                endpointDraft.set("");
+                modelDraft.set("");
+                keyEnvDraft.set("none");
+              } else if (!AI_KEY_ENV_BY_PROVIDER[kind].includes(keyEnvDraft())) {
+                keyEnvDraft.set("none");
+              }
+            }}
+          />
+        </SettingRow>
+        <SettingRow
+          label={t("settings.aiEndpoint")}
+          hint={t("settings.aiEndpointHint")}
+          testID="settings-ai-endpoint"
+        >
+          <View class="w-[240px]">
+            <TextField
+              value={endpointDraft()}
+              placeholder={AI_DEFAULT_PLACEHOLDER(providerDraft())}
+              accessibilityLabel={t("settings.aiEndpoint")}
+              testID="settings-ai-endpoint-input"
+              onChange={(value) => {
+                endpointDraft.set(value);
+                aiError.set("");
+              }}
+            />
+          </View>
+        </SettingRow>
+        <SettingRow
+          label={t("settings.aiModel")}
+          hint={t("settings.aiModelHint")}
+          testID="settings-ai-model"
+        >
+          <View class="w-[240px]">
+            <TextField
+              value={modelDraft()}
+              placeholder={t("settings.default")}
+              accessibilityLabel={t("settings.aiModel")}
+              testID="settings-ai-model-input"
+              onChange={(value) => {
+                modelDraft.set(value);
+                aiError.set("");
+              }}
+            />
+          </View>
+        </SettingRow>
+        <SettingRow
+          label={t("settings.aiKeyEnv")}
+          hint={t("settings.aiKeyEnvHint")}
+          testID="settings-ai-key-env"
+        >
+          <Select
+            value={keyEnvDraft()}
+            accessibilityLabel={t("settings.aiKeyEnv")}
+            testID="settings-ai-key-env-select"
+            valueTestID="settings-ai-key-env-value"
+            options={[
+              { value: "none", title: t("settings.notSet") },
+              ...AI_KEY_ENV_NAMES_FOR(providerDraft()).map((name) => ({
+                value: name,
+                title: name,
+              })),
+            ]}
+            onChange={(value) => {
+              keyEnvDraft.set(value);
+              aiError.set("");
+            }}
+          />
+        </SettingRow>
+        <SettingRow
+          label={t("settings.aiGhost")}
+          hint={t("settings.aiGhostHint")}
+          value={ghostDraft() ? t("settings.on") : t("settings.off")}
+          testID="settings-ai-ghost"
+        >
+          <Switch
+            checked={ghostDraft()}
+            accessibilityLabel={t("settings.aiGhost")}
+            testID="settings-ai-ghost-switch"
+            onChange={(checked) => {
+              ghostDraft.set(checked);
+              aiError.set("");
+            }}
+          />
+        </SettingRow>
+        <SettingRow
+          label={t("settings.aiExplain")}
+          hint={t("settings.aiExplainHint")}
+          value={explainDraft() ? t("settings.on") : t("settings.off")}
+          testID="settings-ai-explain"
+        >
+          <Switch
+            checked={explainDraft()}
+            accessibilityLabel={t("settings.aiExplain")}
+            testID="settings-ai-explain-switch"
+            onChange={(checked) => {
+              explainDraft.set(checked);
+              aiError.set("");
+            }}
+          />
+        </SettingRow>
+        <SettingRow
+          label={t("settings.aiTimeout")}
+          hint={t("settings.aiTimeoutHint")}
+          testID="settings-ai-timeout"
+          last
+        >
+          <Select
+            value={timeoutDraft()}
+            accessibilityLabel={t("settings.aiTimeout")}
+            testID="settings-ai-timeout-select"
+            valueTestID="settings-ai-timeout-value"
+            options={AI_TIMEOUT_OPTIONS.map((ms) => ({
+              value: String(ms),
+              title: t("settings.msValue", { ms }),
+            }))}
+            onChange={(value) => {
+              timeoutDraft.set(value);
+              aiError.set("");
+            }}
+          />
+        </SettingRow>
+      </SettingGroup>
+      <View class="flex-row items-center gap-3">
+        <Button
+          label={t("settings.aiSave")}
+          size="sm"
+          variant="primary"
+          testID="settings-ai-save"
+          onPress={saveAi}
+        />
+        <If when={aiError()}>
+          {(message) => (
+            <Text
+              class="min-w-0 flex-1 text-(length:--text-caption) text-danger"
+              testID="settings-ai-error"
+            >
+              {message()}
+            </Text>
+          )}
+        </If>
+      </View>
+    </>
+  );
+}
+
+function PluginGroup(props: { workspace: TerminalWorkspace }) {
+  const pluginRows = computed(() => {
+    const snapshot = props.workspace.plugins.kernel.snapshot();
+    return snapshot.owners.map((owner) => ({
+      id: owner.id,
+      trusted: owner.trusted,
+      commands: snapshot.commands.filter((c) => c.owner === owner.id).length,
+      ui: snapshot.ui.filter((entry) => entry.owner === owner.id).length,
+      diagnostics: props.workspace.plugins.kernel.diagnostics(owner.id).length,
+    }));
+  });
+  return (
+    <>
+      <GuideBanner
+        text={t("settings.pluginGuide")}
+        testID="settings-plugin-guide"
+      />
+      <SettingGroup
+        title={t("settings.groupPlugin")}
+        testID="settings-group-plugin"
+      >
+        <If when={pluginRows().length === 0}>
           <SettingRow
-            label={t("settings.configPath")}
-            value={configPath()}
-            mono
-            testID="settings-config-path"
+            label={t("settings.pluginEmpty")}
+            testID="settings-plugin-empty"
             last
           />
-        </SettingGroup>
-      </If>
+        </If>
+        <Each of={pluginRows()} key={(row) => row.id}>
+          {(row, index) => (
+            <SettingRow
+              label={row().id}
+              value={t("settings.pluginCounts", {
+                commands: row().commands,
+                ui: row().ui,
+                diagnostics: row().diagnostics,
+              })}
+              testID={`settings-plugin-owner-${row().id}`}
+              last={index() === pluginRows().length - 1}
+            />
+          )}
+        </Each>
+      </SettingGroup>
     </>
+  );
+}
+
+function ShortcutsGroup(props: GroupProps) {
+  const shortcutError = signal("");
+  const recordShortcut = (id: ShortcutActionId, raw: string) => {
+    shortcutError.set("");
+    const current = props.config().shortcuts;
+    if (raw === "") {
+      const next = { ...current };
+      delete next[id];
+      props.save({ shortcuts: next });
+      return;
+    }
+    const validation = validateKeystroke(raw);
+    if (!validation.ok) {
+      shortcutError.set(
+        t("settings.shortcutInvalid", { error: validation.error }),
+      );
+      return;
+    }
+    const canonical = validation.value;
+    const apple = appleKeysForPlatform();
+    const reserved = isReservedKeystroke(canonical, apple);
+    if (reserved !== null) {
+      shortcutError.set(t("settings.shortcutReserved", { reason: reserved }));
+      return;
+    }
+    const conflictId = shortcutConflict(current, id, canonical, apple);
+    if (conflictId !== null) {
+      shortcutError.set(
+        t("settings.shortcutConflict", {
+          action: t(shortcutTitleKey(conflictId) as TranslationKey),
+          key: keymap.label(resolveShortcut(current, conflictId)),
+        }),
+      );
+      return;
+    }
+    const def = SHORTCUT_DEFS.find((entry) => entry.id === id);
+    const defNormalized = def ? normalizeKeystroke(def.defaultKey) : null;
+    const next = { ...current };
+    if (defNormalized !== null && canonical === defNormalized) {
+      delete next[id];
+    } else {
+      next[id] = canonical;
+    }
+    props.save({ shortcuts: next });
+  };
+  return (
+    <>
+      <GuideBanner
+        text={t("settings.shortcutHint")}
+        testID="settings-shortcuts-guide"
+      />
+      <SettingGroup
+        title={t("settings.shortcutsGlobal")}
+        testID="settings-shortcuts-global"
+      >
+        <Each of={SHORTCUT_DEFS} key={(def) => def.id}>
+          {(def, index) => (
+            <SettingRow
+              label={t(def().titleKey as TranslationKey)}
+              testID={`settings-shortcut-row-${def().id}`}
+              last={index() === SHORTCUT_DEFS.length - 1}
+            >
+              <ShortcutInput
+                value={resolveShortcut(props.config().shortcuts, def().id)}
+                accessibilityLabel={t(def().titleKey as TranslationKey)}
+                testID={`settings-shortcut-${def().id}`}
+                onChange={(value) => recordShortcut(def().id, value)}
+              />
+            </SettingRow>
+          )}
+        </Each>
+      </SettingGroup>
+      <If when={shortcutError()}>
+        {(message) => (
+          <Text
+            class="text-(length:--text-caption) text-danger"
+            testID="settings-shortcut-error"
+          >
+            {message()}
+          </Text>
+        )}
+      </If>
+      <SettingGroup
+        title={t("settings.shortcutsSession")}
+        testID="settings-shortcuts-session"
+      >
+        <SettingRow
+          label={t("settings.shortcutAcceptGhost")}
+          testID="settings-shortcut-accept-ghost"
+        >
+          <Kbd
+            label={keymap.label("tab")}
+            testID="settings-shortcut-accept-ghost-value"
+          />
+        </SettingRow>
+        <SettingRow
+          label={t("settings.shortcutDismissGhost")}
+          testID="settings-shortcut-dismiss-ghost"
+        >
+          <Kbd
+            label={keymap.label("escape")}
+            testID="settings-shortcut-dismiss-ghost-value"
+          />
+        </SettingRow>
+        <SettingRow
+          label={t("settings.shortcutEscape")}
+          testID="settings-shortcut-escape"
+          last
+        >
+          <Kbd
+            label={keymap.label("escape")}
+            testID="settings-shortcut-escape-value"
+          />
+        </SettingRow>
+      </SettingGroup>
+      <Text
+        class="text-(length:--text-caption) text-ink-3"
+        testID="settings-shortcut-note"
+      >
+        {t("settings.shortcutNote")}
+      </Text>
+    </>
+  );
+}
+
+function SyncGroup() {
+  return (
+    <>
+      <GuideBanner text={t("settings.syncGuide")} testID="settings-sync-guide" />
+      <SettingGroup
+        title={t("settings.syncServer")}
+        testID="settings-sync-server-group"
+      >
+        <SettingRow
+          label={t("settings.syncServer")}
+          hint={t("settings.syncServerHint")}
+          value={t("settings.notConfigured")}
+          icon="server"
+          testID="settings-sync-endpoint"
+        />
+        <SettingRow
+          label={t("settings.syncE2ee")}
+          hint={t("settings.syncE2eeHint")}
+          value={t("settings.alwaysOn")}
+          icon="info"
+          testID="settings-sync-e2ee"
+          last
+        />
+      </SettingGroup>
+      <SettingGroup title={t("settings.syncScope")} testID="settings-sync-scope">
+        <SettingRow
+          label={t("settings.syncHosts")}
+          hint={t("settings.syncHostsHint")}
+          value={t("settings.on")}
+          testID="settings-sync-hosts"
+        >
+          <Switch
+            checked
+            disabled
+            accessibilityLabel={t("settings.syncHosts")}
+            testID="settings-sync-hosts-switch"
+          />
+        </SettingRow>
+        <SettingRow
+          label={t("settings.syncVault")}
+          hint={t("settings.syncVaultHint")}
+          value={t("settings.on")}
+          testID="settings-sync-vault"
+        >
+          <Switch
+            checked
+            disabled
+            accessibilityLabel={t("settings.syncVault")}
+            testID="settings-sync-vault-switch"
+          />
+        </SettingRow>
+        <SettingRow
+          label={t("settings.syncSettings")}
+          hint={t("settings.syncSettingsHint")}
+          value={t("settings.on")}
+          testID="settings-sync-settings"
+        >
+          <Switch
+            checked
+            disabled
+            accessibilityLabel={t("settings.syncSettings")}
+            testID="settings-sync-settings-switch"
+          />
+        </SettingRow>
+        <SettingRow
+          label={t("settings.syncSnippets")}
+          hint={t("settings.syncSnippetsHint")}
+          value={t("settings.on")}
+          testID="settings-sync-snippets"
+          last
+        >
+          <Switch
+            checked
+            disabled
+            accessibilityLabel={t("settings.syncSnippets")}
+            testID="settings-sync-snippets-switch"
+          />
+        </SettingRow>
+      </SettingGroup>
+      <Text
+        class="text-(length:--text-caption) text-ink-3"
+        testID="settings-sync-red-line"
+      >
+        {t("settings.syncRedLine")}
+      </Text>
+      <SettingGroup
+        title={t("settings.syncDevices")}
+        testID="settings-sync-devices-group"
+      >
+        <SettingButtonRow
+          label={t("settings.syncDevicesRow")}
+          hint={t("settings.syncDevicesHint")}
+          value={t("settings.deviceCountOne")}
+          valueTestID="settings-sync-devices-value"
+          disabled
+          chevron
+          testID="settings-sync-devices-row"
+        />
+        <SettingRow
+          label={t("settings.syncConflict")}
+          hint={t("settings.syncConflictHint")}
+          testID="settings-sync-conflict"
+          last
+        >
+          <Segmented<"keep_both" | "newest">
+            value="keep_both"
+            disabled
+            accessibilityLabel={t("settings.syncConflict")}
+            options={[
+              {
+                value: "keep_both",
+                label: t("settings.syncKeepBoth"),
+                testID: "settings-sync-conflict-keep_both",
+              },
+              {
+                value: "newest",
+                label: t("settings.syncNewest"),
+                testID: "settings-sync-conflict-newest",
+              },
+            ]}
+          />
+        </SettingRow>
+      </SettingGroup>
+    </>
+  );
+}
+
+function SecurityGroup() {
+  return (
+    <>
+      <GuideBanner
+        text={t("settings.securityGuide")}
+        testID="settings-security-guide"
+      />
+      <SettingGroup title={t("settings.appLock")} testID="settings-security-lock">
+        <SettingRow
+          label={t("settings.biometricLock")}
+          hint={t("settings.biometricLockHint")}
+          value={t("settings.off")}
+          icon="key"
+          testID="settings-security-biometric"
+        >
+          <Switch
+            checked={false}
+            disabled
+            accessibilityLabel={t("settings.biometricLock")}
+            testID="settings-security-biometric-switch"
+          />
+        </SettingRow>
+        <SettingRow
+          label={t("settings.autoLock")}
+          hint={t("settings.autoLockHint")}
+          icon="clock"
+          testID="settings-security-auto-lock"
+        >
+          <Segmented<"off" | "1m" | "5m">
+            value="1m"
+            disabled
+            accessibilityLabel={t("settings.autoLock")}
+            options={[
+              {
+                value: "off",
+                label: t("settings.off"),
+                testID: "settings-security-auto-lock-off",
+              },
+              {
+                value: "1m",
+                label: t("settings.autoLock1m"),
+                testID: "settings-security-auto-lock-1m",
+              },
+              {
+                value: "5m",
+                label: t("settings.autoLock5m"),
+                testID: "settings-security-auto-lock-5m",
+              },
+            ]}
+          />
+        </SettingRow>
+        <SettingRow
+          label={t("settings.passphrase")}
+          hint={t("settings.passphraseHint")}
+          value={t("settings.notSet")}
+          icon="key"
+          testID="settings-security-passphrase"
+          last
+        />
+      </SettingGroup>
+      <SettingGroup
+        title={t("settings.afterLock")}
+        testID="settings-security-afterlock"
+      >
+        <SettingRow
+          label={t("settings.hideBlocks")}
+          hint={t("settings.hideBlocksHint")}
+          value={t("settings.on")}
+          icon="doc"
+          testID="settings-security-hide-blocks"
+        >
+          <Switch
+            checked
+            disabled
+            accessibilityLabel={t("settings.hideBlocks")}
+            testID="settings-security-hide-blocks-switch"
+          />
+        </SettingRow>
+        <SettingRow
+          label={t("settings.redactNotifications")}
+          hint={t("settings.redactNotificationsHint")}
+          value={t("settings.on")}
+          icon="info"
+          testID="settings-security-redact-notifications"
+          last
+        >
+          <Switch
+            checked
+            disabled
+            accessibilityLabel={t("settings.redactNotifications")}
+            testID="settings-security-redact-notifications-switch"
+          />
+        </SettingRow>
+      </SettingGroup>
+    </>
+  );
+}
+
+function AboutGroup() {
+  const info = appInfo();
+  const versionText = t("settings.aboutVersionBuild", {
+    version: info.version ?? "0.0.0",
+    build: info.build ?? 0,
+  });
+  const updateStatus = signal("");
+  const updateBusy = signal(false);
+  const actionStatus = signal("");
+  const checkUpdates = () => {
+    updateStatus.set("");
+    updateBusy.set(true);
+    void checkForUpdate()
+      .then((update) => {
+        updateStatus.set(
+          update === null
+            ? t("settings.upToDate")
+            : t("settings.updateAvailable", { version: update.version }),
+        );
+      })
+      .catch((cause: unknown) => {
+        updateStatus.set(
+          t("settings.updateFailed", { error: errorText(cause) }),
+        );
+      })
+      .finally(() => updateBusy.set(false));
+  };
+  const openRepo = () => {
+    actionStatus.set("");
+    void openUrl("https://github.com/scanline/scanline")
+      .then((result) => {
+        if (!result.opened) {
+          actionStatus.set(t("settings.openFailed", { error: "no handler" }));
+        }
+      })
+      .catch((cause: unknown) => {
+        actionStatus.set(t("settings.openFailed", { error: errorText(cause) }));
+      });
+  };
+  const openConfigDir = () => {
+    actionStatus.set("");
+    const dir = process.dataDir;
+    if (dir === null || dir.length === 0) {
+      actionStatus.set(t("settings.pathUnavailable"));
+      return;
+    }
+    void openPath(dir).catch((cause: unknown) => {
+      actionStatus.set(t("settings.openFailed", { error: errorText(cause) }));
+    });
+  };
+  return (
+    <>
+      <View
+        class="flex-row items-center gap-3 rounded-(--r-input) border border-sep bg-card p-4"
+        testID="settings-about-brand"
+      >
+        <View class="h-[56px] w-[56px] shrink-0 items-center justify-center rounded-[14px] bg-brand-tint">
+          <Text
+            class="font-mono text-brand"
+            style={{ fontSize: 26, fontWeight: 800 }}
+          >
+            ❯
+          </Text>
+        </View>
+        <View class="min-w-0 flex-1 flex-col gap-1">
+          <View class="flex-row items-center gap-2">
+            <Text
+              class="font-bold text-ink-title"
+              style={{ fontSize: 20, fontWeight: 800 }}
+            >
+              Scanline
+            </Text>
+            <View class="shrink-0 rounded-(--r-chip) border border-sep bg-elevated px-2 py-0.5">
+              <Text
+                class="text-(length:--text-micro) text-ink-2"
+                testID="settings-about-version"
+              >
+                {versionText}
+              </Text>
+            </View>
+          </View>
+          <Text class="text-(length:--text-caption) text-ink-3">
+            {t("settings.aboutTagline")}
+          </Text>
+        </View>
+      </View>
+      <SettingGroup
+        title={t("settings.aboutUpdates")}
+        testID="settings-about-updates"
+      >
+        <SettingRow
+          label={t("settings.checkUpdates")}
+          hint={t("settings.checkUpdatesHint")}
+          testID="settings-about-check-update"
+          last
+        >
+          <Button
+            label={t("settings.check")}
+            size="sm"
+            variant="secondary"
+            busy={updateBusy()}
+            testID="settings-about-check-update-button"
+            onPress={checkUpdates}
+          />
+        </SettingRow>
+        <If when={updateStatus()}>
+          {(message) => (
+            <StatusLine
+              text={message()}
+              testID="settings-about-update-status"
+            />
+          )}
+        </If>
+      </SettingGroup>
+      <SettingGroup
+        title={t("settings.aboutOpenSource")}
+        testID="settings-about-open-source"
+      >
+        <SettingButtonRow
+          label={t("settings.sourceRepo")}
+          value="github.com/scanline/scanline"
+          valueTestID="settings-about-repo-value"
+          chevron
+          testID="settings-about-repo"
+          onPress={openRepo}
+        />
+        <SettingRow
+          label={t("settings.license")}
+          value="MIT"
+          mono
+          testID="settings-about-license"
+        />
+        <SettingRow
+          label={t("settings.credits")}
+          value="nsh · portable-pty · IronRDP · Phosphor CRT theme family"
+          testID="settings-about-credits"
+          last
+        />
+      </SettingGroup>
+      <SettingGroup
+        title={t("settings.diagnostics")}
+        testID="settings-about-diagnostics"
+      >
+        <SettingButtonRow
+          label={t("settings.openConfigDir")}
+          hint={t("settings.openConfigDirHint")}
+          value={configFilePath() ?? t("settings.pathUnavailable")}
+          valueTestID="settings-about-open-config-value"
+          mono
+          icon="folder"
+          chevron
+          testID="settings-about-open-config"
+          onPress={openConfigDir}
+        />
+        <SettingRow
+          label={t("settings.exportLogsNote")}
+          testID="settings-about-export-note"
+          last
+        />
+        <If when={actionStatus()}>
+          {(message) => (
+            <StatusLine
+              text={message()}
+              testID="settings-about-action-status"
+            />
+          )}
+        </If>
+      </SettingGroup>
+    </>
+  );
+}
+
+/** Default endpoint for the drafted provider, or the Default label. */
+function AI_DEFAULT_PLACEHOLDER(provider: string): string {
+  const kind = AI_PROVIDER_KINDS.find((entry) => entry === provider);
+  return kind === undefined ? t("settings.default") : AI_DEFAULT_ENDPOINTS[kind];
+}
+
+/** Key-variable candidates for the AI draft provider. */
+function AI_KEY_ENV_NAMES_FOR(provider: string): readonly string[] {
+  const kind = AI_PROVIDER_KINDS.find((entry) => entry === provider);
+  if (kind === undefined) return [];
+  return AI_KEY_ENV_BY_PROVIDER[kind];
+}
+
+interface GuideBannerProps {
+  text: string;
+  testID: string;
+}
+
+/** Prototype `.guide` banner: brand-tinted explanatory callout. */
+function GuideBanner(props: GuideBannerProps) {
+  return (
+    <View
+      class="rounded-(--r-input) border border-brand bg-brand-tint px-3.5 py-3"
+      testID={props.testID}
+    >
+      <Text class="text-(length:--text-caption) text-ink-2">{props.text}</Text>
+    </View>
+  );
+}
+
+interface StatusLineProps {
+  text: string;
+  testID: string;
+}
+
+function StatusLine(props: StatusLineProps) {
+  return (
+    <View class="border-t border-sep-row px-3 py-2">
+      <Text
+        class="text-(length:--text-caption) text-ink-2"
+        testID={props.testID}
+      >
+        {props.text}
+      </Text>
+    </View>
+  );
+}
+
+interface KbdProps {
+  label: string;
+  testID: string;
+}
+
+function Kbd(props: KbdProps) {
+  return (
+    <View class="inline-flex h-[24px] items-center justify-center rounded-[6px] border border-sep bg-fill-input px-2">
+      <Text
+        class="font-mono text-(length:--text-caption) font-semibold text-ink-1"
+        testID={props.testID}
+      >
+        {props.label}
+      </Text>
+    </View>
   );
 }
 
@@ -531,31 +1730,126 @@ function SettingGroup(props: SettingGroupProps) {
 
 interface SettingRowProps {
   label: string;
-  value: string;
+  hint?: string;
+  value?: string;
   testID: string;
+  icon?: IconName;
   mono?: boolean;
   last?: boolean;
+  children?: JSX.Element;
 }
 
 function SettingRow(props: SettingRowProps) {
+  const stacked =
+    props.hint !== undefined ||
+    props.children !== undefined ||
+    props.value === undefined;
   return (
     <View
-      class={`flex-row items-center gap-3 px-3 py-2 ${props.last ? "" : "border-b border-sep-row"}`}
+      class={`min-h-[42px] flex-row items-center gap-3 px-3 py-2 ${
+        props.last ? "" : "border-b border-sep-row"
+      }`}
       testID={props.testID}
     >
-      <Text
-        class="shrink-0 text-(length:--text-caption) text-ink-2"
-        style={{ width: 136 }}
+      <If when={props.icon}>
+        {(name) => <Icon name={name()} size={16} tone="ink-3" />}
+      </If>
+      <View
+        class={`flex-col gap-0.5 ${
+          stacked ? "min-w-0 flex-1" : "shrink-0"
+        }`}
+        style={stacked ? undefined : { width: 136 }}
       >
-        {props.label}
-      </Text>
-      <Text
-        class={`min-w-0 flex-1 truncate text-(length:--text-caption) text-ink-1 ${props.mono ? "font-mono" : ""}`}
-        style={{ minWidth: 0 }}
-        testID={`${props.testID}-value`}
-      >
-        {props.value}
-      </Text>
+        <Text class="text-(length:--text-caption) text-ink-2">
+          {props.label}
+        </Text>
+        <If when={props.hint}>
+          {(hint) => (
+            <Text class="text-(length:--text-micro) text-ink-3">{hint()}</Text>
+          )}
+        </If>
+      </View>
+      <If when={props.value}>
+        {(value) => (
+          <Text
+            class={`text-(length:--text-caption) text-ink-1 ${
+              props.mono ? "font-mono" : ""
+            } ${
+              stacked
+                ? "max-w-[55%] min-w-0 shrink-0 truncate"
+                : "min-w-0 flex-1 truncate"
+            }`}
+            style={stacked ? undefined : { minWidth: 0 }}
+            testID={`${props.testID}-value`}
+          >
+            {value()}
+          </Text>
+        )}
+      </If>
+      <If when={props.children !== undefined}>
+        <View class="shrink-0 flex-row items-center gap-2">
+          {props.children}
+        </View>
+      </If>
     </View>
+  );
+}
+
+interface SettingButtonRowProps {
+  label: string;
+  hint?: string;
+  value?: string;
+  valueTestID?: string;
+  testID: string;
+  icon?: IconName;
+  mono?: boolean;
+  disabled?: boolean;
+  chevron?: boolean;
+  last?: boolean;
+  accessibilityLabel?: string;
+  onPress?: () => void;
+}
+
+/** Pressable settings row (navigation/action): label, optional value, chevron. */
+function SettingButtonRow(props: SettingButtonRowProps) {
+  return (
+    <BaseButton
+      accessibilityLabel={props.accessibilityLabel ?? props.label}
+      disabled={props.disabled}
+      onPress={() => props.onPress?.()}
+      testID={props.testID}
+      class={`min-h-[42px] flex-row items-center gap-3 px-3 py-2 text-left transition-colors duration-[120ms] focus-visible:ring-2 focus-visible:ring-primary motion-reduce:transition-none disabled:opacity-40 ${
+        props.disabled ? "" : "hover:bg-tint active:bg-fill-search"
+      } ${props.last ? "" : "border-b border-sep-row"}`}
+    >
+      <If when={props.icon}>
+        {(name) => <Icon name={name()} size={16} tone="ink-3" />}
+      </If>
+      <View class="min-w-0 flex-1 flex-col gap-0.5">
+        <Text class="text-(length:--text-caption) text-ink-2">
+          {props.label}
+        </Text>
+        <If when={props.hint}>
+          {(hint) => (
+            <Text class="text-(length:--text-micro) text-ink-3">{hint()}</Text>
+          )}
+        </If>
+      </View>
+      <If when={props.value}>
+        {(value) => (
+          <Text
+            class={`max-w-[55%] min-w-0 shrink-0 truncate text-(length:--text-caption) text-ink-1 ${
+              props.mono ? "font-mono" : ""
+            }`}
+            testID={props.valueTestID ?? `${props.testID}-value`}
+          >
+            {value()}
+          </Text>
+        )}
+      </If>
+      <If when={props.chevron}>
+        <Icon name="chevron-right" size={14} tone="ink-3" />
+      </If>
+    </BaseButton>
   );
 }

@@ -3,6 +3,23 @@
 > 项目变更 / 交付 / 规则进化的**唯一流水账**（倒序追加）。
 > 当前状态快照见 [STATUS.md](STATUS.md)；待办见 [gtd/next-actions.md](gtd/next-actions.md)；会话交接见 [handoff/current.md](handoff/current.md)。
 
+## 2026-12-31 — ⚙️ 设置页其余分组与字段页内编辑
+
+- **范围**：完成设置页原型其余分组（插件/快捷键/同步/安全/关于）与全部字段的页内编辑 UI，写回 `scanline.toml` 并即时生效。
+- **设置视图**（`app/terminal/SettingsView.tsx`）：9 组（外观/终端/AI/插件/快捷键/同步/安全/关于/配置），桌面双栏（`settings-nav-*`）与移动 9 行列表 + push 详情共享 `SettingsGroupDetail`；按组拆出 `AppearanceGroup`/`TerminalGroup`/`AiGroup`/`PluginGroup`/`ShortcutsGroup`/`SyncGroup`/`SecurityGroup`/`AboutGroup`，draft 以 `signal(初始值)` 初始化（组件挂载时读 `config()`，不在 `effect` 中写 signal，消除 NSH 0.12 警告）；保存走 `workspace.saveConfig(patch)` → `saveConfigPatch`，内联 `Saving…`/`Saved`/错误提示。
+  - 外观：主题族三行试穿（Phosphor/Amber/Ice 预览 + 选中 chip）、配色 Segmented、扫描线 Switch；主题导入诚实禁用。
+  - 终端：字体族 TextField + Apply、字号/行高/回滚 Select、键位集（移动入口/桌面摘要）、光标样式 Segmented（`cursorStyleOverrides` 映射 NSH 光标盒）、复制即选/右键粘贴 Switch、Shell Select、会话说明只读行。
+  - AI：provider/endpoint/model/key-env/ghost/explain/timeout 草稿 + Save 按钮，`validateAiConfig` 校验错误内联显示，保存后 live 摘要与 guide 消隐。
+  - 插件：内核 snapshot 只读 owner 行（commands/UI/diagnostics 计数）；空态。
+  - 快捷键：`SHORTCUT_DEFS` 录制器（`ShortcutInput`）、非法/系统保留/冲突拦截与提示、清除恢复默认；会话快捷键只读 Kbd 行。
+  - 同步/安全：按原型展示服务未配置/始终开启/设备 1 台/冲突策略与锁屏/自动锁/隐藏块/通知脱敏等结构，全部诚实禁用。
+  - 关于：品牌块 + `appInfo` 版本/build 标签、`checkForUpdate` 检查更新、`openUrl` 打开仓库、`openPath` 打开配置目录、license/credits/导出说明。
+  - 配置：`scanline.toml` 路径只读行。
+- **配置与工具**：`app/settings/config.ts` 补 `cursorStyle` null 删除；`app/settings/shortcuts.ts` 修正 `findResolvedConflict` 扫描全部解析后的绑定（能发现 override 与默认值冲突）；`app/ui/Segmented.tsx` `checkedStyle` 改用 `token("elevated-2")`；`app/locales/app.yml` 增补全部新文案（en + zh-CN）；`app/nsh.json` capability 增加 `openUrl: { schemes: ["https"] }`。
+- **测试**：新增 `settings/ConfigEdit.test.tsx`（5 项：配置解析/非法设置与冲突/快捷键跨平台校验/Shell 校验/TOML 原位更新保留注释 CRLF BOM/`[ai]`+`[keys]` 表替换）、`settings/RuntimeEdit.test.tsx`（3 项：写回校验应用、拒绝未知路径/无效文件/坏 patch/写错误脱敏、并发串行无丢更新）、`terminal/SettingsEdit.test.tsx`（5 项：桌面外观+终端编辑、AI 校验与保存、快捷键录制/冲突/保留键/清除、插件/同步/安全/关于、移动端 9 行与 push 编辑），fixture `SettingsEditFixture.tsx`/`SettingsEditMobileFixture.tsx`/`settingsFixture.ts`。
+- **验证**：`nsh check` 通过；`nsh build` 790.9 KB js / 2.1 MB bytecode / 32 assets；`nsh test` **295 项（294 通过 + 1 跳过）**。
+- **文档**：`app/DESIGN.md`（motion inventory + follow-ups）、`docs/STATUS.md`、`docs/gtd/next-actions.md`、`docs/handoff/current.md`。
+
 ## 2026-12-30 — ⬆️ NSH 0.12.0 升级与官方 skill 同步
 
 - **范围**：将开发工具链从 NSH 0.11.1 升级到官方最新版 0.12.0（`nsh 0.12.0 (7b4d3a7)`，安装于 `~/.nsh`，`~/.local/bin/nsh` 软链），并按用户要求同步项目内官方 `nsh` skill 到 v0.12.0 标签；修复升级引入的 20 项 headless 测试失败。

@@ -1,5 +1,6 @@
 import { Image, token } from "nsh";
 
+import archiveboxIcon from "../assets/icons/archivebox.svg";
 import blocksIcon from "../assets/icons/blocks.svg";
 import checkIcon from "../assets/icons/check.svg";
 import clockIcon from "../assets/icons/clock.svg";
@@ -13,6 +14,11 @@ import copyIcon from "../assets/icons/copy.svg";
 import docIcon from "../assets/icons/doc.svg";
 import ellipsisIcon from "../assets/icons/ellipsis.svg";
 import exportIcon from "../assets/icons/export.svg";
+import folderIcon from "../assets/icons/folder.svg";
+import infoIcon from "../assets/icons/info.svg";
+import keyIcon from "../assets/icons/key.svg";
+import keyboardIcon from "../assets/icons/keyboard.svg";
+import paletteIcon from "../assets/icons/palette.svg";
 import playIcon from "../assets/icons/play.svg";
 import plusIcon from "../assets/icons/plus.svg";
 import rerunIcon from "../assets/icons/rerun.svg";
@@ -23,6 +29,7 @@ import shieldIcon from "../assets/icons/shield.svg";
 import sparklesIcon from "../assets/icons/sparkles.svg";
 import splitIcon from "../assets/icons/split.svg";
 import starIcon from "../assets/icons/star.svg";
+import syncIcon from "../assets/icons/sync.svg";
 import terminalIcon from "../assets/icons/terminal.svg";
 import warningIcon from "../assets/icons/warning.svg";
 
@@ -51,7 +58,14 @@ export type IconName =
   | "play"
   | "clock"
   | "server"
-  | "sliders";
+  | "sliders"
+  | "palette"
+  | "archivebox"
+  | "keyboard"
+  | "sync"
+  | "key"
+  | "info"
+  | "folder";
 
 export type IconTone =
   | "brand"
@@ -99,6 +113,13 @@ const ICONS: Record<IconName, typeof terminalIcon> = {
   clock: clockIcon,
   server: serverIcon,
   sliders: slidersIcon,
+  palette: paletteIcon,
+  archivebox: archiveboxIcon,
+  keyboard: keyboardIcon,
+  sync: syncIcon,
+  key: keyIcon,
+  info: infoIcon,
+  folder: folderIcon,
 };
 
 const TONES: Record<IconTone, () => string> = {

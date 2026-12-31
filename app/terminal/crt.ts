@@ -1,7 +1,7 @@
-import { setTheme, type Theme } from "nsh";
+import { setTheme, type StyleProp, type Theme, type ViewStyle } from "nsh";
 
 import baseTheme from "../theme.json";
-import type { CrtTheme } from "../settings/config";
+import type { CrtTheme, CursorStyleSetting } from "../settings/config";
 
 /** A CRT theme that overrides the default `theme.json` palette. */
 export type CrtColorTheme = Exclude<CrtTheme, "phosphor">;
@@ -97,6 +97,20 @@ export function crtThemeOverrides(theme: CrtTheme): Record<string, string> {
 export function crtCursorSpec(theme: CrtTheme): CrtCursorSpec {
   const slot = CRT_CURSOR_SLOTS[theme];
   return { slot, className: `bg-ansi-${slot}`, blink: true };
+}
+
+/**
+ * Overrides NSH's one-cell cursor box for `[terminal] cursor_style`:
+ * `bar` narrows the block to a 2px vertical line at the cell start;
+ * `underline` moves it to the bottom 2px of the cell; `block` keeps the
+ * native full-cell cursor.
+ */
+export function cursorStyleOverrides(
+  style: CursorStyleSetting,
+): StyleProp<ViewStyle> {
+  if (style === "bar") return { width: 2 };
+  if (style === "underline") return { top: "auto", height: 2 };
+  return undefined;
 }
 
 function buildTheme(theme: CrtColorTheme): Theme {

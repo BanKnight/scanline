@@ -1,9 +1,18 @@
 /**
  * Scanline's `scanline.toml` settings: a small TOML reader for the supported
- * keys (flat or grouped under `[appearance]` / `[terminal]`), validation and
- * defaults. Unknown keys and tables are ignored so the file can grow without
- * breaking older builds.
+ * keys (flat or grouped under `[appearance]` / `[terminal]` / `[ai]` /
+ * `[keybar]` / `[keys]`), validation and defaults. Unknown keys and tables
+ * are ignored so the file can grow without breaking older builds.
  */
+
+import {
+  SHORTCUT_ACTION_IDS,
+  findResolvedConflict,
+  isReservedKeystroke,
+  isShortcutActionId,
+  validateKeystroke,
+  type ShortcutActionId,
+} from "./shortcuts";
 
 export type CrtTheme = "phosphor" | "amber" | "ice";
 
@@ -200,42 +209,83 @@ export const DEFAULT_KEYBAR_CONFIG: Readonly<KeybarConfig> = {
   keys: [...DEFAULT_KEYBAR_KEYS],
 };
 
+/** Interface color scheme (`[appearance] color_scheme`). */
+export type ColorSchemeSetting = "system" | "light" | "dark";
+
+export const COLOR_SCHEME_SETTINGS: readonly ColorSchemeSetting[] = [
+  "system",
+  "light",
+  "dark",
+];
+
+/** Terminal cursor shape (`[terminal] cursor_style`). */
+export type CursorStyleSetting = "block" | "bar" | "underline";
+
+export const CURSOR_STYLE_SETTINGS: readonly CursorStyleSetting[] = [
+  "block",
+  "bar",
+  "underline",
+];
+
 /** The terminal preferences read from `scanline.toml`. `null` means unused. */
 export interface AppConfig {
   theme: CrtTheme;
   /** CRT scanline overlay on terminal surfaces (default on per prototype). */
   scanlines: boolean;
+  /** Interface light/dark preference; the terminal surface stays dark. */
+  colorScheme: ColorSchemeSetting;
   fontFamily: string | null;
   fontSize: number | null;
   lineHeight: number | null;
   scrollback: number | null;
+  cursorStyle: CursorStyleSetting;
+  /** Copy the selection to the clipboard on mouse release. */
+  copyOnSelect: boolean;
+  /** Right click pastes the clipboard; long selections still use the left button. */
+  rightClickPaste: boolean;
+  /** Program to launch for new sessions (`null` = platform default shell). */
+  shell: string | null;
   keybar: KeybarConfig;
   ai: AiConfig;
   snippets: SnippetConfig[];
+  /** `[keys]` overrides keyed by action id; absent actions use defaults. */
+  shortcuts: Record<string, string>;
 }
 
 export const DEFAULT_CONFIG: Readonly<AppConfig> = {
   theme: "phosphor",
   scanlines: true,
+  colorScheme: "system",
   fontFamily: null,
   fontSize: null,
   lineHeight: null,
   scrollback: null,
+  cursorStyle: "block",
+  copyOnSelect: true,
+  rightClickPaste: true,
+  shell: null,
   keybar: { visible: DEFAULT_KEYBAR_CONFIG.visible, keys: [...DEFAULT_KEYBAR_KEYS] },
   ai: { ...DEFAULT_AI_CONFIG },
   snippets: [],
+  shortcuts: {},
 };
 
 export interface ConfigOverrides {
   theme?: CrtTheme;
   scanlines?: boolean;
+  colorScheme?: ColorSchemeSetting;
   fontFamily?: string | null;
   fontSize?: number | null;
   lineHeight?: number | null;
   scrollback?: number | null;
+  cursorStyle?: CursorStyleSetting;
+  copyOnSelect?: boolean;
+  rightClickPaste?: boolean;
+  shell?: string | null;
   keybar?: Partial<KeybarConfig>;
   ai?: Partial<AiConfig>;
   snippets?: SnippetConfig[];
+  shortcuts?: Record<string, string>;
 }
 
 export interface ConfigError {
@@ -264,6 +314,7 @@ const LINE_HEIGHT_MIN = 8;
 const LINE_HEIGHT_MAX = 96;
 const SCROLLBACK_MAX = 100_000;
 const FONT_FAMILY_MAX = 128;
+const SHELL_MAX = 256;
 const ENDPOINT_MAX = 512;
 const MODEL_MAX = 128;
 const AI_KEY_ENV_MAX = 64;
@@ -308,7 +359,17 @@ const AI_SECTION_KEYS: Record<string, keyof AiConfig> = {
 
 type ConfigKey = keyof Pick<
   AppConfig,
-  "theme" | "scanlines" | "fontFamily" | "fontSize" | "lineHeight" | "scrollback"
+  | "theme"
+  | "scanlines"
+  | "colorScheme"
+  | "fontFamily"
+  | "fontSize"
+  | "lineHeight"
+  | "scrollback"
+  | "cursorStyle"
+  | "copyOnSelect"
+  | "rightClickPaste"
+  | "shell"
 >;
 
 function keyFor(section: string, key: string): ConfigKey | null {
@@ -316,6 +377,7 @@ function keyFor(section: string, key: string): ConfigKey | null {
   if (section === "appearance") {
     if (key === "theme") return "theme";
     if (key === "scanlines") return "scanlines";
+    if (key === "color_scheme") return "colorScheme";
     return null;
   }
   if (section === "terminal") {
@@ -323,6 +385,10 @@ function keyFor(section: string, key: string): ConfigKey | null {
     if (key === "font_size") return "fontSize";
     if (key === "line_height") return "lineHeight";
     if (key === "scrollback") return "scrollback";
+    if (key === "cursor_style") return "cursorStyle";
+    if (key === "copy_on_select") return "copyOnSelect";
+    if (key === "right_click_paste") return "rightClickPaste";
+    if (key === "shell") return "shell";
   }
   return null;
 }
@@ -375,6 +441,104 @@ function validateEndpoint(raw: string): Parsed<string> {
 export function isLoopbackHost(hostname: string): boolean {
   const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
   return host === "localhost" || host === "127.0.0.1" || host === "::1";
+}
+
+export type ShellValidation =
+  | { ok: true; value: string }
+  | { ok: false; error: string };
+
+/**
+ * Validates `[terminal] shell`: a bare program name (`bash`, `pwsh.exe`) or
+ * an absolute path (POSIX `/bin/zsh`, Windows `C:\...\pwsh.exe`). No
+ * whitespace, control characters, quotes or `..` segments; the value is
+ * passed as argv[0] to the PTY spawn, never through a shell.
+ */
+export function validateShellSetting(raw: string): ShellValidation {
+  if (typeof raw !== "string") return { ok: false, error: "expected a shell program string" };
+  const value = raw.trim();
+  if (value.length === 0 || value.length > SHELL_MAX || hasUnsafeChars(value)) {
+    return {
+      ok: false,
+      error: `shell must be 1..${SHELL_MAX} printable characters`,
+    };
+  }
+  if (/\s/.test(value) || /["'`$]/.test(value)) {
+    return { ok: false, error: "shell must not contain whitespace or quotes" };
+  }
+  const posixAbsolute = value.startsWith("/");
+  const windowsAbsolute = /^[A-Za-z]:[\\/]/.test(value);
+  if (posixAbsolute || windowsAbsolute) {
+    const segments = value.split(/[\\/]+/);
+    if (segments.includes("..")) {
+      return { ok: false, error: "shell path must not contain .." };
+    }
+    if (value.endsWith("/") || value.endsWith("\\")) {
+      return { ok: false, error: "shell path must name a program" };
+    }
+    return { ok: true, value };
+  }
+  if (value.includes("/") || value.includes("\\")) {
+    return { ok: false, error: "shell path must be absolute" };
+  }
+  if (!/^[A-Za-z0-9._-]+$/.test(value)) {
+    return { ok: false, error: "shell name may contain letters, digits, dot, dash and underscore" };
+  }
+  return { ok: true, value };
+}
+
+/**
+ * Checks the `[ai]` table's cross-field rules before it is written, with the
+ * same messages the parser reports. Returns the first error or `null`.
+ */
+export function validateAiConfig(ai: AiConfig): string | null {
+  if (ai.provider === null) {
+    if (ai.endpoint !== null || ai.model !== null || ai.apiKeyEnv !== null) {
+      return "provider is required when endpoint, model, or api_key_env is set";
+    }
+    if (
+      !Number.isInteger(ai.timeoutMs) ||
+      ai.timeoutMs < AI_TIMEOUT_MIN ||
+      ai.timeoutMs > AI_TIMEOUT_MAX
+    ) {
+      return `timeout_ms must be ${AI_TIMEOUT_MIN}..${AI_TIMEOUT_MAX}`;
+    }
+    return null;
+  }
+  if (!AI_PROVIDER_KINDS.includes(ai.provider)) {
+    return `unknown provider (expected ${AI_PROVIDER_KINDS.join(", ")})`;
+  }
+  if (ai.model === null) return "model is required when provider is set";
+  const model = ai.model.trim();
+  if (model.length === 0 || model.length > MODEL_MAX || hasUnsafeChars(model)) {
+    return `model must be 1..${MODEL_MAX} printable characters`;
+  }
+  if (ai.provider === "anthropic" && ai.apiKeyEnv === null) {
+    return "api_key_env is required for the anthropic provider";
+  }
+  if (ai.endpoint !== null) {
+    const endpoint = validateEndpoint(ai.endpoint);
+    if (!endpoint.ok) return endpoint.error;
+    const host = new URL(endpoint.value).hostname;
+    if (!isAllowedAiEndpointHost(host, ai.provider)) {
+      return `endpoint host is not allowed for provider ${ai.provider}`;
+    }
+  }
+  if (ai.apiKeyEnv !== null) {
+    if (!AI_KEY_ENV_NAMES.includes(ai.apiKeyEnv)) {
+      return `api_key_env must be one of ${AI_KEY_ENV_NAMES.join(", ")}`;
+    }
+    if (!apiKeyEnvAllowedForProvider(ai.apiKeyEnv, ai.provider)) {
+      return `api_key_env ${ai.apiKeyEnv} is not valid for provider ${ai.provider}`;
+    }
+  }
+  if (
+    !Number.isInteger(ai.timeoutMs) ||
+    ai.timeoutMs < AI_TIMEOUT_MIN ||
+    ai.timeoutMs > AI_TIMEOUT_MAX
+  ) {
+    return `timeout_ms must be ${AI_TIMEOUT_MIN}..${AI_TIMEOUT_MAX}`;
+  }
+  return null;
 }
 
 /** Removes a `#` comment outside quoted strings. */
@@ -585,7 +749,11 @@ function isSnippetId(value: string): boolean {
  * every bad line at once; callers must discard the result when
  * `errors.length > 0` and keep the last valid configuration.
  */
-export function parseConfigToml(text: string): ConfigParseResult {
+export function parseConfigToml(
+  text: string,
+  options: { appleKeys?: boolean } = {},
+): ConfigParseResult {
+  const appleKeys = options.appleKeys === true;
   const overrides: ConfigOverrides = {};
   const errors: ConfigError[] = [];
   let truncated = false;
@@ -625,6 +793,9 @@ export function parseConfigToml(text: string): ConfigParseResult {
   const ai: Partial<AiConfig> = {};
   const aiLines: Partial<Record<keyof AiConfig, number>> = {};
   let aiTouched = false;
+  const shortcuts: Record<string, string> = {};
+  const shortcutLines: Partial<Record<ShortcutActionId, number>> = {};
+  let shortcutsTouched = false;
 
   const errorAt = (lineNo: number, key: string, message: string): void => {
     pushError({ line: lineNo, key, message });
@@ -954,6 +1125,33 @@ export function parseConfigToml(text: string): ConfigParseResult {
     aiTouched = true;
   };
 
+  const parseShortcutKey = (key: string, rawValue: string, lineNo: number): void => {
+    if (!isShortcutActionId(key)) return; // Unknown action ids are reserved.
+    const qualified = `keys.${key}`;
+    const scalar = parseScalar(rawValue);
+    if (!scalar.ok) {
+      errorAt(lineNo, qualified, scalar.error);
+      return;
+    }
+    if (scalar.value.kind !== "string") {
+      errorAt(lineNo, qualified, "expected a shortcut string");
+      return;
+    }
+    const result = validateKeystroke(scalar.value.value);
+    if (!result.ok) {
+      errorAt(lineNo, qualified, result.error);
+      return;
+    }
+    const reserved = isReservedKeystroke(result.value, appleKeys);
+    if (reserved !== null) {
+      errorAt(lineNo, qualified, `shortcut is reserved by the system (${reserved})`);
+      return;
+    }
+    shortcuts[key] = result.value;
+    shortcutLines[key] = lineNo;
+    shortcutsTouched = true;
+  };
+
   lines.forEach((rawLine, index) => {
     const lineNo = index + 1;
     if (rawLine.length > CONFIG_MAX_LINE_LENGTH) {
@@ -1043,6 +1241,10 @@ export function parseConfigToml(text: string): ConfigParseResult {
       parseKeybarKey(key, line.slice(equals + 1), lineNo);
       return;
     }
+    if (section === "keys") {
+      parseShortcutKey(key, line.slice(equals + 1), lineNo);
+      return;
+    }
     if (section === "snippets" || section.startsWith("snippets.")) {
       if (snippetSectionRejected || activeSnippet === null) return;
       parseSnippetKey(
@@ -1092,6 +1294,23 @@ export function parseConfigToml(text: string): ConfigParseResult {
       return;
     }
 
+    if (canonical === "colorScheme") {
+      if (value.kind !== "string") {
+        pushError({ line: lineNo, key: qualified, message: "expected a color scheme name" });
+        return;
+      }
+      if (!COLOR_SCHEME_SETTINGS.includes(value.value as ColorSchemeSetting)) {
+        pushError({
+          line: lineNo,
+          key: qualified,
+          message: `unknown color scheme ${JSON.stringify(displayValue(value.value))} (expected ${COLOR_SCHEME_SETTINGS.join(", ")})`,
+        });
+        return;
+      }
+      overrides.colorScheme = value.value as ColorSchemeSetting;
+      return;
+    }
+
     if (canonical === "fontFamily") {
       if (value.kind !== "string") {
         pushError({ line: lineNo, key: qualified, message: "expected a font family string" });
@@ -1107,6 +1326,46 @@ export function parseConfigToml(text: string): ConfigParseResult {
         return;
       }
       overrides.fontFamily = family;
+      return;
+    }
+
+    if (canonical === "cursorStyle") {
+      if (value.kind !== "string") {
+        pushError({ line: lineNo, key: qualified, message: "expected a cursor style" });
+        return;
+      }
+      if (!CURSOR_STYLE_SETTINGS.includes(value.value as CursorStyleSetting)) {
+        pushError({
+          line: lineNo,
+          key: qualified,
+          message: `unknown cursor style ${JSON.stringify(displayValue(value.value))} (expected ${CURSOR_STYLE_SETTINGS.join(", ")})`,
+        });
+        return;
+      }
+      overrides.cursorStyle = value.value as CursorStyleSetting;
+      return;
+    }
+
+    if (canonical === "copyOnSelect" || canonical === "rightClickPaste") {
+      if (value.kind !== "bool") {
+        pushError({ line: lineNo, key: qualified, message: "expected true or false" });
+        return;
+      }
+      overrides[canonical] = value.value;
+      return;
+    }
+
+    if (canonical === "shell") {
+      if (value.kind !== "string") {
+        pushError({ line: lineNo, key: qualified, message: "expected a shell program string" });
+        return;
+      }
+      const shell = validateShellSetting(value.value);
+      if (!shell.ok) {
+        pushError({ line: lineNo, key: qualified, message: shell.error });
+        return;
+      }
+      overrides.shell = shell.value;
       return;
     }
 
@@ -1152,6 +1411,20 @@ export function parseConfigToml(text: string): ConfigParseResult {
   });
 
   if (keybarTouched) overrides.keybar = keybar;
+
+  if (shortcutsTouched) {
+    const conflict = findResolvedConflict(shortcuts, appleKeys);
+    if (conflict !== null) {
+      const lineNo =
+        shortcutLines[conflict.second] ?? shortcutLines[conflict.first] ?? 0;
+      errorAt(
+        lineNo,
+        `keys.${conflict.second}`,
+        `shortcut conflicts with ${conflict.first}`,
+      );
+    }
+    overrides.shortcuts = shortcuts;
+  }
 
   if (aiTouched) {
     if (ai.provider !== undefined) {
@@ -1244,16 +1517,26 @@ export function mergeConfig(
     theme: overrides.theme ?? base.theme,
     scanlines:
       overrides.scanlines !== undefined ? overrides.scanlines : base.scanlines,
+    colorScheme: overrides.colorScheme ?? base.colorScheme,
     fontFamily: overrides.fontFamily !== undefined ? overrides.fontFamily : base.fontFamily,
     fontSize: overrides.fontSize !== undefined ? overrides.fontSize : base.fontSize,
     lineHeight: overrides.lineHeight !== undefined ? overrides.lineHeight : base.lineHeight,
     scrollback: overrides.scrollback !== undefined ? overrides.scrollback : base.scrollback,
+    cursorStyle: overrides.cursorStyle ?? base.cursorStyle,
+    copyOnSelect:
+      overrides.copyOnSelect !== undefined ? overrides.copyOnSelect : base.copyOnSelect,
+    rightClickPaste:
+      overrides.rightClickPaste !== undefined
+        ? overrides.rightClickPaste
+        : base.rightClickPaste,
+    shell: overrides.shell !== undefined ? overrides.shell : base.shell,
     keybar: {
       visible: overrides.keybar?.visible ?? base.keybar.visible,
       keys: [...(overrides.keybar?.keys ?? base.keybar.keys)],
     },
     ai: { ...base.ai, ...(overrides.ai ?? {}) },
     snippets: overrides.snippets !== undefined ? overrides.snippets : base.snippets,
+    shortcuts: { ...(overrides.shortcuts ?? base.shortcuts) },
   };
 }
 
@@ -1317,5 +1600,331 @@ export function updateKeybarToml(source: string, keybar: KeybarConfig): string {
   }
   let output = lines.join(eol);
   if (output.length > 0 && (trailing || start === -1)) output += eol;
+  return bom + output;
+}
+
+/** Field-level edits the settings page writes back into `scanline.toml`. */
+export interface AppearancePatch {
+  theme?: CrtTheme;
+  scanlines?: boolean;
+  colorScheme?: ColorSchemeSetting;
+}
+
+export interface TerminalPatch {
+  /** `null` removes the key and restores the default. */
+  fontFamily?: string | null;
+  fontSize?: number | null;
+  lineHeight?: number | null;
+  scrollback?: number | null;
+  cursorStyle?: CursorStyleSetting | null;
+  copyOnSelect?: boolean;
+  rightClickPaste?: boolean;
+  /** `null` removes the key and restores the platform default shell. */
+  shell?: string | null;
+}
+
+export interface ConfigPatch {
+  appearance?: AppearancePatch;
+  terminal?: TerminalPatch;
+  ai?: AiConfig;
+  /** Full override map keyed by action id; `{}` removes the `[keys]` table. */
+  shortcuts?: Record<string, string>;
+}
+
+interface KeySpec {
+  toml: string;
+  section: string;
+  flat: boolean;
+}
+
+function formatTomlValue(value: string | number | boolean): string {
+  if (typeof value === "string") return JSON.stringify(value);
+  if (typeof value === "boolean") return value ? "true" : "false";
+  if (!Number.isFinite(value)) throw new Error("value must be a finite number");
+  return String(value);
+}
+
+/** Replaces (or removes, for `null`) an existing `key = value` line. */
+function updateKeyLine(lines: string[], spec: KeySpec, value: string | null): boolean {
+  let replaced = false;
+  let currentSection = "";
+  const remove: number[] = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    const raw = lines[i]!;
+    const content = stripComment(raw).trim();
+    if (content.length === 0) continue;
+    if (content.startsWith("[")) {
+      const match = /^\[([A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)\]$/.exec(content);
+      currentSection = match ? match[1]! : "";
+      continue;
+    }
+    const equals = content.indexOf("=");
+    if (equals < 0) continue;
+    const key = content.slice(0, equals).trim();
+    if (key !== spec.toml) continue;
+    const inSection = currentSection === spec.section;
+    const inFlat = spec.flat && currentSection === "";
+    if (!inSection && !inFlat) continue;
+    if (value === null) {
+      remove.push(i);
+      continue;
+    }
+    replaced = true;
+    const indent = /^(\s*)/.exec(raw)?.[1] ?? "";
+    const comment = raw.slice(stripComment(raw).length).trim();
+    lines[i] = `${indent}${spec.toml} = ${value}${comment.length > 0 ? ` ${comment}` : ""}`;
+  }
+  for (let i = remove.length - 1; i >= 0; i -= 1) lines.splice(remove[i]!, 1);
+  if (!replaced && value !== null) {
+    return insertKeyLine(lines, spec.section, `${spec.toml} = ${value}`);
+  }
+  return false;
+}
+
+/**
+ * Inserts a line at the end of `[section]`, creating the table if absent.
+ * Returns whether a new table had to be appended.
+ */
+function insertKeyLine(lines: string[], section: string, line: string): boolean {
+  const header = `[${section}]`;
+  let start = -1;
+  let currentSection = "";
+  let insertAt = -1;
+  for (let i = 0; i < lines.length; i += 1) {
+    const content = stripComment(lines[i]!).trim();
+    if (content.startsWith("[")) {
+      const match = /^\[([A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)\]$/.exec(content);
+      currentSection = match ? match[1]! : "";
+      if (currentSection === section && start === -1) {
+        start = i;
+        insertAt = i + 1;
+      }
+      continue;
+    }
+    if (start !== -1 && currentSection === section && content.length > 0) {
+      insertAt = i + 1;
+    }
+  }
+  if (start === -1) {
+    if (lines.length > 0 && lines[lines.length - 1]!.trim() !== "") lines.push("");
+    lines.push(header, line);
+    return true;
+  }
+  lines.splice(insertAt === -1 ? start + 1 : insertAt, 0, line);
+  return false;
+}
+
+/**
+ * Replaces a whole table, or removes it when `block` is `null`. Returns
+ * whether a new table had to be appended.
+ */
+function replaceTable(lines: string[], section: string, block: string[] | null): boolean {
+  const header = `[${section}]`;
+  let start = -1;
+  let end = lines.length;
+  for (let i = 0; i < lines.length; i += 1) {
+    const content = stripComment(lines[i]!).trim();
+    if (start === -1) {
+      if (content === header) start = i;
+    } else if (/^\[[^\]]+\]$/.test(content)) {
+      end = i;
+      break;
+    }
+  }
+  if (block === null) {
+    if (start !== -1) lines.splice(start, end - start);
+    return false;
+  }
+  if (start === -1) {
+    if (lines.length > 0 && lines[lines.length - 1]!.trim() !== "") lines.push("");
+    lines.push(...block);
+    return true;
+  }
+  lines.splice(start, end - start, ...block);
+  return false;
+}
+
+const APPEARANCE_SPECS: Record<keyof AppearancePatch, KeySpec> = {
+  theme: { toml: "theme", section: "appearance", flat: true },
+  scanlines: { toml: "scanlines", section: "appearance", flat: true },
+  colorScheme: { toml: "color_scheme", section: "appearance", flat: false },
+};
+
+const TERMINAL_SPECS: Record<keyof TerminalPatch, KeySpec> = {
+  fontFamily: { toml: "font_family", section: "terminal", flat: true },
+  fontSize: { toml: "font_size", section: "terminal", flat: true },
+  lineHeight: { toml: "line_height", section: "terminal", flat: true },
+  scrollback: { toml: "scrollback", section: "terminal", flat: true },
+  cursorStyle: { toml: "cursor_style", section: "terminal", flat: false },
+  copyOnSelect: { toml: "copy_on_select", section: "terminal", flat: false },
+  rightClickPaste: { toml: "right_click_paste", section: "terminal", flat: false },
+  shell: { toml: "shell", section: "terminal", flat: false },
+};
+
+function appearanceValue(key: keyof AppearancePatch, value: unknown): string {
+  if (key === "theme") {
+    if (!CRT_THEMES.includes(value as CrtTheme)) {
+      throw new Error(`theme must be one of ${CRT_THEMES.join(", ")}`);
+    }
+    return formatTomlValue(value as string);
+  }
+  if (key === "colorScheme") {
+    if (!COLOR_SCHEME_SETTINGS.includes(value as ColorSchemeSetting)) {
+      throw new Error(`color_scheme must be one of ${COLOR_SCHEME_SETTINGS.join(", ")}`);
+    }
+    return formatTomlValue(value as string);
+  }
+  if (typeof value !== "boolean") throw new Error("scanlines must be true or false");
+  return formatTomlValue(value);
+}
+
+function terminalValue(key: keyof TerminalPatch, value: unknown): string | null {
+  if (key === "fontFamily") {
+    if (value === null) return null;
+    if (typeof value !== "string") throw new Error("font_family must be a string");
+    const family = value.trim();
+    if (family.length === 0 || family.length > FONT_FAMILY_MAX || hasUnsafeChars(family)) {
+      throw new Error(`font family must be 1..${FONT_FAMILY_MAX} printable characters`);
+    }
+    return formatTomlValue(family);
+  }
+  if (key === "fontSize") {
+    if (value === null) return null;
+    if (typeof value !== "number" || !Number.isFinite(value) || value < SIZE_MIN || value > SIZE_MAX) {
+      throw new Error(`font size must be ${SIZE_MIN}..${SIZE_MAX}`);
+    }
+    return formatTomlValue(value);
+  }
+  if (key === "lineHeight") {
+    if (value === null) return null;
+    if (typeof value !== "number" || !Number.isFinite(value) || value < LINE_HEIGHT_MIN || value > LINE_HEIGHT_MAX) {
+      throw new Error(`line height must be ${LINE_HEIGHT_MIN}..${LINE_HEIGHT_MAX}`);
+    }
+    return formatTomlValue(value);
+  }
+  if (key === "scrollback") {
+    if (value === null) return null;
+    if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > SCROLLBACK_MAX) {
+      throw new Error(`scrollback must be an integer 0..${SCROLLBACK_MAX}`);
+    }
+    return formatTomlValue(value);
+  }
+  if (key === "cursorStyle") {
+    if (value === null) return null;
+    if (!CURSOR_STYLE_SETTINGS.includes(value as CursorStyleSetting)) {
+      throw new Error(`cursor_style must be one of ${CURSOR_STYLE_SETTINGS.join(", ")}`);
+    }
+    return formatTomlValue(value as string);
+  }
+  if (key === "shell") {
+    if (value === null) return null;
+    if (typeof value !== "string") throw new Error("shell must be a string");
+    const shell = validateShellSetting(value);
+    if (!shell.ok) throw new Error(shell.error);
+    return formatTomlValue(shell.value);
+  }
+  if (typeof value !== "boolean") throw new Error(`${key} must be true or false`);
+  return formatTomlValue(value);
+}
+
+function aiTableBlock(ai: AiConfig): string[] {
+  const error = validateAiConfig(ai);
+  if (error !== null) throw new Error(error);
+  const block = ["[ai]"];
+  if (ai.provider !== null) block.push(`provider = ${formatTomlValue(ai.provider)}`);
+  if (ai.endpoint !== null) block.push(`endpoint = ${formatTomlValue(ai.endpoint)}`);
+  if (ai.model !== null) block.push(`model = ${formatTomlValue(ai.model)}`);
+  if (ai.apiKeyEnv !== null) block.push(`api_key_env = ${formatTomlValue(ai.apiKeyEnv)}`);
+  block.push(`ghost_completion = ${formatTomlValue(ai.ghostCompletion)}`);
+  block.push(`explain = ${formatTomlValue(ai.explain)}`);
+  block.push(`timeout_ms = ${formatTomlValue(ai.timeoutMs)}`);
+  return block;
+}
+
+function shortcutsTableBlock(
+  shortcuts: Record<string, string>,
+  appleKeys: boolean,
+): string[] | null {
+  if (typeof shortcuts !== "object" || shortcuts === null || Array.isArray(shortcuts)) {
+    throw new Error("invalid shortcuts map");
+  }
+  const canonical: Record<string, string> = {};
+  for (const key of Object.keys(shortcuts)) {
+    if (!isShortcutActionId(key)) throw new Error(`unknown shortcut action: ${key}`);
+    const value = shortcuts[key];
+    if (typeof value !== "string") throw new Error(`shortcut ${key} must be a string`);
+    const result = validateKeystroke(value);
+    if (!result.ok) throw new Error(`shortcut ${key}: ${result.error}`);
+    const reserved = isReservedKeystroke(result.value, appleKeys);
+    if (reserved !== null) {
+      throw new Error(`shortcut ${key} is reserved by the system (${reserved})`);
+    }
+    canonical[key] = result.value;
+  }
+  const conflict = findResolvedConflict(canonical, appleKeys);
+  if (conflict !== null) {
+    throw new Error(`shortcut ${conflict.second} conflicts with ${conflict.first}`);
+  }
+  const entries = SHORTCUT_ACTION_IDS.filter((id) => canonical[id] !== undefined);
+  if (entries.length === 0) return null;
+  return [
+    "[keys]",
+    ...entries.map((id) => `${id} = ${formatTomlValue(canonical[id]!)}`),
+  ];
+}
+
+/**
+ * Applies a settings-page patch to `scanline.toml`, preserving unrelated
+ * keys, comments, tables, line endings, BOM and the trailing newline. Scalar
+ * fields update their existing line in place (section or flat) and move into
+ * their table when absent; `[ai]` and `[keys]` are replaced as whole tables.
+ * Invalid values throw so the file always parses back cleanly.
+ */
+export function updateConfigToml(
+  source: string,
+  patch: ConfigPatch,
+  options: { appleKeys?: boolean } = {},
+): string {
+  if (typeof patch !== "object" || patch === null) throw new Error("invalid config patch");
+  const appleKeys = options.appleKeys === true;
+  const bom = source.startsWith("﻿") ? "﻿" : "";
+  const sourceText = bom.length > 0 ? source.slice(1) : source;
+  const eol = sourceText.includes("\r\n") ? "\r\n" : "\n";
+  const trailing = sourceText.length === 0 || /(?:\r?\n)$/.test(sourceText);
+  const lines = sourceText.split(/\r?\n/);
+  if (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
+  let appended = false;
+
+  if (patch.appearance !== undefined) {
+    if (typeof patch.appearance !== "object" || patch.appearance === null) {
+      throw new Error("invalid appearance patch");
+    }
+    for (const key of Object.keys(APPEARANCE_SPECS) as (keyof AppearancePatch)[]) {
+      if (patch.appearance[key] === undefined) continue;
+      const formatted = appearanceValue(key, patch.appearance[key]);
+      if (updateKeyLine(lines, APPEARANCE_SPECS[key], formatted)) appended = true;
+    }
+  }
+  if (patch.terminal !== undefined) {
+    if (typeof patch.terminal !== "object" || patch.terminal === null) {
+      throw new Error("invalid terminal patch");
+    }
+    for (const key of Object.keys(TERMINAL_SPECS) as (keyof TerminalPatch)[]) {
+      if (patch.terminal[key] === undefined) continue;
+      const formatted = terminalValue(key, patch.terminal[key]);
+      if (updateKeyLine(lines, TERMINAL_SPECS[key], formatted)) appended = true;
+    }
+  }
+  if (patch.ai !== undefined) {
+    if (replaceTable(lines, "ai", aiTableBlock(patch.ai))) appended = true;
+  }
+  if (patch.shortcuts !== undefined) {
+    if (replaceTable(lines, "keys", shortcutsTableBlock(patch.shortcuts, appleKeys))) {
+      appended = true;
+    }
+  }
+
+  let output = lines.join(eol);
+  if (output.length > 0 && (trailing || appended)) output += eol;
   return bom + output;
 }

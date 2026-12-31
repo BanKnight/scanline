@@ -25,6 +25,8 @@ export interface ConfigWatcherOptions {
   /** Schedules a repeating poll and returns its cancel function. */
   schedule?: (fn: () => void, ms: number) => () => void;
   pollMs?: number;
+  /** Apple shortcut conventions (`mod` = Command). */
+  appleKeys?: boolean;
 }
 
 function defaultSchedule(fn: () => void, ms: number): () => void {
@@ -111,7 +113,9 @@ export class ConfigWatcher {
         return;
       }
 
-      const parsed = parseConfigToml(text);
+      const parsed = parseConfigToml(text, {
+        appleKeys: this.options.appleKeys === true,
+      });
       if (parsed.errors.length > 0) {
         this.options.onErrors(parsed.errors);
         return;

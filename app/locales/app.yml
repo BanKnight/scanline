@@ -1229,8 +1229,552 @@ settings.title:
   zh-CN: 设置
 
 settings.note:
-  en: Live values from scanline.toml. Edit the file and save; changes apply without restarting.
-  zh-CN: 当前值来自 scanline.toml。编辑并保存文件即可实时生效，无需重启。
+  en: Changes save to scanline.toml and apply without restarting.
+  zh-CN: 更改写入 scanline.toml 并即时生效，无需重启。
+
+settings.apply:
+  en: Apply
+  zh-CN: 应用
+
+settings.save:
+  en: Save
+  zh-CN: 保存
+
+settings.saving:
+  en: Saving…
+  zh-CN: 保存中…
+
+settings.saved:
+  en: Saved
+  zh-CN: 已保存
+
+settings.saveFailed:
+  en: "Could not save: %{error}"
+  zh-CN: "保存失败：%{error}"
+
+settings.alwaysOn:
+  en: Always on
+  zh-CN: 始终开启
+
+settings.notSet:
+  en: Not set
+  zh-CN: 未设置
+
+settings.trusted:
+  en: Trusted
+  zh-CN: 已信任
+
+settings.untrusted:
+  en: Untrusted
+  zh-CN: 未信任
+
+settings.deviceCountOne:
+  en: 1 device
+  zh-CN: 1 台
+
+settings.groupPlugin:
+  en: Plugins
+  zh-CN: 插件
+
+settings.groupShortcuts:
+  en: Shortcuts
+  zh-CN: 快捷键
+
+settings.groupSync:
+  en: Sync
+  zh-CN: 同步
+
+settings.groupSecurity:
+  en: Security
+  zh-CN: 安全
+
+settings.groupAbout:
+  en: About
+  zh-CN: 关于
+
+settings.summaryPlugin:
+  en: Microkernel + plugin manager
+  zh-CN: 微内核 + 插件管理面
+
+settings.summaryShortcuts:
+  en: Global and session groups, click a row to rebind
+  zh-CN: 全局与会话内两组，点行改键
+
+settings.summarySync:
+  en: Self-hosted · end-to-end encrypted · device list
+  zh-CN: 自托管 · 端到端加密 · 设备清单
+
+settings.summarySecurity:
+  en: App lock · biometrics · auto-lock
+  zh-CN: 应用锁 · 生物识别 · 失焦自动锁
+
+settings.summaryAbout:
+  en: Version · open source · diagnostics
+  zh-CN: 版本 · 开源 · 诊断
+
+settings.themeFamily:
+  en: CRT theme family
+  zh-CN: CRT 主题族
+
+settings.themePhosphorHint:
+  en: Default theme · phosphor green with scanlines, CRT anchor
+  zh-CN: 默认主题 · 磷光绿荧光 + 扫描线，CRT 品牌锚点
+
+settings.themeAmberHint:
+  en: Amber monochrome · retro terminal feel
+  zh-CN: 琥珀单色荧光 · 复古终端质感
+
+settings.themeIceHint:
+  en: Cool phosphor · easy on long reads
+  zh-CN: 冷色荧光 · 长时间阅读友好
+
+settings.themeCurrent:
+  en: Current
+  zh-CN: 当前
+
+settings.themeImport:
+  en: Import third-party palette
+  zh-CN: 导入第三方配色
+
+settings.themeImportHint:
+  en: Palette import is not available in this build
+  zh-CN: 当前版本暂不支持导入配色
+
+settings.interfaceAppearance:
+  en: Interface appearance
+  zh-CN: 界面外观
+
+settings.colorScheme:
+  en: Interface appearance
+  zh-CN: 界面外观
+
+settings.colorSchemeHint:
+  en: Dark first; follow system switches with the OS light/dark setting; the terminal surface stays dark
+  zh-CN: 深色优先；跟随系统按 OS 深浅自动切换，终端面恒深不受影响
+
+settings.colorSchemeDark:
+  en: Dark
+  zh-CN: 深色
+
+settings.colorSchemeLight:
+  en: Light
+  zh-CN: 浅色
+
+settings.colorSchemeSystem:
+  en: System
+  zh-CN: 跟随系统
+
+settings.scanlinesHint:
+  en: CRT phosphor texture overlay; off = clean rendering
+  zh-CN: CRT 荧光质感叠层；关闭 = 纯净渲染
+
+settings.terminalFont:
+  en: Terminal font
+  zh-CN: 终端字体
+
+settings.fontFamilyHint:
+  en: Monospace stack with platform fallback; edits reflow the grid
+  zh-CN: 等宽栈，平台回退；改动即时重排网格
+
+settings.fontSizeHint:
+  en: Terminal grid font size
+  zh-CN: 终端网格字号
+
+settings.lineHeightHint:
+  en: Row height for the terminal grid
+  zh-CN: 终端网格行高
+
+settings.scrollbackHint:
+  en: Maximum lines kept for scrollback; applies to terminals opened later
+  zh-CN: 可回滚的最大缓存行数；对之后打开的终端生效
+
+settings.linesValue:
+  en: "%{lines} lines"
+  zh-CN: "%{lines} 行"
+
+settings.cursorAndScroll:
+  en: Cursor & scrollback
+  zh-CN: 光标与滚动
+
+settings.cursorStyle:
+  en: Cursor style
+  zh-CN: 光标样式
+
+settings.cursorStyleHint:
+  en: Default comes from the CRT theme family; overrides are kept across themes
+  zh-CN: 随 CRT 主题族提供默认，可换用其他样式
+
+settings.cursorBlock:
+  en: Block
+  zh-CN: 块
+
+settings.cursorBar:
+  en: Bar
+  zh-CN: 竖线
+
+settings.cursorUnderline:
+  en: Underline
+  zh-CN: 下划线
+
+settings.mouse:
+  en: Mouse
+  zh-CN: 鼠标
+
+settings.copyOnSelect:
+  en: Copy on select
+  zh-CN: 选中即复制
+
+settings.copyOnSelectHint:
+  en: Releasing the mouse copies the selection to the clipboard
+  zh-CN: 松开鼠标时选区自动进入剪贴板
+
+settings.rightClickPaste:
+  en: Right-click paste
+  zh-CN: 右键粘贴
+
+settings.rightClickPasteHint:
+  en: Right click pastes the clipboard; long selections use the left button
+  zh-CN: 右键直接粘贴剪贴板；长选改用左键
+
+settings.sessionStart:
+  en: Session start
+  zh-CN: 会话启动
+
+settings.shell:
+  en: Default shell
+  zh-CN: 默认 shell
+
+settings.shellHint:
+  en: Program launched for new sessions; changes apply to sessions created later
+  zh-CN: 新会话启动的程序；改动对之后新建的会话生效
+
+settings.sessionNote:
+  en: Follow output, start directory, ligatures and session restore are not available in this build.
+  zh-CN: 跟随输出、启动目录、连字与恢复上次会话在当前版本暂不可用。
+
+settings.aiProviderHint:
+  en: Local Ollama or a BYOK provider; API keys live in environment variables
+  zh-CN: 本地 Ollama 或 BYOK 提供方；API 密钥只存在环境变量
+
+settings.aiEndpointHint:
+  en: Defaults to the provider's endpoint; plain http is allowed for loopback only
+  zh-CN: 留空使用提供方默认地址；http 仅限本机回环
+
+settings.aiModelHint:
+  en: Model name required by the provider
+  zh-CN: 提供方要求的模型名
+
+settings.aiKeyEnv:
+  en: API key variable
+  zh-CN: 密钥环境变量
+
+settings.aiKeyEnvHint:
+  en: Environment variable holding the API key; the key never enters scanline.toml
+  zh-CN: 保存 API 密钥的环境变量名；密钥本身绝不写入 scanline.toml
+
+settings.aiGhostHint:
+  en: Suggest the rest of a command from history or the configured model
+  zh-CN: 根据历史或已配置模型给出幽灵补全
+
+settings.aiExplainHint:
+  en: Explain failed commands with the configured provider
+  zh-CN: 用已配置的提供方解释失败命令
+
+settings.aiTimeoutHint:
+  en: Request timeout in milliseconds
+  zh-CN: 请求超时（毫秒）
+
+settings.aiGuide:
+  en: No model configured — the terminal works without AI. Pick local Ollama or a BYOK provider to enable ghost completion and explanations.
+  zh-CN: 未配置模型——终端不依赖 AI 也可正常使用。选择本地 Ollama 或 BYOK 提供方即可启用幽灵补全与命令解释。
+
+settings.aiSave:
+  en: Save AI settings
+  zh-CN: 保存 AI 设置
+
+settings.aiInvalid:
+  en: "Check AI settings: %{error}"
+  zh-CN: "AI 设置校验失败：%{error}"
+
+settings.pluginGuide:
+  en: Plugins extend Scanline through the signed extension API; a plugin manager (enable/disable, permissions, install) is still in design.
+  zh-CN: 插件通过签名扩展 API 扩展 Scanline；启用/禁用、权限与安装等插件管理界面仍在设计中。
+
+settings.pluginEmpty:
+  en: No plugin owners registered.
+  zh-CN: 暂无已注册的插件所有者。
+
+settings.pluginCounts:
+  en: "%{commands} commands · %{ui} UI · %{diagnostics} diagnostics"
+  zh-CN: "%{commands} 命令 · %{ui} UI · %{diagnostics} 诊断"
+
+settings.shortcutsGlobal:
+  en: Global
+  zh-CN: 全局
+
+settings.shortcutsSession:
+  en: In session
+  zh-CN: 会话内
+
+settings.shortcutAcceptGhost:
+  en: Accept ghost completion
+  zh-CN: 采纳幽灵补全
+
+settings.shortcutDismissGhost:
+  en: Dismiss ghost completion
+  zh-CN: 忽略幽灵补全
+
+settings.shortcutEscape:
+  en: Close overlay / leave grid takeover
+  zh-CN: 关闭浮层 / 退出网格接管
+
+settings.shortcutNote:
+  en: Esc serves both meanings by context without rebinding; Tab chooses between terminal passthrough and ghost acceptance by completion visibility.
+  zh-CN: Esc 一键两义按上下文分派，不改键；Tab 在终端直传与补全采纳间由补全可见性决定。
+
+settings.shortcutHint:
+  en: Click a row's keys to record a new chord; conflicts are reported before saving.
+  zh-CN: 点击键帽录制新组合；与现有条目冲突时保存前即提示。
+
+settings.shortcutInvalid:
+  en: "Invalid shortcut: %{error}"
+  zh-CN: "无效快捷键：%{error}"
+
+settings.shortcutReserved:
+  en: "Reserved by the system (%{reason})"
+  zh-CN: "系统保留快捷键（%{reason}）"
+
+settings.shortcutConflict:
+  en: "Conflicts with %{action} (%{key})"
+  zh-CN: "与「%{action}」冲突（%{key}）"
+
+settings.shortcutFailed:
+  en: "Could not save shortcut: %{error}"
+  zh-CN: "快捷键保存失败：%{error}"
+
+settings.syncGuide:
+  en: Sync is not enabled — host library, key vault and settings stay on this device. Self-hosted sync is not available in this build; no Scanline cloud and no accounts.
+  zh-CN: 同步未开启——主机库 / 密钥库 / 设置仅存本机；当前版本暂未提供自架同步服务端，不做自家云、不设账号体系。
+
+settings.syncServer:
+  en: Sync server
+  zh-CN: 同步服务端
+
+settings.syncServerHint:
+  en: Self-hosted Scanline Sync or any compatible implementation; address and port configured here
+  zh-CN: 自架 Scanline Sync 或任意兼容实现；地址与端口在此配置
+
+settings.syncE2ee:
+  en: End-to-end encryption
+  zh-CN: 端到端加密
+
+settings.syncE2eeHint:
+  en: AES-256-GCM; key derived on this device from the sync passphrase, never uploaded
+  zh-CN: AES-256-GCM，密钥由同步短语在本机派生，永不上传
+
+settings.syncScope:
+  en: Sync scope
+  zh-CN: 同步范围
+
+settings.syncHosts:
+  en: Host library
+  zh-CN: 主机库
+
+settings.syncHostsHint:
+  en: Host groups and connection profiles (key files are referenced, never synced)
+  zh-CN: 主机组 / 连接配置（密钥文件本体不同步，只同步引用）
+
+settings.syncVault:
+  en: Vault metadata
+  zh-CN: 密钥库元数据
+
+settings.syncVaultHint:
+  en: Entry names, algorithms and fingerprints; private key files never leave this device
+  zh-CN: 条目名 / 算法 / 指纹；私钥文件永不离开本机
+
+settings.syncSettings:
+  en: Settings (TOML)
+  zh-CN: 设置 (TOML)
+
+settings.syncSettingsHint:
+  en: Appearance, behavior and shortcut map; AI keys and model config are not synced
+  zh-CN: 外观 / 行为 / 快捷键映射；AI 密钥与模型配置不同步
+
+settings.syncSnippets:
+  en: Snippets
+  zh-CN: 片段库
+
+settings.syncSnippetsHint:
+  en: Parameterized command templates with defaults; runtime state and input history are not synced
+  zh-CN: 参数化命令模板（含参数默认值）；运行状态与输入历史不同步
+
+settings.syncRedLine:
+  en: Private key files and AI keys never leave this device.
+  zh-CN: 红线：私钥文件与 AI 密钥永不离开本机。
+
+settings.syncDevices:
+  en: Devices & conflicts
+  zh-CN: 设备与冲突
+
+settings.syncDevicesRow:
+  en: Devices
+  zh-CN: 设备清单
+
+settings.syncDevicesHint:
+  en: This device's name and last sync time; remove lost devices here
+  zh-CN: 本机设备名与最近同步时间；可从此移除丢失设备
+
+settings.syncConflict:
+  en: Conflict policy
+  zh-CN: 冲突策略
+
+settings.syncConflictHint:
+  en: Merge rule when two devices change the same setting at once; no silent overwrite
+  zh-CN: 两台设备同时改动同一配置时的合并规则，不做静默覆盖
+
+settings.syncKeepBoth:
+  en: Keep both
+  zh-CN: 双保留
+
+settings.syncNewest:
+  en: Newest wins
+  zh-CN: 以新为准
+
+settings.securityGuide:
+  en: App lock and vault are not available in this build. Running sessions are never interrupted; the input gate resumes after unlock.
+  zh-CN: 应用锁与 vault 在当前版本暂不可用；运行中会话不中断，解锁后才恢复输入闸。
+
+settings.appLock:
+  en: App lock
+  zh-CN: 应用锁
+
+settings.biometricLock:
+  en: Biometric lock
+  zh-CN: 生物识别锁
+
+settings.biometricLockHint:
+  en: "Mobile: verify Face / fingerprint at launch and when returning from the background"
+  zh-CN: 移动端：启动与从后台回来时校验 Face / 指纹
+
+settings.autoLock:
+  en: Auto-lock on focus loss
+  zh-CN: 桌面失焦自动锁
+
+settings.autoLockHint:
+  en: Require unlock after the window loses focus for this long; running sessions are unaffected
+  zh-CN: 窗口失焦超过时限后要求解锁；运行中会话不受影响
+
+settings.autoLock1m:
+  en: 1 min
+  zh-CN: 1 分
+
+settings.autoLock5m:
+  en: 5 min
+  zh-CN: 5 分
+
+settings.passphrase:
+  en: Recovery passphrase
+  zh-CN: 解锁后备口令
+
+settings.passphraseHint:
+  en: Fallback when biometrics are unavailable (new device / sensor failure)
+  zh-CN: 生物识别不可用时（新设备 / 传感器故障）的兜底
+
+settings.afterLock:
+  en: After lock
+  zh-CN: 锁定后
+
+settings.hideBlocks:
+  en: Hide block output preview
+  zh-CN: 隐藏块输出预览
+
+settings.hideBlocksHint:
+  en: The lock overlay does not show recent commands or output
+  zh-CN: 锁屏遮罩下不显示最近命令与输出内容
+
+settings.redactNotifications:
+  en: Redact notification content
+  zh-CN: 通知内容脱敏
+
+settings.redactNotificationsHint:
+  en: OS notifications only say "Command finished", without command text
+  zh-CN: OS 通知只显示「命令已完成」，不带命令文本
+
+settings.aboutTagline:
+  en: Native terminal for six platforms · MIT open source · No subscription
+  zh-CN: 全六平台原生终端 · MIT 开源 · 免订阅
+
+settings.aboutVersionBuild:
+  en: "v%{version} (build %{build})"
+  zh-CN: "v%{version}（构建 %{build}）"
+
+settings.aboutUpdates:
+  en: Version
+  zh-CN: 版本
+
+settings.checkUpdates:
+  en: Check for updates
+  zh-CN: 检查更新
+
+settings.checkUpdatesHint:
+  en: Current version and update channel
+  zh-CN: 当前版本与更新通道
+
+settings.check:
+  en: Check
+  zh-CN: 检查
+
+settings.upToDate:
+  en: You are on the latest nightly build
+  zh-CN: 当前已是最新 nightly 构建
+
+settings.updateAvailable:
+  en: "Update available: %{version}"
+  zh-CN: "发现新版本：%{version}"
+
+settings.updateFailed:
+  en: "Update check failed: %{error}"
+  zh-CN: "检查更新失败：%{error}"
+
+settings.aboutOpenSource:
+  en: Open source
+  zh-CN: 开源
+
+settings.sourceRepo:
+  en: Source repository
+  zh-CN: 源代码仓库
+
+settings.license:
+  en: License
+  zh-CN: 许可证
+
+settings.credits:
+  en: Credits
+  zh-CN: 致谢
+
+settings.diagnostics:
+  en: Diagnostics
+  zh-CN: 诊断
+
+settings.openConfigDir:
+  en: Open config folder
+  zh-CN: 打开配置目录
+
+settings.openConfigDirHint:
+  en: Folder holding scanline.toml
+  zh-CN: 存放 scanline.toml 的目录
+
+settings.exportLogsNote:
+  en: Exporting diagnostic logs (last 7 days, no command output) is not available in this build.
+  zh-CN: 导出最近 7 天诊断日志（不含命令输出内容）在当前版本暂不可用。
+
+settings.openFailed:
+  en: "Could not open: %{error}"
+  zh-CN: "打开失败：%{error}"
+
+shortcuts.palette:
+  en: Command palette
+  zh-CN: 命令面板
 
 settings.groupAppearance:
   en: Appearance

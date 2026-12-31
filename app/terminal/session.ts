@@ -118,6 +118,10 @@ export class TerminalSession {
   private pendingSend = "";
   private sendTimer: ReturnType<typeof setTimeout> | null = null;
   private sendRetries = 0;
+  /** Copy the selection on release (`[terminal] copy_on_select`). */
+  private copyOnSelect = true;
+  /** Custom program for the next launch (`[terminal] shell`); `null` = default. */
+  private shell: string | null = null;
 
   constructor(
     readonly id: string,
@@ -345,10 +349,23 @@ export class TerminalSession {
     }
   }
 
+  /** Updates whether releasing a selection copies it to the clipboard. */
+  setCopyOnSelect(on: boolean) {
+    this.copyOnSelect = on;
+  }
+
+  /** Sets the program new sessions launch; applies when the session starts. */
+  setShell(shell: string | null) {
+    if (this.started) return;
+    this.shell = shell;
+  }
+
   copySelection(event: { text: string; dragging: boolean }) {
     // Select-to-copy: once the pointer releases a non-empty selection, put it
     // on the clipboard. Clipboard.writeText refuses cleanly without capability.
-    if (this.stopped || event.dragging || event.text.length === 0) return;
+    if (!this.copyOnSelect || this.stopped || event.dragging || event.text.length === 0) {
+      return;
+    }
     void Clipboard.writeText(event.text).catch(() => {});
   }
 
@@ -735,7 +752,7 @@ export class TerminalSession {
   }
 
   private async start() {
-    const shell = await prepareShell();
+    const shell = await prepareShell(this.shell);
     if (this.stopped) return;
     // `prepareShell` rejections reach the caller's `.catch`; everything below
     // has its own catch and never rejects.

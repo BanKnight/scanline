@@ -12,6 +12,8 @@ import {
   View,
   type Accessor,
   type GestureResponderEvent,
+  type StyleProp,
+  type ViewStyle,
   type ResponderGestureState,
   type TouchPoint,
 } from "nsh";
@@ -30,6 +32,12 @@ import { t } from "nsh/i18n";
 import { isLocalAiConfig } from "../ai/client";
 import type { AppConfig, CrtTheme } from "../settings/config";
 import { appConfig, startSettings } from "../settings/runtime";
+import {
+  SHORTCUT_DEFS,
+  normalizeKeystroke,
+  resolveShortcut,
+  type ShortcutActionId,
+} from "../settings/shortcuts";
 import { Icon } from "../ui/Icon";
 import { isMobilePlatform } from "../ui/platform";
 import { IconButton } from "../ui/IconButton";
@@ -59,6 +67,7 @@ import { MobileKeyBar } from "./MobileKeyBar";
 import { SettingsView } from "./SettingsView";
 import {
   crtCursorSpec,
+  cursorStyleOverrides,
   scanlineOverlayGradient,
   type CrtCursorSpec,
 } from "./crt";
@@ -149,6 +158,7 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
   // Cursor style follows the theme family: identity-slot color (phosphor
   // ansi-2, amber ansi-3, ice ansi-6) and native blink (reduced motion aware).
   const cursorSpec = computed(() => crtCursorSpec(theme()));
+  const cursorStyle = computed(() => cursorStyleOverrides(config().cursorStyle));
 
   effect(() => {
     if (props.config !== undefined) return;
@@ -261,44 +271,56 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
   };
 
   // App-level shortcuts. `overFocused` takes them before the focused
-  // Terminal's own key handling; bindings made during render go away with
-  // the component.
-  keymap.bind(
-    "mod+t",
-    () => {
-      if (workspace.view() !== "terminal") return;
-      workspace.newTab();
-      revealFocusedSoon();
-    },
-    { when: "always", overFocused: true },
-  );
-  keymap.bind(
-    "mod+\\",
-    () => {
-      if (workspace.view() !== "terminal") return;
-      workspace.split(undefined, "right", false);
-      revealFocusedSoon();
-    },
-    { when: "always", overFocused: true },
-  );
-  keymap.bind(
-    "mod+shift+\\",
-    () => {
-      if (workspace.view() !== "terminal") return;
-      workspace.split(undefined, "down", false);
-      revealFocusedSoon();
-    },
-    { when: "always", overFocused: true },
-  );
-  keymap.bind(
-    "mod+w",
-    () => {
-      if (workspace.view() !== "terminal") return;
-      workspace.closeFocusedPane();
-      revealFocusedSoon();
-    },
-    { when: "always", overFocused: true },
-  );
+  // Terminal's own key handling. The rebindable actions read `[keys]` from
+  // the live config, so a settings-page edit takes effect without a restart;
+  // bindings made in an effect are removed when its dependencies change.
+  const runShortcutAction = (id: ShortcutActionId): void => {
+    if (workspace.view() !== "terminal") return;
+    switch (id) {
+      case "new-tab":
+        workspace.newTab();
+        revealFocusedSoon();
+        break;
+      case "split-right":
+        workspace.split(undefined, "right", false);
+        revealFocusedSoon();
+        break;
+      case "split-down":
+        workspace.split(undefined, "down", false);
+        revealFocusedSoon();
+        break;
+      case "close-pane":
+        workspace.closeFocusedPane();
+        revealFocusedSoon();
+        break;
+      case "search":
+        workspace.openSearch();
+        break;
+      case "palette":
+        workspace.togglePalette();
+        break;
+      case "agent-pane":
+        workspace.toggleAgentPane();
+        break;
+    }
+  };
+  effect(() => {
+    const shortcuts = config().shortcuts;
+    const off: Array<() => void> = [];
+    for (const def of SHORTCUT_DEFS) {
+      const key = resolveShortcut(shortcuts, def.id);
+      if (normalizeKeystroke(key) === null) continue;
+      off.push(
+        keymap.bind(key, () => runShortcutAction(def.id), {
+          when: "always",
+          overFocused: true,
+        }),
+      );
+    }
+    return () => {
+      for (const remove of off) remove();
+    };
+  });
   keymap.bind(
     "ctrl+tab",
     () => {
@@ -312,30 +334,6 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
     () => {
       if (workspace.view() !== "terminal") return;
       workspace.cycleTab(-1);
-    },
-    { when: "always", overFocused: true },
-  );
-  keymap.bind(
-    "mod+f",
-    () => {
-      if (workspace.view() !== "terminal") return;
-      workspace.openSearch();
-    },
-    { when: "always", overFocused: true },
-  );
-  keymap.bind(
-    "mod+k",
-    () => {
-      if (workspace.view() !== "terminal") return;
-      workspace.togglePalette();
-    },
-    { when: "always", overFocused: true },
-  );
-  keymap.bind(
-    "mod+shift+a",
-    () => {
-      if (workspace.view() !== "terminal") return;
-      workspace.toggleAgentPane();
     },
     { when: "always", overFocused: true },
   );
@@ -556,6 +554,7 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
                     fontFamily={fontFamily}
                     palette={palette}
                     cursorSpec={cursorSpec}
+                    cursorStyle={cursorStyle}
                   />
                 )}
                 renderTab={(tab) => <SessionTab tab={tab} workspace={workspace} />}
@@ -566,6 +565,7 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
                         <PaneToolbar
                           tab={tab}
                           workspace={workspace}
+                          config={config}
                           onFocusChanged={revealFocusedSoon}
                         />
                       )
@@ -693,6 +693,7 @@ interface TerminalPaneProps {
   fontFamily: Accessor<string>;
   palette: Accessor<TerminalPalette>;
   cursorSpec: Accessor<CrtCursorSpec>;
+  cursorStyle: Accessor<StyleProp<ViewStyle>>;
 }
 
 /** One pane: a full terminal bound to the session behind `panelId`. */
@@ -794,6 +795,7 @@ function TerminalPane(props: TerminalPaneProps) {
               covered()
             }
             cursorClass={cursorClass()}
+            cursorStyle={props.cursorStyle()}
             palette={props.palette()}
             ref={(ref) => {
               session?.attach(props.panelId, ref);
@@ -827,7 +829,9 @@ function TerminalPane(props: TerminalPaneProps) {
             onTitleChange={(event) => session?.updateTitle(event.title)}
             onContextMenu={() => {
               props.workspace.focusPanel(props.panelId);
-              void props.workspace.requestPaste(props.panelId);
+              if (props.config().rightClickPaste) {
+                void props.workspace.requestPaste(props.panelId);
+              }
             }}
           />
         </View>
@@ -1043,15 +1047,18 @@ function MobileFabs(props: MobileFabsProps) {
 interface PaneToolbarProps {
   tab: DockTab;
   workspace: TerminalWorkspace;
+  config: Accessor<AppConfig>;
   /** Reveals the newly focused pane's group in the compact presentation. */
   onFocusChanged: () => void;
 }
 
 /** The tab bar's trailing actions: new tab, then the pane menu. */
 function PaneToolbar(props: PaneToolbarProps) {
-  const splitRightShortcut = keymap.label("mod+\\");
-  const splitDownShortcut = keymap.label("mod+shift+\\");
-  const closePaneShortcut = keymap.label("mod+w");
+  const shortcutLabel = (id: ShortcutActionId) =>
+    keymap.label(resolveShortcut(props.config().shortcuts, id));
+  const splitRightShortcut = computed(() => shortcutLabel("split-right"));
+  const splitDownShortcut = computed(() => shortcutLabel("split-down"));
+  const closePaneShortcut = computed(() => shortcutLabel("close-pane"));
   const atLimit = computed(() => props.workspace.paneCount() >= MAX_PANES);
   return (
     <View class="flex-1 flex-row items-center gap-1">
@@ -1123,7 +1130,7 @@ function PaneToolbar(props: PaneToolbarProps) {
         <MenuItem
           icon="split"
           label={t("tabs.splitRight")}
-          shortcut={splitRightShortcut}
+          shortcut={splitRightShortcut()}
           disabled={atLimit()}
           onSelect={() => {
             props.workspace.split(props.tab.panel, "right", false);
@@ -1133,7 +1140,7 @@ function PaneToolbar(props: PaneToolbarProps) {
         <MenuItem
           icon="split"
           label={t("tabs.splitDown")}
-          shortcut={splitDownShortcut}
+          shortcut={splitDownShortcut()}
           disabled={atLimit()}
           onSelect={() => {
             props.workspace.split(props.tab.panel, "down", false);
@@ -1163,7 +1170,7 @@ function PaneToolbar(props: PaneToolbarProps) {
         <MenuItem
           icon="close"
           label={t("tabs.closePane")}
-          shortcut={closePaneShortcut}
+          shortcut={closePaneShortcut()}
           onSelect={() => {
             props.workspace.closePane(props.tab.panel);
             props.onFocusChanged();

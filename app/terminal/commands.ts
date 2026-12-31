@@ -4,13 +4,16 @@
 
 import type { TranslationKey } from "nsh/i18n";
 
+import type { ShortcutActionId } from "../settings/shortcuts";
 import type { IconName } from "../ui/Icon";
 import type { TerminalWorkspace } from "./workspace";
 
 export interface BuiltinCommand {
   id: string;
   titleKey: TranslationKey;
-  /** Key chord shown as a hint, passed to `keymap.label`. */
+  /** Rebindable action whose current shortcut is shown as the hint. */
+  actionId?: ShortcutActionId;
+  /** Fixed key chord shown as a hint, passed to `keymap.label`. */
   shortcutKey?: string;
   icon: IconName;
   /** Closes the palette and performs the command on the focused pane. */
@@ -21,7 +24,7 @@ export const BUILTIN_COMMANDS: readonly BuiltinCommand[] = [
   {
     id: "new-tab",
     titleKey: "palette.cmd.newTab",
-    shortcutKey: "mod+t",
+    actionId: "new-tab",
     icon: "plus",
     run(workspace, revealFocused) {
       workspace.closePalette(false);
@@ -32,7 +35,7 @@ export const BUILTIN_COMMANDS: readonly BuiltinCommand[] = [
   {
     id: "split-right",
     titleKey: "palette.cmd.splitRight",
-    shortcutKey: "mod+\\",
+    actionId: "split-right",
     icon: "split",
     run(workspace, revealFocused) {
       workspace.closePalette(false);
@@ -43,7 +46,7 @@ export const BUILTIN_COMMANDS: readonly BuiltinCommand[] = [
   {
     id: "split-down",
     titleKey: "palette.cmd.splitDown",
-    shortcutKey: "mod+shift+\\",
+    actionId: "split-down",
     icon: "split",
     run(workspace, revealFocused) {
       workspace.closePalette(false);
@@ -54,7 +57,7 @@ export const BUILTIN_COMMANDS: readonly BuiltinCommand[] = [
   {
     id: "agent-pane",
     titleKey: "palette.cmd.agentPane",
-    shortcutKey: "mod+shift+a",
+    actionId: "agent-pane",
     icon: "sparkles",
     run(workspace) {
       workspace.closePalette(false);
@@ -83,7 +86,7 @@ export const BUILTIN_COMMANDS: readonly BuiltinCommand[] = [
   {
     id: "search",
     titleKey: "palette.cmd.search",
-    shortcutKey: "mod+f",
+    actionId: "search",
     icon: "search",
     run(workspace) {
       workspace.closePalette(false);

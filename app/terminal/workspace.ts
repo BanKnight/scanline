@@ -11,9 +11,11 @@ import {
   DEFAULT_CONFIG,
   type AiProviderKind,
   type AppConfig,
+  type ConfigPatch,
   type KeybarConfig,
 } from "../settings/config";
 import {
+  saveConfigPatch,
   saveKeybarConfig,
   type ConfigSaveResult,
 } from "../settings/runtime";
@@ -129,7 +131,16 @@ export type GhostSource = "history" | "model" | "";
 export type AppView = "terminal" | "hosts" | "history" | "settings";
 
 /** Settings groups pushed from the mobile group list (design spec §7.6). */
-export type SettingsGroupId = "appearance" | "terminal" | "ai" | "config";
+export type SettingsGroupId =
+  | "appearance"
+  | "terminal"
+  | "ai"
+  | "plugin"
+  | "shortcuts"
+  | "sync"
+  | "security"
+  | "about"
+  | "config";
 
 /** One row of the mobile sessions drawer (current session highlighted). */
 export interface SessionEntry {
@@ -287,6 +298,8 @@ export interface TerminalWorkspaceOptions {
   historyPersistence?: HistoryPersistence | null;
   /** Overrides the settings writer for the key set editor (tests). */
   keybarSave?: (keybar: KeybarConfig) => Promise<ConfigSaveResult>;
+  /** Overrides the settings writer for field edits (tests). */
+  configSave?: (patch: ConfigPatch) => Promise<ConfigSaveResult>;
 }
 
 /** The workspace holds at most this many panes (design spec §4.4). */
@@ -392,6 +405,7 @@ export class TerminalWorkspace {
   private readonly trustPersistence: TrustPersistence | null;
   private readonly historyPersistence: HistoryPersistence | null;
   private readonly keybarSave: (keybar: KeybarConfig) => Promise<ConfigSaveResult>;
+  private readonly configSave: (patch: ConfigPatch) => Promise<ConfigSaveResult>;
   private readonly sessionHistoryKeys = new Map<string, string>();
   private readonly historyRecords = signal<PersistedHistoryRecord[]>([]);
   private historyPersistTimer: ReturnType<typeof setTimeout> | null = null;
@@ -461,6 +475,7 @@ export class TerminalWorkspace {
         ? defaultHistoryPersistence()
         : options.historyPersistence;
     this.keybarSave = options.keybarSave ?? saveKeybarConfig;
+    this.configSave = options.configSave ?? saveConfigPatch;
     const sessionId = this.createSession();
     const panelId = this.mintPanelId();
     this.panelSessions.set(panelId, sessionId);
@@ -747,6 +762,14 @@ export class TerminalWorkspace {
       return Promise.resolve({ ok: false, error: "workspace disposed" });
     }
     return this.keybarSave(keybar);
+  }
+
+  /** Persists a settings-page field edit through the configured writer. */
+  saveConfig(patch: ConfigPatch): Promise<ConfigSaveResult> {
+    if (this.disposed) {
+      return Promise.resolve({ ok: false, error: "workspace disposed" });
+    }
+    return this.configSave(patch);
   }
 
   paneCount(): number {
@@ -2579,6 +2602,15 @@ export class TerminalWorkspace {
     if (this.disposed) return;
     const prev = this.config;
     this.config = next;
+    if (
+      prev.copyOnSelect !== next.copyOnSelect ||
+      prev.shell !== next.shell
+    ) {
+      for (const session of this.sessions.values()) {
+        session.setCopyOnSelect(next.copyOnSelect);
+        session.setShell(next.shell);
+      }
+    }
     this.updateModelGhostReady();
     const ghostChanged =
       prev.ai.ghostCompletion !== next.ai.ghostCompletion ||
@@ -3074,18 +3106,18 @@ export class TerminalWorkspace {
     this.sessionSeq += 1;
     const id = `s${this.sessionSeq}`;
     this.sessionHistoryKeys.set(id, this.mintHistoryKey());
-    this.sessions.set(
-      id,
-      new TerminalSession(id, {
-        onAgentAsk: (sessionId, command, inBand) =>
-          this.handleAgentAsk(sessionId, command, inBand),
-        onTokens: (count) => this.addAgentTokens(count),
-        onBlocksChanged: (sessionId) => {
-          this.scheduleHistoryPersist();
-          this.emitTerminalBlock(sessionId);
-        },
-      }),
-    );
+    const session = new TerminalSession(id, {
+      onAgentAsk: (sessionId, command, inBand) =>
+        this.handleAgentAsk(sessionId, command, inBand),
+      onTokens: (count) => this.addAgentTokens(count),
+      onBlocksChanged: (sessionId) => {
+        this.scheduleHistoryPersist();
+        this.emitTerminalBlock(sessionId);
+      },
+    });
+    session.setCopyOnSelect(this.config.copyOnSelect);
+    session.setShell(this.config.shell);
+    this.sessions.set(id, session);
     this.plugins.kernel.emit("session.connect", { session: id });
     return id;
   }
