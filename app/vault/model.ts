@@ -86,6 +86,34 @@ export interface AgentKeyEntry {
   fingerprint: string;
 }
 
+/** Port-forwarding rule kinds (design spec §6.1; feature 26). */
+export type TunnelRuleKind = "local" | "remote" | "dynamic";
+export const TUNNEL_RULE_KINDS: readonly TunnelRuleKind[] = [
+  "local",
+  "remote",
+  "dynamic",
+];
+
+/**
+ * One persisted tunnel rule (design spec §6.1: rules persist at two scopes —
+ * Host or global library). `hostId === ""` means the global library; runtime
+ * state (actual port, byte counters, events) is never persisted.
+ */
+export interface TunnelRuleEntry {
+  id: string;
+  /** Owning host id; empty string = global library. */
+  hostId: string;
+  name: string;
+  kind: TunnelRuleKind;
+  bindHost: string;
+  bindPort: number;
+  targetHost: string;
+  targetPort: number;
+  paused: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface VaultData {
   version: 1;
   hosts: HostEntry[];
@@ -93,6 +121,7 @@ export interface VaultData {
   identities: IdentityEntry[];
   knownHosts: KnownHostEntry[];
   agentKeys: AgentKeyEntry[];
+  tunnelRules: TunnelRuleEntry[];
 }
 
 export function emptyVault(): VaultData {
@@ -103,6 +132,7 @@ export function emptyVault(): VaultData {
     identities: [],
     knownHosts: [],
     agentKeys: [],
+    tunnelRules: [],
   };
 }
 
@@ -110,6 +140,42 @@ const MAX_NAME_CHARS = 64;
 const MAX_GROUP_CHARS = 40;
 const MAX_ADDRESS_CHARS = 253;
 const MAX_USERNAME_CHARS = 64;
+
+// Bidi controls/isolates, line/paragraph separators, zero-width marks and
+// BOM (same set as `terminal/safeText.ts`). Stored names and addresses must
+// not visually spoof other entries or hide text.
+const UNSAFE_INVISIBLE =
+  /[\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/;
+// Hostname / IPv4 / IPv6 literal alphabet (letters, digits, dots, hyphens,
+// underscores and colons; brackets for bracketed IPv6 literals).
+const HOST_ADDRESS_PATTERN = /^[A-Za-z0-9._:\[\]-]+$/;
+// POSIX login names that are also safe as a shell token in the copyable
+// `ssh` command (no whitespace, quoting or option-leading hyphen).
+const USERNAME_PATTERN = /^[A-Za-z0-9._-]+$/;
+// Saved rule ids are used as forward ids and in tests; keep them simple,
+// bounded and unique.
+const RULE_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+
+function hasUnsafeText(value: string): boolean {
+  return hasControl(value) || UNSAFE_INVISIBLE.test(value);
+}
+
+function validAddress(value: string): boolean {
+  return (
+    value.length > 0 &&
+    value.length <= MAX_ADDRESS_CHARS &&
+    HOST_ADDRESS_PATTERN.test(value) &&
+    !value.startsWith("-")
+  );
+}
+
+function validUsername(value: string): boolean {
+  return (
+    value.length <= MAX_USERNAME_CHARS &&
+    (value.length === 0 ||
+      (USERNAME_PATTERN.test(value) && !value.startsWith("-")))
+  );
+}
 
 function isStringArray(value: unknown, allowed: readonly string[]): boolean {
   return (
@@ -192,6 +258,13 @@ export function parseVault(text: string): VaultData {
   const identities = Array.isArray(record.identities) ? record.identities : [];
   const knownHosts = Array.isArray(record.knownHosts) ? record.knownHosts : [];
   const agentKeys = Array.isArray(record.agentKeys) ? record.agentKeys : [];
+  const tunnelRules = Array.isArray(record.tunnelRules)
+    ? record.tunnelRules
+    : [];
+  const hostIds = new Set<string>();
+  for (const host of hostsRaw) {
+    hostIds.add((host as Record<string, unknown>).id as string);
+  }
   for (const item of identities) {
     if (typeof item !== "object" || item === null) {
       throw new Error("invalid vault section");
@@ -238,6 +311,49 @@ export function parseVault(text: string): VaultData {
       throw new Error("invalid agent key entry");
     }
   }
+  const ruleIds = new Set<string>();
+  for (const item of tunnelRules) {
+    if (typeof item !== "object" || item === null) {
+      throw new Error("invalid vault section");
+    }
+    const entry = item as Record<string, unknown>;
+    const kind = entry.kind as TunnelRuleKind;
+    const dynamic = kind === "dynamic";
+    const bindMin = kind === "remote" ? 0 : 1;
+    if (
+      typeof entry.id !== "string" ||
+      !RULE_ID_PATTERN.test(entry.id) ||
+      ruleIds.has(entry.id) ||
+      typeof entry.hostId !== "string" ||
+      (entry.hostId !== "" && !hostIds.has(entry.hostId)) ||
+      typeof entry.name !== "string" ||
+      entry.name.trim().length === 0 ||
+      entry.name.length > MAX_NAME_CHARS ||
+      hasUnsafeText(entry.name) ||
+      !TUNNEL_RULE_KINDS.includes(kind) ||
+      typeof entry.bindHost !== "string" ||
+      (entry.bindHost.trim().length > 0 &&
+        !validTunnelHost(entry.bindHost.trim())) ||
+      !isFiniteNumber(entry.bindPort) ||
+      !Number.isInteger(entry.bindPort) ||
+      entry.bindPort < bindMin ||
+      entry.bindPort > 65535 ||
+      typeof entry.targetHost !== "string" ||
+      !isFiniteNumber(entry.targetPort) ||
+      !Number.isInteger(entry.targetPort) ||
+      entry.targetPort < (dynamic ? 0 : 1) ||
+      entry.targetPort > 65535 ||
+      (dynamic &&
+        (entry.targetHost !== "" || entry.targetPort !== 0)) ||
+      (!dynamic && !validTunnelHost(entry.targetHost)) ||
+      typeof entry.paused !== "boolean" ||
+      !isFiniteNumber(entry.createdAt) ||
+      !isFiniteNumber(entry.updatedAt)
+    ) {
+      throw new Error("invalid tunnel rule entry");
+    }
+    ruleIds.add(entry.id);
+  }
   return {
     version: 1,
     hosts: hostsRaw.map((host) => {
@@ -248,6 +364,7 @@ export function parseVault(text: string): VaultData {
     identities: identities as IdentityEntry[],
     knownHosts: knownHosts as KnownHostEntry[],
     agentKeys: agentKeys as AgentKeyEntry[],
+    tunnelRules: tunnelRules as TunnelRuleEntry[],
   };
 }
 
@@ -260,6 +377,7 @@ export function serializeVault(data: VaultData): string {
       identities: data.identities,
       knownHosts: data.knownHosts,
       agentKeys: data.agentKeys,
+      tunnelRules: data.tunnelRules ?? [],
     },
     null,
     2,
@@ -279,7 +397,14 @@ export type VaultErrorCode =
   | "referenced"
   | "notFound"
   | "storage"
-  | "invalid";
+  | "invalid"
+  | "tunnelName"
+  | "tunnelKind"
+  | "bindHost"
+  | "bindPort"
+  | "targetHost"
+  | "targetPort"
+  | "tunnelConflict";
 
 export type ValidationResult<T> =
   | { ok: true; value: T }
@@ -294,7 +419,7 @@ export function validateKeyName(name: string): boolean {
   return (
     trimmed.length > 0 &&
     trimmed.length <= MAX_NAME_CHARS &&
-    !hasControl(trimmed)
+    !hasUnsafeText(trimmed)
   );
 }
 
@@ -325,18 +450,16 @@ export function validateHostDraft(
   services: HostService[];
 }> {
   const name = draft.name.trim();
-  if (name.length === 0 || name.length > MAX_NAME_CHARS || hasControl(name)) {
+  if (name.length === 0 || name.length > MAX_NAME_CHARS || hasUnsafeText(name)) {
     return { ok: false, error: "name" };
   }
   const group = draft.group.trim();
-  if (group.length > MAX_GROUP_CHARS || hasControl(group)) {
+  if (group.length > MAX_GROUP_CHARS || hasUnsafeText(group)) {
     return { ok: false, error: "group" };
   }
   const address = draft.address.trim();
   if (
-    address.length === 0 ||
-    address.length > MAX_ADDRESS_CHARS ||
-    /[\s\u0000-\u001f\u007f-\u009f/\\]/.test(address) ||
+    !validAddress(address) ||
     address.includes("://")
   ) {
     return { ok: false, error: "address" };
@@ -350,11 +473,7 @@ export function validateHostDraft(
     return { ok: false, error: "port" };
   }
   const username = draft.username.trim();
-  if (
-    username.length > MAX_USERNAME_CHARS ||
-    hasControl(username) ||
-    /\s/.test(username)
-  ) {
+  if (!validUsername(username)) {
     return { ok: false, error: "username" };
   }
   const services = HOST_SERVICES.filter((service) =>
@@ -552,7 +671,7 @@ export function validateIdentityDraft(
   if (
     name.length === 0 ||
     name.length > MAX_NAME_CHARS ||
-    hasControl(name)
+    hasUnsafeText(name)
   ) {
     return { ok: false, error: "name" };
   }
@@ -566,11 +685,7 @@ export function validateIdentityDraft(
     return { ok: false, error: "keyMissing" };
   }
   const username = draft.username.trim();
-  if (
-    username.length > MAX_USERNAME_CHARS ||
-    hasControl(username) ||
-    /\s/.test(username)
-  ) {
+  if (!validUsername(username)) {
     return { ok: false, error: "username" };
   }
   let port: number | null = null;
@@ -593,6 +708,198 @@ export function validateIdentityDraft(
       port,
     },
   };
+}
+
+/** Draft of one tunnel rule as typed in the rule form (feature 26). */
+export interface TunnelRuleDraft {
+  name: string;
+  kind: TunnelRuleKind;
+  bindHost: string;
+  bindPort: string | number;
+  targetHost: string;
+  targetPort: string | number;
+  paused?: boolean;
+}
+
+function validTunnelHost(host: string): boolean {
+  return (
+    host.length > 0 &&
+    host.length <= MAX_ADDRESS_CHARS &&
+    HOST_ADDRESS_PATTERN.test(host) &&
+    !host.startsWith("-") &&
+    !UNSAFE_INVISIBLE.test(host)
+  );
+}
+
+/**
+ * Canonical listen address for conflict checks: an empty host, `localhost`
+ * and `127.0.0.1` all bind the same loopback interface.
+ */
+function normalizedListenHost(host: string): string {
+  const value = host.trim().toLowerCase();
+  if (value === "" || value === "localhost" || value === "127.0.0.1") {
+    return "127.0.0.1";
+  }
+  return value;
+}
+
+/**
+ * Validates a tunnel rule draft (mirrors the Rust forwarding engine limits:
+ * id/host/port bounds). Same-scope conflicts compare local and dynamic rules
+ * as one listener class (both bind on this machine); remote rules bind on
+ * the server and compare listen address, port and target. Two sessions that
+ * pick the same listen address at runtime surface the engine error inline.
+ */
+export function validateTunnelRuleDraft(
+  draft: TunnelRuleDraft,
+  existing: readonly TunnelRuleEntry[],
+  options: { hostId: string; ruleId?: string | null },
+): ValidationResult<{
+  name: string;
+  kind: TunnelRuleKind;
+  bindHost: string;
+  bindPort: number;
+  targetHost: string;
+  targetPort: number;
+  paused: boolean;
+}> {
+  const name = draft.name.trim();
+  if (
+    name.length === 0 ||
+    name.length > MAX_NAME_CHARS ||
+    hasUnsafeText(name)
+  ) {
+    return { ok: false, error: "tunnelName" };
+  }
+  const kind = draft.kind;
+  if (!TUNNEL_RULE_KINDS.includes(kind)) {
+    return { ok: false, error: "tunnelKind" };
+  }
+  const bindHost = draft.bindHost.trim();
+  if (bindHost.length > 0 && !validTunnelHost(bindHost)) {
+    return { ok: false, error: "bindHost" };
+  }
+  const bindText = String(draft.bindPort).trim();
+  if (bindText.length > 0 && !/^\d{1,5}$/.test(bindText)) {
+    return { ok: false, error: "bindPort" };
+  }
+  const bindPort = bindText.length > 0 ? Number(bindText) : 0;
+  const bindMin = kind === "remote" ? 0 : 1;
+  if (
+    !Number.isInteger(bindPort) ||
+    bindPort < bindMin ||
+    bindPort > 65535
+  ) {
+    return { ok: false, error: "bindPort" };
+  }
+  const isDynamic = kind === "dynamic";
+  const targetHost = isDynamic ? "" : draft.targetHost.trim();
+  let targetPort = 0;
+  if (!isDynamic) {
+    if (!validTunnelHost(targetHost)) {
+      return { ok: false, error: "targetHost" };
+    }
+    const targetText = String(draft.targetPort).trim();
+    if (!/^\d{1,5}$/.test(targetText)) {
+      return { ok: false, error: "targetPort" };
+    }
+    targetPort = Number(targetText);
+    if (
+      !Number.isInteger(targetPort) ||
+      targetPort < 1 ||
+      targetPort > 65535
+    ) {
+      return { ok: false, error: "targetPort" };
+    }
+  }
+  const listenHost = normalizedListenHost(bindHost);
+  const sameScope = existing.filter(
+    (rule) =>
+      rule.hostId === options.hostId &&
+      rule.id !== (options.ruleId ?? null),
+  );
+  const conflicts = sameScope.some((rule) => {
+    if (normalizedListenHost(rule.bindHost) !== listenHost) return false;
+    if (rule.bindPort !== bindPort) return false;
+    if (kind === "remote" || rule.kind === "remote") {
+      return (
+        rule.kind === "remote" &&
+        kind === "remote" &&
+        rule.targetHost.toLowerCase() === targetHost.toLowerCase() &&
+        rule.targetPort === targetPort
+      );
+    }
+    return true;
+  });
+  if (conflicts) {
+    return { ok: false, error: "tunnelConflict" };
+  }
+  return {
+    ok: true,
+    value: {
+      name,
+      kind,
+      bindHost,
+      bindPort,
+      targetHost,
+      targetPort,
+      paused: draft.paused === true,
+    },
+  };
+}
+
+// Safe unquoted characters for POSIX shells. A token made only of these
+// stays readable; anything else is single-quoted so copied commands never
+// reinterpret host data as shell syntax.
+const SHELL_SAFE_TOKEN = /^[A-Za-z0-9._:/@%+=,\[\]-]+$/;
+
+function shellQuote(token: string): string {
+  if (token.length === 0) return "''";
+  if (SHELL_SAFE_TOKEN.test(token)) return token;
+  return `'${token.replace(/'/g, "'\\''")}'`;
+}
+
+/** The `ssh -L/-R/-D` equivalent of a tunnel rule for copying to any terminal. */
+export function tunnelSshCommand(
+  rule: Pick<
+    TunnelRuleEntry,
+    | "kind"
+    | "bindHost"
+    | "bindPort"
+    | "targetHost"
+    | "targetPort"
+  >,
+  host: Pick<HostEntry, "address" | "port" | "username">,
+  effectiveUsername?: string,
+  hostTitle?: string,
+): string {
+  const user =
+    (effectiveUsername !== undefined && effectiveUsername.length > 0
+      ? effectiveUsername
+      : host.username
+    ).trim();
+  // Remote rules without a listen host bind the server's own host name.
+  const bind =
+    rule.bindHost.trim() ||
+    (rule.kind === "remote"
+      ? hostTitle?.trim() || "localhost"
+      : "localhost");
+  const address =
+    host.address.includes(":") && !host.address.startsWith("[")
+      ? `[${host.address}]`
+      : host.address;
+  const target = `${user.length > 0 ? `${user}@` : ""}${address}`;
+  const portArg = host.port !== 22 ? ` -p ${shellQuote(String(host.port))}` : "";
+  let forward = "";
+  if (rule.kind === "dynamic") {
+    forward = `-D ${shellQuote(`${bind}:${rule.bindPort}`)}`;
+  } else {
+    const flag = rule.kind === "remote" ? "-R" : "-L";
+    forward = `${flag} ${shellQuote(
+      `${bind}:${rule.bindPort}:${rule.targetHost}:${rule.targetPort}`,
+    )}`;
+  }
+  return `ssh -N ${forward} ${shellQuote(target)}${portArg}`;
 }
 
 /** Default unique key name for an algorithm: `ed25519`, `ed25519-2`, … */

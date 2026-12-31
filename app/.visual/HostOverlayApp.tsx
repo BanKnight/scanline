@@ -82,6 +82,16 @@ class ScreenshotConnector implements HostConnector {
     return fakeTransport();
   }
 
+  async startForward(id: string, kind: string, bindHost: string, bindPort: number): Promise<string> {
+    return JSON.stringify({ id, bind: `${bindHost}:${bindPort}`, port: bindPort });
+  }
+
+  async stopForward(): Promise<void> {}
+
+  forwardStats(): string {
+    return "[]";
+  }
+
   close(): void {}
 }
 

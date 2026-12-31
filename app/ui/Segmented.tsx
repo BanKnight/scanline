@@ -12,6 +12,8 @@ export interface SegmentedProps<T extends string> {
   options: readonly SegmentedOption<T>[];
   accessibilityLabel?: string;
   disabled?: boolean;
+  /** Touch-sized segments (44px tall) for mobile forms (spec §7.6). */
+  touch?: boolean;
   testID?: string;
   onChange?: (value: T) => void;
 }
@@ -24,6 +26,7 @@ export interface SegmentedProps<T extends string> {
  */
 export function Segmented<T extends string>(props: SegmentedProps<T>) {
   const disabled = computed(() => props.disabled === true);
+  const touch = computed(() => props.touch === true);
   return (
     <RadioGroup
       axis="horizontal"
@@ -46,7 +49,9 @@ export function Segmented<T extends string>(props: SegmentedProps<T>) {
                 props.onChange?.(option().value);
               }
             }}
-            class={`flex-row items-center justify-center rounded-[8px] px-4 py-[5px] transition-colors duration-[120ms] motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-primary ${
+            class={`flex-row items-center justify-center rounded-[8px] ${
+              touch() ? "min-h-[44px] px-4 py-[11px]" : "px-4 py-[5px]"
+            } transition-colors duration-[120ms] motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-primary ${
               disabled() ? "" : "hover:bg-tint"
             }`}
           >

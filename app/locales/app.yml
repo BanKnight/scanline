@@ -3226,3 +3226,442 @@ hostCredential.connect:
 hostCredential.cancel:
   en: "Cancel"
   zh-CN: "取消"
+
+# ---- Feature 26 batch D: session types, tunnels, SFTP/RDP seams ----
+
+session.typeMenu:
+  en: "New session type"
+  zh-CN: "新建会话类型"
+
+session.typeSftp:
+  en: "Files (SFTP)"
+  zh-CN: "文件（SFTP）"
+
+session.typeTunnel:
+  en: "Tunnel"
+  zh-CN: "隧道"
+
+session.typeRdp:
+  en: "Remote desktop"
+  zh-CN: "远程桌面"
+
+tunnel.title:
+  en: "Tunnel"
+  zh-CN: "隧道"
+
+tunnel.connected:
+  en: "Tunnel established"
+  zh-CN: "隧道已建立"
+
+tunnel.disconnected:
+  en: "Tunnel disconnected"
+  zh-CN: "隧道已断开"
+
+tunnel.viaHost:
+  en: "via %{host}"
+  zh-CN: "经 %{host}"
+
+tunnel.running:
+  en: "up %{duration}"
+  zh-CN: "运行 %{duration}"
+
+tunnel.disconnectedHint:
+  en: "Forwarding stopped. Close this tab or reconnect from the host library."
+  zh-CN: "转发已停止。可关闭此标签，或从主机库重新连接。"
+
+tunnel.newRule:
+  en: "New rule"
+  zh-CN: "新建规则"
+
+tunnel.newRuleShort:
+  en: "Rule"
+  zh-CN: "规则"
+
+tunnel.disconnect:
+  en: "Disconnect tunnel"
+  zh-CN: "断开隧道"
+
+tunnel.disconnectShort:
+  en: "Disconnect"
+  zh-CN: "断开"
+
+tunnel.ruleNamePlaceholder:
+  en: "e.g. web-local"
+  zh-CN: "例如 web-local"
+
+tunnel.ruleKind:
+  en: "Type"
+  zh-CN: "类型"
+
+tunnel.kindLocal:
+  en: "Local L"
+  zh-CN: "本地 L"
+
+tunnel.kindRemote:
+  en: "Remote R"
+  zh-CN: "远程 R"
+
+tunnel.kindDynamic:
+  en: "Dynamic SOCKS5"
+  zh-CN: "动态 SOCKS5"
+
+tunnel.bindHost:
+  en: "Listen host"
+  zh-CN: "监听地址"
+
+tunnel.bindPort:
+  en: "Listen port"
+  zh-CN: "监听端口"
+
+tunnel.bindPortAuto:
+  en: "0 = auto"
+  zh-CN: "0 = 自动"
+
+tunnel.targetHost:
+  en: "Target host"
+  zh-CN: "目标主机"
+
+tunnel.targetPort:
+  en: "Target port"
+  zh-CN: "目标端口"
+
+tunnel.targetDynamic:
+  en: "Dynamic"
+  zh-CN: "动态"
+
+tunnel.scope:
+  en: "Saved to"
+  zh-CN: "保存到"
+
+tunnel.scopeHost:
+  en: "This host"
+  zh-CN: "此主机"
+
+tunnel.scopeGlobal:
+  en: "Global library"
+  zh-CN: "全局库"
+
+tunnel.colName:
+  en: "Name"
+  zh-CN: "名称"
+
+tunnel.colType:
+  en: "Type"
+  zh-CN: "类型"
+
+tunnel.colPath:
+  en: "Listen → Target"
+  zh-CN: "监听 → 目标"
+
+tunnel.colStatus:
+  en: "Status"
+  zh-CN: "状态"
+
+tunnel.colActions:
+  en: "Actions"
+  zh-CN: "操作"
+
+tunnel.stateActive:
+  en: "Active"
+  zh-CN: "活动"
+
+tunnel.statePaused:
+  en: "Paused"
+  zh-CN: "已暂停"
+
+tunnel.stateStopped:
+  en: "Stopped"
+  zh-CN: "未启动"
+
+tunnel.stateError:
+  en: "Failed"
+  zh-CN: "失败"
+
+tunnel.stateStarting:
+  en: "Starting"
+  zh-CN: "启动中"
+
+tunnel.pause:
+  en: "Pause rule"
+  zh-CN: "暂停规则"
+
+tunnel.resume:
+  en: "Resume rule"
+  zh-CN: "恢复规则"
+
+tunnel.copySsh:
+  en: "Copy equivalent ssh command"
+  zh-CN: "复制等效 ssh 命令"
+
+tunnel.deleteRule:
+  en: "Delete rule"
+  zh-CN: "删除规则"
+
+tunnel.ruleMenu:
+  en: "Rule actions"
+  zh-CN: "规则操作"
+
+tunnel.events:
+  en: "Recent events"
+  zh-CN: "近期事件"
+
+tunnel.emptyTitle:
+  en: "No tunnel rules yet"
+  zh-CN: "还没有隧道规则"
+
+tunnel.emptyDesc:
+  en: "Add a local, remote or dynamic SOCKS5 rule to start forwarding through this connection."
+  zh-CN: "添加本地、远程或动态 SOCKS5 规则，通过此连接开始转发。"
+
+tunnel.ruleFailed:
+  en: "Rule %{name}: could not start forwarding: %{error}"
+  zh-CN: "规则 %{name}：无法开始转发：%{error}"
+
+tunnel.ruleStarted:
+  en: "Rule %{name} started · listening %{bind}"
+  zh-CN: "规则 %{name} 启动 · 监听 %{bind}"
+
+tunnel.rulePaused:
+  en: "Rule %{name} paused"
+  zh-CN: "规则 %{name} 已暂停"
+
+tunnel.ruleResumed:
+  en: "Rule %{name} resumed · listening %{bind}"
+  zh-CN: "规则 %{name} 已恢复 · 监听 %{bind}"
+
+tunnel.ruleDeleted:
+  en: "Rule %{name} deleted"
+  zh-CN: "规则 %{name} 已删除"
+
+tunnel.ruleSaved:
+  en: "Rule %{name} saved"
+  zh-CN: "规则 %{name} 已保存"
+
+tunnel.tunnelConnected:
+  en: "Tunnel established via %{host}"
+  zh-CN: "隧道已建立，经 %{host}"
+
+tunnel.tunnelDisconnected:
+  en: "Tunnel disconnected"
+  zh-CN: "隧道已断开"
+
+tunnel.noRules:
+  en: "No rules"
+  zh-CN: "无规则"
+
+tunnel.rulesSummaryAll:
+  en: "%{count} rules · all active"
+  zh-CN: "%{count} 条规则 · 全部活动"
+
+tunnel.rulesSummaryPaused:
+  en: "%{count} rules · %{paused} paused"
+  zh-CN: "%{count} 条规则 · %{paused} 已暂停"
+
+tunnel.rulesSummaryNone:
+  en: "%{count} rules"
+  zh-CN: "%{count} 条规则"
+
+tunnel.rulesSummaryFailed:
+  en: "%{count} rules · %{failed} failed"
+  zh-CN: "%{count} 条规则 · %{failed} 失败"
+
+tunnel.statusLabel:
+  en: "Tunnel"
+  zh-CN: "隧道"
+
+tunnel.socksStatus:
+  en: "SOCKS5:%{port}"
+  zh-CN: "SOCKS5:%{port}"
+
+tunnel.newRuleTitle:
+  en: "New tunnel rule"
+  zh-CN: "新建隧道规则"
+
+tunnel.validateName:
+  en: "Enter a rule name."
+  zh-CN: "请输入规则名称。"
+
+tunnel.validateKind:
+  en: "Choose a tunnel type."
+  zh-CN: "请选择隧道类型。"
+
+tunnel.validateBindHost:
+  en: "Enter a valid listen host (e.g. localhost or 127.0.0.1)."
+  zh-CN: "请输入有效的监听地址（例如 localhost 或 127.0.0.1）。"
+
+tunnel.validateBindPort:
+  en: "Listen port must be 1–65535 (0 lets the server pick for remote)."
+  zh-CN: "监听端口须为 1–65535（远程转发填 0 由服务器分配）。"
+
+tunnel.validateTargetHost:
+  en: "Enter a valid target host."
+  zh-CN: "请输入有效的目标主机。"
+
+tunnel.validateTargetPort:
+  en: "Target port must be 1–65535."
+  zh-CN: "目标端口须为 1–65535。"
+
+tunnel.cancel:
+  en: "Cancel"
+  zh-CN: "取消"
+
+tunnel.save:
+  en: "Save rule"
+  zh-CN: "保存规则"
+
+tunnel.sessionMenu:
+  en: "Tunnel actions"
+  zh-CN: "隧道操作"
+
+sftp.unavailableTitle:
+  en: "SFTP file transfer is coming soon"
+  zh-CN: "SFTP 文件传输即将推出"
+
+sftp.unavailableDesc:
+  en: "Browse remote files and transfer them in the background once SFTP tabs are available. Until then, use the terminal for file commands."
+  zh-CN: "SFTP 标签页推出后，可在此浏览远程文件并在后台传输。在此之前请使用终端执行文件操作。"
+
+rdp.unavailableTitle:
+  en: "Remote desktop (RDP) is not available yet"
+  zh-CN: "远程桌面（RDP）尚不可用"
+
+rdp.unavailableDesc:
+  en: "This session type is reserved for a future release."
+  zh-CN: "该会话类型为后续版本预留。"
+
+hosts.connectMenu:
+  en: "Connect options"
+  zh-CN: "连接选项"
+
+hosts.connectTerminal:
+  en: "Connect terminal"
+  zh-CN: "连接终端"
+
+hosts.connectTunnel:
+  en: "Open tunnel"
+  zh-CN: "打开隧道"
+
+hosts.connectRdpUnavailable:
+  en: "Remote desktop (coming soon)"
+  zh-CN: "远程桌面（即将推出）"
+
+hosts.connectSftpUnavailable:
+  en: "SFTP file transfer (coming soon)"
+  zh-CN: "SFTP 文件传输（即将推出）"
+
+hosts.tunnelNotEnabled:
+  en: "Enable the Tunnel session type for this host first."
+  zh-CN: "请先为该主机启用「隧道」会话类型。"
+
+session.typeTunnelHint:
+  en: "Open tunnels from the host library (host menu → Open tunnel)."
+  zh-CN: "请从主机库打开隧道（主机菜单 → 打开隧道）。"
+
+tunnel.trafficSummary:
+  en: "↑ %{up} · ↓ %{down}"
+  zh-CN: "↑ %{up} · ↓ %{down}"
+
+tunnel.trafficUp:
+  en: "↑ %{value}"
+  zh-CN: "↑ %{value}"
+
+tunnel.trafficDown:
+  en: "↓ %{value}"
+  zh-CN: "↓ %{value}"
+
+tunnel.rulePath:
+  en: "%{bind} → %{target}"
+  zh-CN: "%{bind} → %{target}"
+
+tunnel.newRuleHint:
+  en: "Rules saved here appear on hosts with the Tunnel session type; the global library is shared by every tunnel."
+  zh-CN: "保存在此处的规则会出现在启用了「隧道」会话类型的主机上；全局库由所有隧道共享。"
+
+tunnel.ruleConflict:
+  en: "Another rule in this scope already uses that listen address."
+  zh-CN: "此范围内已有一条规则使用相同的监听地址。"
+
+tunnel.ruleDraftSaveFailed:
+  en: "Could not save the rule: %{error}"
+  zh-CN: "无法保存规则：%{error}"
+
+tunnel.rulePersistFailed:
+  en: "Rule %{name}: could not save the change (%{error})"
+  zh-CN: "规则 %{name}：无法保存更改（%{error}）"
+
+tunnel.deleteConfirm:
+  en: "Delete rule \"%{name}\"?"
+  zh-CN: "删除规则“%{name}”？"
+
+tunnel.wildcardWarning:
+  en: "Listening on a wildcard address exposes this forward to other machines on your network."
+  zh-CN: "监听通配地址会让网络上的其他设备访问此转发。"
+
+tunnel.wildcardConfirm:
+  en: "Save on all interfaces"
+  zh-CN: "仍要监听所有接口"
+
+tunnel.socksUnauthNote:
+  en: "SOCKS5 accepts local clients without authentication; keep the listen address on loopback unless you trust the network."
+  zh-CN: "SOCKS5 不要求认证；除非信任网络，否则请保持监听回环地址。"
+
+tunnel.targetHostPlaceholder:
+  en: "e.g. web"
+  zh-CN: "例如 web"
+
+tunnel.ruleExpandLabel:
+  en: "Traffic details for %{name}"
+  zh-CN: "%{name} 的流量详情"
+
+tunnel.ruleNameLabel:
+  en: "Rule name"
+  zh-CN: "规则名称"
+
+tunnel.closeSession:
+  en: "Close tunnel tab"
+  zh-CN: "关闭隧道标签"
+
+tunnel.newRuleMobile:
+  en: "New tunnel rule"
+  zh-CN: "新建隧道规则"
+
+tunnel.eventsEmpty:
+  en: "No events yet."
+  zh-CN: "暂无事件。"
+
+tunnel.mobileRuleTraffic:
+  en: "↑ %{up} · ↓ %{down}"
+  zh-CN: "↑ %{up} · ↓ %{down}"
+
+tunnel.disconnectAction:
+  en: "Disconnect"
+  zh-CN: "断开"
+
+tunnel.ruleExpandHint:
+  en: "Tap a rule card for traffic details."
+  zh-CN: "点击规则卡片查看流量详情。"
+
+session.typeNewTerminal:
+  en: "New terminal tab"
+  zh-CN: "新建终端标签"
+
+session.typeNewSftp:
+  en: "New SFTP tab"
+  zh-CN: "新建 SFTP 标签"
+
+session.typeNewTunnel:
+  en: "New tunnel tab"
+  zh-CN: "新建隧道标签"
+
+session.typeNewRdp:
+  en: "New remote desktop tab"
+  zh-CN: "新建远程桌面标签"
+
+session.typeNewAgentPane:
+  en: "Open agent pane"
+  zh-CN: "打开 agent 窗格"
+
+hosts.connectBusyTunnel:
+  en: "Finish or cancel the open overlay before opening a tunnel."
+  zh-CN: "请先完成或取消当前浮层，再打开隧道。"
+

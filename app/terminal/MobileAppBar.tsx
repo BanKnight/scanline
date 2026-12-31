@@ -2,10 +2,116 @@ import { Button as BaseButton } from "nsh/base";
 import { computed, Text, View } from "nsh";
 import { t } from "nsh/i18n";
 
-import { Icon } from "../ui/Icon";
+import { Icon, type IconName } from "../ui/Icon";
+import { IconButton } from "../ui/IconButton";
 import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../ui/Menu";
+import { sanitizeInlineText } from "./safeText";
 import { SETTINGS_GROUP_TITLE } from "./SettingsView";
-import { MAX_PANES, type TerminalWorkspace } from "./workspace";
+import {
+  MAX_PANES,
+  type SessionEntry,
+  type SessionType,
+  type TerminalWorkspace,
+} from "./workspace";
+
+const SESSION_ICON: Record<SessionType, IconName> = {
+  terminal: "terminal",
+  sftp: "folder",
+  tunnel: "tunnel",
+  rdp: "monitor",
+};
+
+function sessionEntryLabel(entry: SessionEntry): string {
+  if (entry.type === "tunnel") {
+    const title = sanitizeInlineText(entry.title).trim();
+    return title.length > 0 ? title : t("tunnel.title");
+  }
+  if (entry.type === "sftp") return t("session.typeSftp");
+  if (entry.type === "rdp") return t("session.typeRdp");
+  const title = sanitizeInlineText(entry.title).trim();
+  return title.length > 0 ? title : t("terminal.label");
+}
+
+/** Session switcher rows shared by the terminal, tunnel and placeholder drawers. */
+function SessionMenuItems(props: {
+  sessions: readonly SessionEntry[];
+  onPick: (panelId: string) => void;
+}) {
+  return (
+    <Each of={props.sessions} key={(entry) => entry.panelId}>
+      {(entry) => (
+        <MenuItem
+          icon={SESSION_ICON[entry().type]}
+          label={sessionEntryLabel(entry())}
+          testID={`mobile-session-${entry().panelId}`}
+          onSelect={() => props.onPick(entry().panelId)}
+        >
+          <If when={entry().active}>
+            <Icon name="check" size={14} tone="primary" />
+          </If>
+        </MenuItem>
+      )}
+    </Each>
+  );
+}
+
+/** New-session entries filtered by the session types enabled on some host. */
+function NewSessionItems(props: {
+  workspace: TerminalWorkspace;
+  hasSftp: boolean;
+  hasTunnel: boolean;
+  hasRdp: boolean;
+  onFocusChanged: () => void;
+}) {
+  return (
+    <>
+      <MenuItem
+        icon="plus"
+        label={t("appbar.newSession")}
+        testID="mobile-new-session"
+        onSelect={() => {
+          props.workspace.newTab();
+          props.onFocusChanged();
+        }}
+      />
+      <If when={props.hasSftp}>
+        <MenuItem
+          icon="folder"
+          label={t("session.typeSftp")}
+          testID="mobile-new-sftp"
+          onSelect={() => {
+            props.workspace.newSession("sftp", props.workspace.focusedPanel());
+            props.onFocusChanged();
+          }}
+        />
+      </If>
+      <If when={props.hasTunnel}>
+        <MenuItem
+          icon="tunnel"
+          label={t("session.typeTunnel")}
+          disabled
+          testID="mobile-new-tunnel"
+        />
+        <View class="px-2 pb-1 pt-0.5">
+          <Text class="text-(length:--text-micro) text-ink-3">
+            {t("session.typeTunnelHint")}
+          </Text>
+        </View>
+      </If>
+      <If when={props.hasRdp}>
+        <MenuItem
+          icon="monitor"
+          label={t("session.typeRdp")}
+          testID="mobile-new-rdp"
+          onSelect={() => {
+            props.workspace.newSession("rdp", props.workspace.focusedPanel());
+            props.onFocusChanged();
+          }}
+        />
+      </If>
+    </>
+  );
+}
 
 export interface MobileAppBarProps {
   workspace: TerminalWorkspace;
@@ -81,8 +187,17 @@ export function MobileAppBar(props: MobileAppBarProps) {
     }
     if (view === "history") return t("history.title");
     if (view === "settings") return t("settings.title");
+    const focusedType = workspace.panelSessionType(workspace.focusedPanel());
+    if (focusedType === "tunnel") {
+      const tunnelTitle = sanitizeInlineText(
+        workspace.activeTunnel()?.title() ?? "",
+      ).trim();
+      return tunnelTitle.length > 0 ? tunnelTitle : t("tunnel.title");
+    }
+    if (focusedType === "sftp") return t("session.typeSftp");
+    if (focusedType === "rdp") return t("session.typeRdp");
     const current = workspace.activeSession();
-    const sessionTitle = current?.title() ?? "";
+    const sessionTitle = sanitizeInlineText(current?.title() ?? "").trim();
     return sessionTitle.length > 0 ? sessionTitle : t("terminal.label");
   });
   const sessions = computed(() => workspace.sessionEntries());
@@ -90,6 +205,27 @@ export function MobileAppBar(props: MobileAppBarProps) {
   const terminalView = computed(
     () => workspace.view() === "terminal" && !workspace.keybarEditorOpen(),
   );
+  const focusedType = computed<SessionType>(() =>
+    workspace.panelSessionType(workspace.focusedPanel()),
+  );
+  const tunnelView = computed(
+    () => workspace.view() === "terminal" && focusedType() === "tunnel",
+  );
+  const placeholderView = computed(
+    () =>
+      workspace.view() === "terminal" &&
+      !workspace.keybarEditorOpen() &&
+      (focusedType() === "sftp" || focusedType() === "rdp"),
+  );
+  const activeTunnel = computed(() => workspace.activeTunnel());
+  const tunnelConnected = computed(
+    () => activeTunnel()?.status() === "connected",
+  );
+  // Session-type entries follow the host services flag (same as desktop menu).
+  const services = computed(() => workspace.hostServices());
+  const hasSftp = computed(() => services().includes("sftp"));
+  const hasTunnel = computed(() => services().includes("tunnel"));
+  const hasRdp = computed(() => services().includes("rdp"));
   const back = computed(
     () =>
       workspace.keybarEditorOpen() ||
@@ -111,6 +247,11 @@ export function MobileAppBar(props: MobileAppBarProps) {
       ? t("terminal.label")
       : t("settings.title");
   });
+
+  const pickSession = (panelId: string) => {
+    workspace.selectPanel(panelId);
+    props.onFocusChanged();
+  };
 
   return (
     <View
@@ -145,7 +286,7 @@ export function MobileAppBar(props: MobileAppBarProps) {
       >
         {title()}
       </Text>
-      <If when={terminalView()}>
+      <If when={terminalView() && focusedType() === "terminal"}>
         <View class="shrink-0 flex-row items-center gap-0.5">
           <Menu
             trigger={
@@ -225,34 +366,97 @@ export function MobileAppBar(props: MobileAppBarProps) {
             placement="bottom"
             align="end"
           >
-            <Each of={sessions()} key={(entry) => entry.panelId}>
-              {(entry) => (
-                <MenuItem
-                  icon="terminal"
-                  label={
-                    entry().title.length > 0
-                      ? entry().title
-                      : t("terminal.label")
-                  }
-                  testID={`mobile-session-${entry().panelId}`}
-                  onSelect={() => {
-                    workspace.selectPanel(entry().panelId);
-                    props.onFocusChanged();
-                  }}
-                >
-                  <If when={entry().active}>
-                    <Icon name="check" size={14} tone="primary" />
-                  </If>
-                </MenuItem>
-              )}
-            </Each>
+            <SessionMenuItems sessions={sessions()} onPick={pickSession} />
+            <MenuSeparator />
+            <NewSessionItems
+              workspace={workspace}
+              hasSftp={hasSftp()}
+              hasTunnel={hasTunnel()}
+              hasRdp={hasRdp()}
+              onFocusChanged={props.onFocusChanged}
+            />
+          </Menu>
+        </View>
+      </If>
+      <If when={tunnelView()}>
+        <View class="shrink-0 flex-row items-center gap-0.5">
+          <IconButton
+            icon="plus"
+            label={t("tunnel.newRuleMobile")}
+            size="md"
+            touch
+            disabled={!tunnelConnected()}
+            testID="mobile-tunnel-new-rule"
+            onPress={() => activeTunnel()?.openRuleForm()}
+          />
+          <Menu
+            trigger={
+              <MenuIconTrigger
+                icon="ellipsis"
+                label={t("tunnel.sessionMenu")}
+                controlSize="md"
+                touch
+                testID="mobile-tunnel-menu"
+              />
+            }
+            placement="bottom"
+            align="end"
+          >
+            <SessionMenuItems sessions={sessions()} onPick={pickSession} />
             <MenuSeparator />
             <MenuItem
-              icon="plus"
-              label={t("appbar.newSession")}
-              testID="mobile-new-session"
+              icon="close"
+              label={t("tunnel.disconnectAction")}
+              disabled={!tunnelConnected()}
+              testID="mobile-tunnel-disconnect"
               onSelect={() => {
-                workspace.newTab();
+                const current = activeTunnel();
+                if (current !== null) void current.disconnect();
+              }}
+            />
+            <MenuItem
+              icon="close"
+              label={t("tunnel.closeSession")}
+              testID="mobile-tunnel-close"
+              onSelect={() => {
+                workspace.closePanel(workspace.focusedPanel());
+                props.onFocusChanged();
+              }}
+            />
+          </Menu>
+        </View>
+      </If>
+      <If when={placeholderView()}>
+        <View class="shrink-0 flex-row items-center gap-0.5">
+          <Menu
+            trigger={
+              <MenuIconTrigger
+                icon="ellipsis"
+                label={t("appbar.sessions")}
+                controlSize="md"
+                touch
+                testID="mobile-placeholder-menu"
+              />
+            }
+            placement="bottom"
+            align="end"
+          >
+            <SessionMenuItems sessions={sessions()} onPick={pickSession} />
+            <MenuSeparator />
+            <NewSessionItems
+              workspace={workspace}
+              hasSftp={hasSftp()}
+              hasTunnel={hasTunnel()}
+              hasRdp={hasRdp()}
+              onFocusChanged={props.onFocusChanged}
+            />
+            <MenuSeparator />
+            <MenuItem
+              icon="close"
+              label={t("tabs.close")}
+              testID="mobile-placeholder-close"
+              onSelect={() => {
+                workspace.closePanel(workspace.focusedPanel());
                 props.onFocusChanged();
               }}
             />

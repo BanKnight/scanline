@@ -31,7 +31,7 @@ import { shortFingerprint } from "../vault/sshKey";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { IconButton } from "../ui/IconButton";
-import { Menu, MenuIconTrigger, MenuItem } from "../ui/Menu";
+import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../ui/Menu";
 import { isMobilePlatform } from "../ui/platform";
 import { Segmented } from "../ui/Segmented";
 import { TextField } from "../ui/TextField";
@@ -795,17 +795,73 @@ function HostRow(props: HostRowProps) {
         </If>
       </BaseButton>
       <If when={!props.mobile}>
-        <Button
-          label={t("hosts.connect")}
-          variant="secondary"
-          size="sm"
-          compactTouch
-          disabled={!props.workspace.canConnectHosts()}
-          testID={`host-connect-${host().id}`}
-          onPress={() => {
-            void props.workspace.connectHost(host().id);
-          }}
-        />
+        <View class="shrink-0 flex-row items-center gap-1">
+          <Button
+            label={t("hosts.connect")}
+            variant="secondary"
+            size="sm"
+            compactTouch
+            disabled={!props.workspace.canConnectHosts()}
+            testID={`host-connect-${host().id}`}
+            onPress={() => {
+              void props.workspace.connectHost(host().id);
+            }}
+          />
+          <Menu
+            trigger={
+              <MenuIconTrigger
+                icon="ellipsis"
+                label={t("hosts.connectMenu")}
+                controlSize="md"
+                testID={`host-connect-menu-${host().id}`}
+              />
+            }
+            placement="bottom"
+            align="end"
+          >
+            <MenuItem
+              icon="terminal"
+              label={t("hosts.connectTerminal")}
+              disabled={!props.workspace.canConnectHosts()}
+              testID={`host-connect-terminal-${host().id}`}
+              onSelect={() => {
+                void props.workspace.connectHost(host().id);
+              }}
+            />
+            <MenuItem
+              icon="tunnel"
+              label={t("hosts.connectTunnel")}
+              disabled={
+                !props.workspace.canConnectHosts() ||
+                !host().services.includes("tunnel")
+              }
+              testID={`host-connect-tunnel-${host().id}`}
+              onSelect={() => {
+                void props.workspace.connectHostTunnel(host().id);
+              }}
+            />
+            <If when={!host().services.includes("tunnel")}>
+              <View class="px-2 pb-1 pt-0.5">
+                <Text class="text-(length:--text-micro) text-ink-3">
+                  {t("hosts.tunnelNotEnabled")}
+                </Text>
+              </View>
+            </If>
+            <MenuSeparator />
+            <MenuItem
+              icon="folder"
+              label={t("hosts.connectSftpUnavailable")}
+              disabled
+              testID={`host-connect-sftp-${host().id}`}
+            />
+            <MenuItem
+              icon="monitor"
+              label={t("hosts.connectRdpUnavailable")}
+              disabled
+              testID={`host-connect-rdp-${host().id}`}
+            />
+          </Menu>
+        </View>
       </If>
       <If when={props.mobile}>
         <Icon name="chevron-right" size={14} tone="ink-3" />

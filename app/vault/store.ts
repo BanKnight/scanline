@@ -24,6 +24,7 @@ import {
   validateHostDraft,
   validateIdentityDraft,
   validateKeyName,
+  validateTunnelRuleDraft,
   type AuthMethod,
   type HostEntry,
   type HostProtocol,
@@ -32,6 +33,8 @@ import {
   type IdentityEntry,
   type KeyEntry,
   type KnownHostEntry,
+  type TunnelRuleDraft,
+  type TunnelRuleEntry,
   type VaultData,
   type VaultErrorCode,
 } from "./model";
@@ -216,6 +219,10 @@ export interface VaultImportResult {
   knownHosts: number;
 }
 
+export type VaultTunnelRuleResult =
+  | { ok: true; rule: TunnelRuleEntry }
+  | { ok: false; error: VaultErrorCode };
+
 function errorMessage(cause: unknown): string {
   const text = cause instanceof Error ? cause.message : String(cause);
   return text.replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ").slice(0, 512);
@@ -371,6 +378,9 @@ export class VaultController {
         ...data,
         hosts,
         knownHosts: pruneUnusedKnownHosts(hosts, data.knownHosts),
+        // Host-scoped tunnel rules go with their host; global library rules
+        // (`hostId === ""`) stay.
+        tunnelRules: data.tunnelRules.filter((rule) => rule.hostId !== id),
       });
     });
   }
@@ -723,6 +733,90 @@ export class VaultController {
             : ("invalid" as const),
         };
       }
+    });
+  }
+
+  /**
+   * Creates or updates one tunnel rule (feature 26; design spec §6.1).
+   * `hostId === ""` stores it in the global library, otherwise on that host.
+   * Validation is shared with the rule form (`validateTunnelRuleDraft`).
+   */
+  saveTunnelRule(
+    id: string | null,
+    hostId: string,
+    draft: TunnelRuleDraft,
+  ): Promise<VaultTunnelRuleResult> {
+    return this.run(async (data) => {
+      if (hostId !== "" && !data.hosts.some((host) => host.id === hostId)) {
+        return { ok: false, error: "notFound" as const };
+      }
+      const existing = id === null ? undefined : data.tunnelRules.find((rule) => rule.id === id);
+      if (id !== null && existing === undefined) {
+        return { ok: false, error: "notFound" as const };
+      }
+      const validated = validateTunnelRuleDraft(draft, data.tunnelRules, {
+        hostId,
+        ruleId: id,
+      });
+      if (!validated.ok) return validated;
+      const now = this.nowFn();
+      let rule: TunnelRuleEntry;
+      let nextRules: TunnelRuleEntry[];
+      if (existing === undefined) {
+        rule = {
+          id: newId(this.idFn),
+          hostId,
+          ...validated.value,
+          createdAt: now,
+          updatedAt: now,
+        };
+        nextRules = [...data.tunnelRules, rule];
+      } else {
+        rule = {
+          ...existing,
+          hostId,
+          ...validated.value,
+          createdAt: existing.createdAt,
+          updatedAt: now,
+        };
+        nextRules = data.tunnelRules.map((item) =>
+          item.id === rule.id ? rule : item,
+        );
+      }
+      const saved = await this.commit({ ...data, tunnelRules: nextRules });
+      return saved.ok
+        ? { ok: true as const, rule }
+        : (saved as { ok: false; error: VaultErrorCode });
+    });
+  }
+
+  /** Removes one persisted tunnel rule (the live forward is stopped by the caller). */
+  deleteTunnelRule(id: string): Promise<VaultOpResult> {
+    return this.run(async (data) => {
+      if (!data.tunnelRules.some((rule) => rule.id === id)) {
+        return { ok: false, error: "notFound" as const };
+      }
+      return this.commit({
+        ...data,
+        tunnelRules: data.tunnelRules.filter((rule) => rule.id !== id),
+      });
+    });
+  }
+
+  /** Persists a rule's paused flag without touching its other fields. */
+  setTunnelRulePaused(id: string, paused: boolean): Promise<VaultOpResult> {
+    return this.run(async (data) => {
+      const existing = data.tunnelRules.find((rule) => rule.id === id);
+      if (existing === undefined) {
+        return { ok: false, error: "notFound" as const };
+      }
+      const now = this.nowFn();
+      return this.commit({
+        ...data,
+        tunnelRules: data.tunnelRules.map((rule) =>
+          rule.id === id ? { ...rule, paused, updatedAt: now } : rule,
+        ),
+      });
     });
   }
 

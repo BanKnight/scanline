@@ -10,6 +10,7 @@ import { t, type TranslationKey } from "nsh/i18n";
 import { aiProviderName } from "../ai/client";
 import type { PluginStatusItem, StatusSlotTone } from "../kernel/uiSlots";
 import type { CrtTheme } from "../settings/config";
+import type { SessionType } from "../terminal/workspace";
 
 export type SessionStatus = "starting" | "running" | "exited" | "failed";
 
@@ -34,6 +35,15 @@ export interface CompletionStatus {
   source: "history" | "model";
   provider?: "ollama" | "openai" | "anthropic" | null;
   local?: boolean;
+}
+
+/** Tunnel session status mirrored in the status strip (design spec §6.1). */
+export interface TunnelStatusInfo {
+  title: string;
+  status: "connected" | "disconnected";
+  summary: string;
+  /** Active dynamic (SOCKS5) listen port; null hides the SOCKS5 segment. */
+  socksPort: number | null;
 }
 
 /** Agent activity mirrored in the status strip (click opens the radar). */
@@ -69,6 +79,10 @@ export interface StatusBarProps {
   approvalPending?: boolean;
   /** Push view occupying the workspace (trust rules / block detail); empty hides. */
   viewLabel?: string;
+  /** Focused panel's session type; defaults to `terminal`. */
+  panelType?: SessionType;
+  /** Tunnel tab occupying the workspace; null hides the tunnel segment. */
+  tunnel?: TunnelStatusInfo | null;
   /** Agent activity summary; null hides the segment. */
   agent?: AgentStatus | null;
   /** Opens the Agent activity radar. */
@@ -170,6 +184,19 @@ export function StatusBar(props: StatusBarProps) {
     return t("status.agentCount", { count: agent.total });
   });
   const agentWaiting = computed(() => (props.agent?.waiting ?? 0) > 0);
+  const tunnel = computed(() => props.tunnel ?? null);
+  const panelType = computed<SessionType>(() => props.panelType ?? "terminal");
+  // Only a terminal panel owns a PTY status/size/theme strip; tunnel and the
+  // SFTP/RDP placeholders show their own honest segments instead.
+  const terminalStrip = computed(
+    () =>
+      (props.viewLabel ?? "").length === 0 &&
+      tunnel() === null &&
+      panelType() === "terminal",
+  );
+  const placeholderType = computed(() =>
+    panelType() === "sftp" || panelType() === "rdp" ? panelType() : null,
+  );
   return (
     <View class="h-(--statusbar-h) shrink-0 flex-row items-center justify-between gap-2 border-t border-sep bg-elevated px-3">
       <View class="flex-1 flex-row items-center gap-2" style={{ minWidth: 0 }}>
@@ -182,139 +209,216 @@ export function StatusBar(props: StatusBarProps) {
             {props.viewLabel ?? ""}
           </Text>
         </If>
-        <If when={(props.viewLabel ?? "").length === 0}>
-        <View
-          role="status"
-          accessibilityLiveRegion="polite"
-          class="flex-row items-center gap-2"
-          style={{ minWidth: 0 }}
-        >
-          <View
-            class={`size-2 shrink-0 rounded-(--r-capsule) transition-colors duration-[120ms] motion-reduce:transition-none ${STATUS[props.status].dot}`}
-          />
-          <Text class="shrink-0 text-(length:--text-caption) text-ink-2">
-            {t(STATUS[props.status].labelKey)}
-          </Text>
-          <If when={props.exitCode}>
-            {(code) => (
-              <Text class="text-(length:--text-caption) text-ink-2">
-                {t("status.exitCode", { code: code() })}
-              </Text>
-            )}
-          </If>
-          <If when={props.error}>
-            {(message) => (
-              <Text
-                class="truncate text-(length:--text-caption) text-ink-2"
-                style={{ minWidth: 0 }}
-              >
-                {message()}
-              </Text>
-            )}
-          </If>
-        </View>
-        <If when={props.pid > 0 && isRegular()}>
-          <Text class="shrink-0 text-(length:--text-caption) text-ink-2">
-            {t("status.pid", { pid: props.pid })}
-          </Text>
-        </If>
-        <If when={props.search}>
-          {(search) => (
-            <View
-              role="status"
-              accessibilityLiveRegion="polite"
-              class="shrink-0 flex-row items-center"
-              style={{ minWidth: 0 }}
-            >
-              <If when={search().invalid}>
-                <Text class="shrink-0 text-(length:--text-caption) text-ink-2">
-                  {t("search.statusInvalid")}
-                </Text>
-              </If>
-              <If when={!search().invalid && search().total <= 0}>
-                <Text class="shrink-0 text-(length:--text-caption) text-ink-2 tabular-nums">
-                  {t("search.statusNone")}
-                </Text>
-              </If>
-              <If when={!search().invalid && search().total > 0 && search().truncated}>
-                <Text class="shrink-0 text-(length:--text-caption) text-ink-2 tabular-nums">
-                  {t("search.statusTruncated", {
-                    current: search().current,
-                    total: search().total,
-                  })}
-                </Text>
-              </If>
-              <If when={!search().invalid && search().total > 0 && !search().truncated}>
-                <Text class="shrink-0 text-(length:--text-caption) text-ink-2 tabular-nums">
-                  {t("search.status", {
-                    current: search().current,
-                    total: search().total,
-                  })}
-                </Text>
-              </If>
-            </View>
-          )}
-        </If>
-        <If when={agentLabelText().length > 0}>
-          <View
-            role="button"
-            accessibilityLabel={agentLabelText()}
-            testID="status-agent"
-            onPress={() => props.onAgentPress?.()}
-            class="shrink-0 flex-row items-center gap-1.5 rounded-(--r-seg) px-1.5 py-0.5 hover:bg-tint active:bg-fill-search transition-colors duration-[120ms] motion-reduce:transition-none"
-            style={{ minWidth: 0 }}
-          >
-            <If when={agentWaiting()}>
-              <View class="size-2 shrink-0 rounded-(--r-capsule) bg-warning" />
-            </If>
-            <Text
-              class={`truncate text-(length:--text-caption) ${agentWaiting() ? "text-warning-text" : "text-ink-2"}`}
-              style={{ minWidth: 0 }}
-            >
-              {agentLabelText()}
-            </Text>
-          </View>
-        </If>
-        <If when={props.approvalPending === true}>
+        <If when={terminalStrip()}>
           <View
             role="status"
             accessibilityLiveRegion="polite"
-            class="shrink-0 flex-row items-center gap-1.5"
+            class="flex-row items-center gap-2"
             style={{ minWidth: 0 }}
           >
-            <View class="size-2 shrink-0 rounded-(--r-capsule) bg-warning" />
-            <Text
-              class="truncate text-(length:--text-caption) text-warning-text"
-              style={{ minWidth: 0 }}
-              testID="status-approval"
-            >
-              {t("status.approvalPending")}
+            <View
+              class={`size-2 shrink-0 rounded-(--r-capsule) transition-colors duration-[120ms] motion-reduce:transition-none ${STATUS[props.status].dot}`}
+            />
+            <Text class="shrink-0 text-(length:--text-caption) text-ink-2">
+              {t(STATUS[props.status].labelKey)}
             </Text>
+            <If when={props.exitCode}>
+              {(code) => (
+                <Text class="text-(length:--text-caption) text-ink-2">
+                  {t("status.exitCode", { code: code() })}
+                </Text>
+              )}
+            </If>
+            <If when={props.error}>
+              {(message) => (
+                <Text
+                  class="truncate text-(length:--text-caption) text-ink-2"
+                  style={{ minWidth: 0 }}
+                >
+                  {message()}
+                </Text>
+              )}
+            </If>
           </View>
+          <If when={props.pid > 0 && isRegular()}>
+            <Text class="shrink-0 text-(length:--text-caption) text-ink-2">
+              {t("status.pid", { pid: props.pid })}
+            </Text>
+          </If>
+          <If when={props.search}>
+            {(search) => (
+              <View
+                role="status"
+                accessibilityLiveRegion="polite"
+                class="shrink-0 flex-row items-center"
+                style={{ minWidth: 0 }}
+              >
+                <If when={search().invalid}>
+                  <Text class="shrink-0 text-(length:--text-caption) text-ink-2">
+                    {t("search.statusInvalid")}
+                  </Text>
+                </If>
+                <If when={!search().invalid && search().total <= 0}>
+                  <Text class="shrink-0 text-(length:--text-caption) text-ink-2 tabular-nums">
+                    {t("search.statusNone")}
+                  </Text>
+                </If>
+                <If when={!search().invalid && search().total > 0 && search().truncated}>
+                  <Text class="shrink-0 text-(length:--text-caption) text-ink-2 tabular-nums">
+                    {t("search.statusTruncated", {
+                      current: search().current,
+                      total: search().total,
+                    })}
+                  </Text>
+                </If>
+                <If when={!search().invalid && search().total > 0 && !search().truncated}>
+                  <Text class="shrink-0 text-(length:--text-caption) text-ink-2 tabular-nums">
+                    {t("search.status", {
+                      current: search().current,
+                      total: search().total,
+                    })}
+                  </Text>
+                </If>
+              </View>
+            )}
+          </If>
+          <If when={agentLabelText().length > 0}>
+            <View
+              role="button"
+              accessibilityLabel={agentLabelText()}
+              testID="status-agent"
+              onPress={() => props.onAgentPress?.()}
+              class="shrink-0 flex-row items-center gap-1.5 rounded-(--r-seg) px-1.5 py-0.5 hover:bg-tint active:bg-fill-search transition-colors duration-[120ms] motion-reduce:transition-none"
+              style={{ minWidth: 0 }}
+            >
+              <If when={agentWaiting()}>
+                <View class="size-2 shrink-0 rounded-(--r-capsule) bg-warning" />
+              </If>
+              <Text
+                class={`truncate text-(length:--text-caption) ${agentWaiting() ? "text-warning-text" : "text-ink-2"}`}
+                style={{ minWidth: 0 }}
+              >
+                {agentLabelText()}
+              </Text>
+            </View>
+          </If>
+          <If when={props.approvalPending === true}>
+            <View
+              role="status"
+              accessibilityLiveRegion="polite"
+              class="shrink-0 flex-row items-center gap-1.5"
+              style={{ minWidth: 0 }}
+            >
+              <View class="size-2 shrink-0 rounded-(--r-capsule) bg-warning" />
+              <Text
+                class="truncate text-(length:--text-caption) text-warning-text"
+                style={{ minWidth: 0 }}
+                testID="status-approval"
+              >
+                {t("status.approvalPending")}
+              </Text>
+            </View>
+          </If>
+          <Each of={pluginLeft()} key={(item) => item.id}>
+            {(item) => (
+              <PluginStatusPill item={item} onPress={props.onPluginItemPress} />
+            )}
+          </Each>
+          <If when={completionLabel().length > 0}>
+            <Text
+              class="truncate text-(length:--text-caption) text-ink-2"
+              style={{ minWidth: 0 }}
+              testID="status-completion"
+            >
+              {completionLabel()}
+            </Text>
+          </If>
         </If>
-        <Each of={pluginLeft()} key={(item) => item.id}>
-          {(item) => (
-            <PluginStatusPill item={item} onPress={props.onPluginItemPress} />
+        <If when={(props.viewLabel ?? "").length === 0 ? placeholderType() : null}>
+          {(type) => (
+            <View
+              role="status"
+              accessibilityLiveRegion="polite"
+              class="min-w-0 flex-1 flex-row items-center gap-2"
+              style={{ minWidth: 0 }}
+              testID="status-placeholder"
+            >
+              <Text
+                class="shrink-0 text-(length:--text-caption) text-ink-2"
+                testID="status-placeholder-type"
+              >
+                {type() === "sftp"
+                  ? t("session.typeSftp")
+                  : t("session.typeRdp")}
+              </Text>
+              <Each of={pluginLeft()} key={(item) => item.id}>
+                {(item) => (
+                  <PluginStatusPill item={item} onPress={props.onPluginItemPress} />
+                )}
+              </Each>
+            </View>
           )}
-        </Each>
-        <If when={completionLabel().length > 0}>
-          <Text
-            class="truncate text-(length:--text-caption) text-ink-2"
-            style={{ minWidth: 0 }}
-            testID="status-completion"
-          >
-            {completionLabel()}
-          </Text>
         </If>
+        <If when={(props.viewLabel ?? "").length === 0 ? tunnel() : null}>
+          {(current) => (
+            <View
+              role="status"
+              accessibilityLiveRegion="polite"
+              class="min-w-0 flex-1 flex-row items-center gap-2"
+              style={{ minWidth: 0 }}
+              testID="status-tunnel"
+            >
+              <View
+                class={`size-2 shrink-0 rounded-(--r-capsule) transition-colors duration-[120ms] motion-reduce:transition-none ${
+                  current().status === "connected" ? "bg-success" : "bg-ink-3"
+                }`}
+              />
+              <Text
+                class="shrink-0 text-(length:--text-caption) text-ink-2"
+                testID="status-tunnel-title"
+              >
+                {current().title}
+              </Text>
+              <Text class="shrink-0 text-(length:--text-caption) text-ink-3">
+                {t("tunnel.statusLabel")}
+              </Text>
+              <Text
+                class="truncate text-(length:--text-caption) text-ink-2"
+                style={{ minWidth: 0 }}
+                testID="status-tunnel-summary"
+              >
+                {current().summary}
+              </Text>
+              <Each of={pluginLeft()} key={(item) => item.id}>
+                {(item) => (
+                  <PluginStatusPill item={item} onPress={props.onPluginItemPress} />
+                )}
+              </Each>
+            </View>
+          )}
         </If>
       </View>
       <View class="shrink-0 flex-row items-center gap-3">
-        <Each of={pluginRight()} key={(item) => item.id}>
-          {(item) => (
-            <PluginStatusPill item={item} onPress={props.onPluginItemPress} />
+        <If when={terminalStrip() || tunnel() !== null || placeholderType() !== null}>
+          <Each of={pluginRight()} key={(item) => item.id}>
+            {(item) => (
+              <PluginStatusPill item={item} onPress={props.onPluginItemPress} />
+            )}
+          </Each>
+        </If>
+        <If when={(props.viewLabel ?? "").length === 0 ? tunnel() : null}>
+          {(current) => (
+            <If when={current().socksPort !== null}>
+              <Text
+                class="text-(length:--text-caption) text-ink-2 tabular-nums"
+                testID="status-tunnel-socks"
+              >
+                {t("tunnel.socksStatus", { port: current().socksPort ?? 0 })}
+              </Text>
+            </If>
           )}
-        </Each>
-        <If when={(props.viewLabel ?? "").length === 0 && isRegular() && aiLabel().length > 0}>
+        </If>
+        <If when={terminalStrip() && isRegular() && aiLabel().length > 0}>
           <Text
             class="text-(length:--text-caption) text-ink-2"
             testID="status-ai"
@@ -322,7 +426,7 @@ export function StatusBar(props: StatusBarProps) {
             {aiLabel()}
           </Text>
         </If>
-        <If when={(props.viewLabel ?? "").length === 0}>
+        <If when={terminalStrip()}>
           <Text class="text-(length:--text-caption) text-ink-2">
             {props.cols} × {props.rows}
           </Text>

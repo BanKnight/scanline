@@ -37,6 +37,20 @@ export function hostErrorKey(error: VaultErrorCode): TranslationKey {
       return "hosts.errorStorage";
     case "notFound":
       return "hosts.errorNotFound";
+    case "tunnelName":
+      return "tunnel.validateName";
+    case "tunnelKind":
+      return "tunnel.validateKind";
+    case "bindHost":
+      return "tunnel.validateBindHost";
+    case "bindPort":
+      return "tunnel.validateBindPort";
+    case "targetHost":
+      return "tunnel.validateTargetHost";
+    case "targetPort":
+      return "tunnel.validateTargetPort";
+    case "tunnelConflict":
+      return "tunnel.ruleConflict";
     case "invalid":
     default:
       return "hosts.errorInvalid";

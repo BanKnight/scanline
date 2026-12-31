@@ -64,6 +64,7 @@ import {
   type VaultPersistence,
 } from "../vault/store";
 import type { AuthMethod, HostProtocol, HostService } from "../vault/model";
+import { HOST_SERVICES, hostServiceLabels } from "../vault/model";
 import {
   canConnectNative,
   createNativeHostConnector,
@@ -95,6 +96,7 @@ import {
   type SearchMatch,
 } from "./search";
 import { TerminalSession } from "./session";
+import { TunnelSession, type TunnelHostInfo } from "./tunnel";
 import { PluginHost } from "../kernel/hostApi";
 import type {
   HostAiStatus,
@@ -168,11 +170,24 @@ export type SettingsGroupId =
   | "about"
   | "config";
 
+/**
+ * Session types of the session strip (design spec §4: terminal, files/SFTP,
+ * tunnel, remote desktop). SFTP and RDP keep honest placeholder panels until
+ * their slices ship.
+ */
+export type SessionType = "terminal" | "sftp" | "tunnel" | "rdp";
+
+/** Maps a session type to the host service that enables it in the type menu. */
+export function sessionTypeService(type: SessionType): HostService {
+  return type;
+}
+
 /** One row of the mobile sessions drawer (current session highlighted). */
 export interface SessionEntry {
   panelId: string;
   title: string;
   active: boolean;
+  type: SessionType;
 }
 
 /** One block in the cross-session block history view. */
@@ -532,9 +547,13 @@ export class TerminalWorkspace {
   private tokensDay = localDayKey(Date.now());
 
   private readonly sessions = new Map<string, TerminalSession>();
+  private readonly tunnels = new Map<string, TunnelSession>();
   private readonly panelSessions = new Map<string, string>();
+  private readonly panelKinds = new Map<string, SessionType>();
   private panelSeq = 0;
   private sessionSeq = 0;
+  private hostServicesKey = "";
+  private hostServicesCache: HostService[] = [];
   private disposed = false;
   private searchMatches: SearchMatch[] = [];
   private searchLines: string[] = [];
@@ -602,6 +621,7 @@ export class TerminalWorkspace {
     const sessionId = this.createSession();
     const panelId = this.mintPanelId();
     this.panelSessions.set(panelId, sessionId);
+    this.panelKinds.set(panelId, "terminal");
     this.layout.set({
       center: { type: "tabs", panels: [panelId], activeIndex: 0 },
     });
@@ -614,6 +634,45 @@ export class TerminalWorkspace {
   sessionFor(panelId: string): TerminalSession | undefined {
     const sessionId = this.panelSessions.get(panelId);
     return sessionId === undefined ? undefined : this.sessions.get(sessionId);
+  }
+
+  /** Session type behind one panel (design spec §4: type is a first-class tab attribute). */
+  panelSessionType(panelId: string): SessionType {
+    return this.panelKinds.get(panelId) ?? "terminal";
+  }
+
+  /** Tunnel session shown by `panelId`, if the panel is a tunnel tab. */
+  tunnelForPanel(panelId: string): TunnelSession | undefined {
+    const sessionId = this.panelSessions.get(panelId);
+    return sessionId === undefined ? undefined : this.tunnels.get(sessionId);
+  }
+
+  /** Tunnel session of the focused pane (null when it is a terminal/placeholder). */
+  activeTunnel(): TunnelSession | null {
+    return this.tunnelForPanel(this.focusedPanel()) ?? null;
+  }
+
+  /** Session-type services enabled on at least one stored host (type menu filter). */
+  hostServices(): HostService[] {
+    const hosts = this.vault.data().hosts;
+    let key = "";
+    for (const host of hosts) key += `${host.services.join(",")};`;
+    if (key === this.hostServicesKey) return this.hostServicesCache;
+    const enabled = new Set<HostService>();
+    for (const host of hosts) {
+      for (const service of host.services) enabled.add(service);
+    }
+    this.hostServicesKey = key;
+    this.hostServicesCache = HOST_SERVICES.filter((service) =>
+      enabled.has(service),
+    );
+    return this.hostServicesCache;
+  }
+
+  /** Whether a session type is enabled by at least one host (terminal always is). */
+  sessionTypeAvailable(type: SessionType): boolean {
+    if (type === "terminal") return true;
+    return this.hostServices().includes(sessionTypeService(type));
   }
 
   /**
@@ -731,7 +790,7 @@ export class TerminalWorkspace {
     return this.sessionFor(this.focusedPanel()) ?? null;
   }
 
-  /** Distinct terminal sessions in layout order for the mobile sessions drawer. */
+  /** Distinct sessions (any type) in layout order for the mobile sessions drawer. */
   sessionEntries(): SessionEntry[] {
     const layout = this.layout();
     if (layout === null) return [];
@@ -742,12 +801,20 @@ export class TerminalWorkspace {
       const sessionId = this.panelSessions.get(panelId);
       if (sessionId === undefined || seen.has(sessionId)) continue;
       seen.add(sessionId);
-      const session = this.sessions.get(sessionId);
-      if (session === undefined) continue;
+      const type = this.panelSessionType(panelId);
+      let title = "";
+      if (type === "terminal") {
+        title = this.sessions.get(sessionId)?.title() ?? "";
+      } else if (type === "tunnel") {
+        title = this.tunnels.get(sessionId)?.title() ?? "";
+      }
+      if (type === "terminal" && this.sessions.get(sessionId) === undefined) continue;
+      if (type === "tunnel" && this.tunnels.get(sessionId) === undefined) continue;
       rows.push({
         panelId,
-        title: session.title(),
+        title,
         active: sessionId === activeId,
+        type,
       });
     }
     return rows;
@@ -1072,6 +1139,11 @@ export class TerminalWorkspace {
       this.cancelPaste();
       return true;
     }
+    const tunnel = this.activeTunnel();
+    if (tunnel !== null && tunnel.formOpen()) {
+      tunnel.closeRuleForm();
+      return true;
+    }
     if (this.paletteOpen()) {
       this.closePalette();
       return true;
@@ -1162,8 +1234,24 @@ export class TerminalWorkspace {
   /** Opens a new terminal session as a tab in `anchorPanel`'s group. */
   newTab(anchorPanel?: string) {
     if (this.disposed || this.hasGlobalApproval()) return;
+    this.addTab(this.createSession(), "terminal", anchorPanel, false);
+  }
+
+  /**
+   * Inserts a tab for an already-created session and its panel mapping,
+   * clears transient overlays, focuses the new panel and (optionally)
+   * returns to the terminal view. A failed layout edit forgets the panel so
+   * nothing leaks; returns false in that case.
+   */
+  private addTab(
+    sessionId: string,
+    kind: SessionType,
+    anchorPanel: string | undefined,
+    switchToTerminal: boolean,
+  ): boolean {
+    if (this.disposed || this.hasGlobalApproval()) return false;
     const layout = this.layout();
-    if (layout === null) return;
+    if (layout === null) return false;
     const focused = this.focusedPanel();
     const target =
       anchorPanel !== undefined && findGroup(layout.center, anchorPanel) !== null
@@ -1171,15 +1259,14 @@ export class TerminalWorkspace {
         : findGroup(layout.center, focused) !== null
           ? focused
           : firstPanel(layout);
-    if (target === null) return;
-    const sessionId = this.createSession();
+    if (target === null) return false;
     const panelId = this.mintPanelId();
     this.panelSessions.set(panelId, sessionId);
+    this.panelKinds.set(panelId, kind);
     const next = insertTab(layout, target, panelId);
     if (next === layout) {
-      // A failed layout edit must not leak an unstarted session/panel.
       this.forgetPanel(panelId);
-      return;
+      return false;
     }
     this.layout.set(next);
     if (this.searchPanel() !== "" && this.searchPanel() !== panelId) {
@@ -1195,6 +1282,95 @@ export class TerminalWorkspace {
     this.closePushViews();
     this.resetGhost();
     this.focusedPanel.set(panelId);
+    if (switchToTerminal) this.view.set("terminal");
+    return true;
+  }
+
+  /** Drops one panel from the layout and disposes it when nothing else uses it. */
+  private removePanelNow(panelId: string): void {
+    const layout = this.layout();
+    if (layout === null) return;
+    if (this.panelSessions.get(panelId) === undefined) return;
+    const focusedWasClosed = this.focusedPanel() === panelId;
+    const nextActive = nextActiveAfterRemoval(layout, panelId);
+    const next = removePanel(layout, panelId);
+    this.forgetPanel(panelId);
+    if (next === null || allPanels(next).length === 0) {
+      const sessionId = this.createSession();
+      const freshPanel = this.mintPanelId();
+      this.panelSessions.set(freshPanel, sessionId);
+      this.panelKinds.set(freshPanel, "terminal");
+      this.layout.set({
+        center: { type: "tabs", panels: [freshPanel], activeIndex: 0 },
+      });
+      if (this.searchPanel() !== "" && this.searchPanel() !== freshPanel) {
+        this.closeSearch(false);
+      }
+      if (this.blocksPanel() !== "" && this.blocksPanel() !== freshPanel) {
+        this.closeBlocksPanel(false);
+      }
+      if (this.pasteConfirmPanel() !== "" && this.pasteConfirmPanel() !== freshPanel) {
+        this.cancelPaste(false);
+      }
+      this.closePushViews();
+      this.focusedPanel.set(freshPanel);
+      return;
+    }
+    this.layout.set(next);
+    const currentFocus = this.focusedPanel();
+    if (focusedWasClosed || !allPanels(next).includes(currentFocus)) {
+      const fallback =
+        nextActive !== null && this.panelSessions.has(nextActive)
+          ? nextActive
+          : firstPanel(next);
+      if (fallback !== null) this.focusPanel(fallback);
+    }
+  }
+
+  /**
+   * Disconnects and closes every tunnel tab opened for `hostId` (used when
+   * the host is deleted so its live forwards do not keep running). Bypasses
+   * the global-approval guard like `dispose` does: a deleted host must not
+   * keep forwarding; a pending approval is left untouched.
+   */
+  closeTunnelsForHost(hostId: string): void {
+    if (this.disposed) return;
+    const panelIds: string[] = [];
+    for (const [panelId, sessionId] of this.panelSessions) {
+      if (this.panelKinds.get(panelId) !== "tunnel") continue;
+      const tunnel = this.tunnels.get(sessionId);
+      if (tunnel !== undefined && tunnel.hostId === hostId) {
+        panelIds.push(panelId);
+      }
+    }
+    for (const panelId of panelIds) {
+      const tunnel = this.tunnelForPanel(panelId);
+      if (tunnel !== undefined) void tunnel.disconnect();
+      this.removePanelNow(panelId);
+    }
+  }
+
+  /**
+   * Opens a new tab of `type` (design spec §4 type menu): terminal creates a
+   * session, SFTP/RDP open honest placeholder panels, and tunnel needs an
+   * active connection (use `connectHostTunnel` from the host library). Returns
+   * true when a tab was added.
+   */
+  newSession(type: SessionType, anchorPanel?: string): boolean {
+    if (type === "terminal") {
+      const before = this.layout();
+      this.newTab(anchorPanel);
+      return this.layout() !== before;
+    }
+    if (type === "tunnel") return false;
+    if (this.disposed || this.hasGlobalApproval()) return false;
+    if (!this.sessionTypeAvailable(type)) return false;
+    return this.openPlaceholderTab(type, anchorPanel);
+  }
+
+  /** Opens an SFTP/RDP placeholder tab; the panel is honest that it is not wired. */
+  private openPlaceholderTab(type: "sftp" | "rdp", anchorPanel?: string): boolean {
+    return this.addTab(`p${++this.sessionSeq}`, type, anchorPanel, false);
   }
 
   /**
@@ -1229,6 +1405,10 @@ export class TerminalWorkspace {
     }
     const panelId = this.mintPanelId();
     this.panelSessions.set(panelId, sessionId);
+    this.panelKinds.set(
+      panelId,
+      mirror ? this.panelSessionType(anchor) : "terminal",
+    );
     const next = splitPanel(layout, anchor, panelId, direction);
     if (next === layout) {
       this.forgetPanel(panelId);
@@ -1253,45 +1433,7 @@ export class TerminalWorkspace {
   /** Closes one tab; the last panel spawns a fresh session so the app stays usable. */
   closePanel(panelId: string) {
     if (this.disposed || this.hasGlobalApproval()) return;
-    const layout = this.layout();
-    if (layout === null) return;
-    if (this.panelSessions.get(panelId) === undefined) return;
-    const focusedWasClosed = this.focusedPanel() === panelId;
-    const nextActive = nextActiveAfterRemoval(layout, panelId);
-    const next = removePanel(layout, panelId);
-    this.forgetPanel(panelId);
-    if (next === null || allPanels(next).length === 0) {
-      const sessionId = this.createSession();
-      const freshPanel = this.mintPanelId();
-      this.panelSessions.set(freshPanel, sessionId);
-      this.layout.set({
-        center: { type: "tabs", panels: [freshPanel], activeIndex: 0 },
-      });
-      if (this.searchPanel() !== "" && this.searchPanel() !== freshPanel) {
-        this.closeSearch(false);
-      }
-      if (this.blocksPanel() !== "" && this.blocksPanel() !== freshPanel) {
-        this.closeBlocksPanel(false);
-      }
-      if (this.pasteConfirmPanel() !== "" && this.pasteConfirmPanel() !== freshPanel) {
-        this.cancelPaste(false);
-      }
-      this.closePushViews();
-      this.focusedPanel.set(freshPanel);
-      return;
-    }
-    this.layout.set(next);
-    const currentFocus = this.focusedPanel();
-    if (
-      focusedWasClosed ||
-      !allPanels(next).includes(currentFocus)
-    ) {
-      const fallback =
-        nextActive !== null && this.panelSessions.has(nextActive)
-          ? nextActive
-          : firstPanel(next);
-      if (fallback !== null) this.focusPanel(fallback);
-    }
+    this.removePanelNow(panelId);
   }
 
   /**
@@ -1415,6 +1557,7 @@ export class TerminalWorkspace {
     if (this.hasGlobalApproval()) return;
     const panel = this.focusedPanel();
     if (!this.panelSessions.has(panel)) return;
+    if (this.sessionFor(panel) === undefined) return;
     if (this.searchPanel() === panel) {
       this.searchFocusTick.update((tick) => tick + 1);
       this.refreshSearch();
@@ -1440,6 +1583,7 @@ export class TerminalWorkspace {
     if (this.hasGlobalApproval()) return;
     const panel = panelId ?? this.focusedPanel();
     if (!this.panelSessions.has(panel)) return;
+    if (this.sessionFor(panel) === undefined) return;
     if (this.blocksPanel() === panel) {
       this.closeBlocksPanel();
       return;
@@ -2393,7 +2537,23 @@ export class TerminalWorkspace {
    * Credentials stay in memory for this attempt only. Failures close the
    * connection and surface a localized message in the host library.
    */
-  async connectHost(hostId: string): Promise<void> {
+  connectHost(hostId: string): Promise<void> {
+    return this.connectHostAs(hostId, "terminal");
+  }
+
+  /**
+   * Opens a tunnel session for a stored host (feature 26): same trust,
+   * credential and authentication flow as `connectHost`, then hands the
+   * authenticated connector to a `TunnelSession` tab instead of a shell.
+   */
+  connectHostTunnel(hostId: string): Promise<void> {
+    return this.connectHostAs(hostId, "tunnel");
+  }
+
+  private async connectHostAs(
+    hostId: string,
+    purpose: "terminal" | "tunnel",
+  ): Promise<void> {
     if (this.disposed || this.hostConnectPending()) return;
     this.hostConnectError.set("");
     const factory = this.hostConnectorFactory;
@@ -2413,6 +2573,13 @@ export class TerminalWorkspace {
       this.hostConnectError.set(t("hosts.connectSshOnly"));
       return;
     }
+    if (
+      purpose === "tunnel" &&
+      hostServiceLabels(host.services).includes("tunnel") === false
+    ) {
+      this.hostConnectError.set(t("hosts.tunnelNotEnabled"));
+      return;
+    }
     const identity =
       host.identityId.length > 0
         ? data.identities.find((item) => item.id === host.identityId)
@@ -2427,7 +2594,9 @@ export class TerminalWorkspace {
       return;
     }
     if (this.hasGlobalApproval() || this.pasteConfirmPanel() !== "") {
-      this.hostConnectError.set(t("hosts.connectBusy"));
+      this.hostConnectError.set(
+        t(purpose === "tunnel" ? "hosts.connectBusyTunnel" : "hosts.connectBusy"),
+      );
       return;
     }
     this.hostConnectPending.set(true);
@@ -2527,13 +2696,31 @@ export class TerminalWorkspace {
       } else {
         await connector.authenticateKey(username, privateKey);
       }
-      const transport = connector.transport();
-      const opened = this.openRemoteTab(transport);
-      connector = null; // the session's transport owns the client now
-      if (!opened) {
-        transport.close();
-        this.hostConnectError.set(t("hosts.connectTabFailed"));
-        return;
+      if (purpose === "tunnel") {
+        const tunnelHost: TunnelHostInfo = {
+          id: host.id,
+          name: host.name,
+          address: host.address,
+          port: host.port,
+          username: host.username,
+        };
+        const opened = this.openTunnelTab(connector, tunnelHost, username);
+        if (!opened) {
+          connector.close();
+          connector = null;
+          this.hostConnectError.set(t("hosts.connectTabFailed"));
+          return;
+        }
+        connector = null; // the tunnel session owns the client now
+      } else {
+        const transport = connector.transport();
+        const opened = this.openRemoteTab(transport);
+        connector = null; // the session's transport owns the client now
+        if (!opened) {
+          transport.close();
+          this.hostConnectError.set(t("hosts.connectTabFailed"));
+          return;
+        }
       }
       await this.vault.markHostConnected(host.id);
     } catch (cause) {
@@ -2565,44 +2752,58 @@ export class TerminalWorkspace {
   }
 
   /**
+   * Opens a tunnel tab owning the authenticated connector, starts its
+   * persisted rules and follows focus. Returns false when the layout edit
+   * failed (the caller closes the connector so nothing leaks).
+   */
+  private openTunnelTab(
+    connector: HostConnector,
+    tunnelHost: TunnelHostInfo,
+    effectiveUsername: string,
+  ): boolean {
+    if (this.disposed || this.hasGlobalApproval()) return false;
+    if (this.layout() === null) return false;
+    const sessionId = `t${++this.sessionSeq}`;
+    const session = new TunnelSession({
+      id: sessionId,
+      connector,
+      host: tunnelHost,
+      effectiveUsername,
+      vault: this.vault,
+    });
+    this.tunnels.set(sessionId, session);
+    if (!this.addTab(sessionId, "tunnel", undefined, true)) {
+      if (this.tunnels.get(sessionId) === session) {
+        this.tunnels.delete(sessionId);
+        session.dispose();
+      }
+      return false;
+    }
+    session.start();
+    return true;
+  }
+
+  /**
    * Adds a tab for an already-authenticated remote transport, follows it
    * with focus and returns to the terminal view. Returns false when the
    * layout edit failed (nothing leaks).
    */
   private openRemoteTab(transport: TerminalTransport): boolean {
     if (this.disposed || this.hasGlobalApproval()) return false;
-    const layout = this.layout();
-    if (layout === null) return false;
-    const focused = this.focusedPanel();
-    const target =
-      findGroup(layout.center, focused) !== null
-        ? focused
-        : firstPanel(layout);
-    if (target === null) return false;
+    if (this.layout() === null) return false;
     const sessionId = this.createSession(transport);
-    const panelId = this.mintPanelId();
-    this.panelSessions.set(panelId, sessionId);
-    const next = insertTab(layout, target, panelId);
-    if (next === layout) {
-      this.forgetPanel(panelId);
+    if (!this.addTab(sessionId, "terminal", undefined, true)) {
+      const session = this.sessions.get(sessionId);
+      if (session !== undefined) {
+        this.sessions.delete(sessionId);
+        this.sessionHistoryKeys.delete(sessionId);
+        session.dispose();
+        this.plugins.kernel.emit("session.disconnect", { session: sessionId });
+        this.scheduleHistoryPersist();
+      }
       return false;
     }
-    this.layout.set(next);
-    if (this.searchPanel() !== "" && this.searchPanel() !== panelId) {
-      this.closeSearch(false);
-    }
-    if (this.blocksPanel() !== "" && this.blocksPanel() !== panelId) {
-      this.closeBlocksPanel(false);
-    }
-    if (this.pasteConfirmPanel() !== "" && this.pasteConfirmPanel() !== panelId) {
-      this.cancelPaste(false);
-    }
-    if (this.paletteOpen()) this.closePalette(false);
-    this.closePushViews();
-    this.resetGhost();
-    this.focusedPanel.set(panelId);
-    this.view.set("terminal");
-    this.scheduleRefocus(panelId);
+    this.scheduleRefocus(this.focusedPanel());
     return true;
   }
 
@@ -3094,6 +3295,7 @@ export class TerminalWorkspace {
     if (this.paletteOpen()) return;
     if (this.hasGlobalApproval()) return;
     if (this.trustRulesOpen() || this.blockDetail() !== null) return;
+    if (this.sessionFor(panel) === undefined) return;
     let text = "";
     try {
       text = await Clipboard.readText();
@@ -3614,8 +3816,13 @@ export class TerminalWorkspace {
       this.plugins.kernel.emit("session.disconnect", { session: session.id });
       session.dispose();
     }
+    for (const tunnel of this.tunnels.values()) {
+      tunnel.dispose();
+    }
+    this.tunnels.clear();
     this.sessions.clear();
     this.panelSessions.clear();
+    this.panelKinds.clear();
     this.sessionHistoryKeys.clear();
     if (this.unsubscribePluginUi !== null) {
       this.unsubscribePluginUi();
@@ -4000,11 +4207,20 @@ export class TerminalWorkspace {
     if (this.blockDetail()?.panelId === panelId) this.blockDetail.set(null);
     if (this.ghostPanel() === panelId) this.resetGhost();
     const sessionId = this.panelSessions.get(panelId);
+    const kind = this.panelSessionType(panelId);
     this.panelSessions.delete(panelId);
+    this.panelKinds.delete(panelId);
     if (sessionId === undefined) return;
     for (const other of this.panelSessions.values()) {
       if (other === sessionId) return;
     }
+    if (kind === "tunnel") {
+      const tunnel = this.tunnels.get(sessionId);
+      this.tunnels.delete(sessionId);
+      tunnel?.dispose();
+      return;
+    }
+    if (kind !== "terminal") return;
     const session = this.sessions.get(sessionId);
     // Snapshot the closing session's finished blocks before it disappears.
     this.syncHistory();

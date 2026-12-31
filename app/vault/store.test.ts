@@ -4,6 +4,7 @@ import {
   emptyVault,
   parseVault,
   type HostEntry,
+  type TunnelRuleDraft,
 } from "./model";
 import { encodeVaultKey, generateSshKey, randomVaultKey } from "./sshKey";
 import { VaultController, type VaultPersistence } from "./store";
@@ -689,4 +690,167 @@ test("agent keys register public identities only, deduplicate and remove", async
     ok: false,
     error: "notFound",
   });
+});
+
+
+test("tunnel rules save, update, pause and delete with scope checks", async () => {
+  const memory = memoryPersistence();
+  const vault = controller(memory.persistence);
+  await vault.start();
+  const added = await vault.saveHost(null, webDraft);
+  expect(added.ok).toBe(true);
+
+  const draft: TunnelRuleDraft = {
+    name: "web-local",
+    kind: "local",
+    bindHost: "localhost",
+    bindPort: "8080",
+    targetHost: "web",
+    targetPort: "80",
+  };
+  // Host scope requires an existing host; global scope uses "".
+  expect(await vault.saveTunnelRule(null, "missing", draft)).toEqual({
+    ok: false,
+    error: "notFound",
+  });
+  const created = await vault.saveTunnelRule(null, "h1", draft);
+  expect(created.ok).toBe(true);
+  if (!created.ok) return;
+  expect(created.rule).toMatchObject({
+    hostId: "h1",
+    name: "web-local",
+    kind: "local",
+    bindHost: "localhost",
+    bindPort: 8080,
+    targetHost: "web",
+    targetPort: 80,
+    paused: false,
+    createdAt: 1_700_000_000_000,
+    updatedAt: 1_700_000_000_000,
+  });
+  const ruleId = created.rule.id;
+
+  // Same listen+target in the same scope conflicts.
+  expect(await vault.saveTunnelRule(null, "h1", draft)).toEqual({
+    ok: false,
+    error: "tunnelConflict",
+  });
+  // The same listen+target is allowed in the global library.
+  const globalRule = await vault.saveTunnelRule(null, "", draft);
+  expect(globalRule.ok).toBe(true);
+  if (!globalRule.ok) return;
+  expect(globalRule.rule.hostId).toBe("");
+
+  // Validation errors are passed through unchanged.
+  expect(
+    await vault.saveTunnelRule(null, "h1", {
+      ...draft,
+      name: "",
+    }),
+  ).toEqual({ ok: false, error: "tunnelName" });
+  expect(
+    await vault.saveTunnelRule(null, "h1", {
+      ...draft,
+      kind: "local",
+      bindPort: "0",
+    }),
+  ).toEqual({ ok: false, error: "bindPort" });
+
+  // Updating a rule preserves createdAt and may change its scope.
+  const vaultLater = new VaultController({
+    persistence: memory.persistence,
+    now: () => 1_700_000_005_000,
+    id: () => "unused",
+  });
+  await vaultLater.start();
+  const updated = await vaultLater.saveTunnelRule(ruleId, "h1", {
+    ...draft,
+    name: "web-local-2",
+    bindPort: "8081",
+  });
+  expect(updated.ok).toBe(true);
+  if (!updated.ok) return;
+  expect(updated.rule).toMatchObject({
+    id: ruleId,
+    name: "web-local-2",
+    bindPort: 8081,
+    createdAt: 1_700_000_000_000,
+    updatedAt: 1_700_000_005_000,
+  });
+  expect(
+    await vaultLater.saveTunnelRule("missing", "h1", draft),
+  ).toEqual({ ok: false, error: "notFound" });
+
+  // Pause flips the flag and bumps updatedAt without touching other fields.
+  expect(await vaultLater.setTunnelRulePaused(ruleId, true)).toEqual({
+    ok: true,
+  });
+  const paused = vaultLater
+    .data()
+    .tunnelRules.find((rule) => rule.id === ruleId);
+  expect(paused).toMatchObject({
+    paused: true,
+    name: "web-local-2",
+    updatedAt: 1_700_000_005_000,
+  });
+  expect(await vaultLater.setTunnelRulePaused(ruleId, false)).toEqual({
+    ok: true,
+  });
+  expect(
+    vaultLater.data().tunnelRules.find((rule) => rule.id === ruleId)?.paused,
+  ).toBe(false);
+  expect(await vaultLater.setTunnelRulePaused("missing", true)).toEqual({
+    ok: false,
+    error: "notFound",
+  });
+
+  // Delete removes only the requested rule.
+  expect(await vaultLater.deleteTunnelRule(ruleId)).toEqual({ ok: true });
+  expect(await vaultLater.deleteTunnelRule(ruleId)).toEqual({
+    ok: false,
+    error: "notFound",
+  });
+  const remaining = vaultLater.data().tunnelRules;
+  expect(remaining.map((rule) => rule.id)).toEqual([globalRule.rule.id]);
+});
+
+test("deleteHost removes the host's tunnel rules but keeps global rules", async () => {
+  const memory = memoryPersistence();
+  const vault = controller(memory.persistence);
+  await vault.start();
+  await vault.saveHost(null, webDraft);
+  const draft: TunnelRuleDraft = {
+    name: "web-local",
+    kind: "local",
+    bindHost: "localhost",
+    bindPort: "8080",
+    targetHost: "web",
+    targetPort: "80",
+  };
+  const hostRule = await vault.saveTunnelRule(null, "h1", draft);
+  const globalRule = await vault.saveTunnelRule(null, "", {
+    ...draft,
+    name: "global-rule",
+    bindPort: "9090",
+  });
+  expect(hostRule.ok && globalRule.ok).toBe(true);
+  if (!hostRule.ok || !globalRule.ok) return;
+
+  expect(await vault.deleteHost("h1")).toEqual({ ok: true });
+  expect(vault.data().tunnelRules.map((rule) => rule.id)).toEqual([
+    globalRule.rule.id,
+  ]);
+  // The persisted file matches (no orphaned host rules after reload).
+  const raw = memory.files.get("vault.json");
+  expect(raw).toBeTruthy();
+  const reloaded = new VaultController({
+    persistence: memory.persistence,
+    now: () => 1_700_000_000_000,
+    id: () => "unused",
+  });
+  await reloaded.start();
+  expect(reloaded.data().tunnelRules.map((rule) => rule.id)).toEqual([
+    globalRule.rule.id,
+  ]);
+  expect(reloaded.data().hosts).toEqual([]);
 });

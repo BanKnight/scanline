@@ -82,6 +82,16 @@ export function HostEditPage(props: HostsPushProps) {
     hostId === null
       ? undefined
       : workspace.vault.data().hosts.find((host) => host.id === hostId);
+  // Persisted host record (reactive): the connect menu validates against the
+  // saved services, matching workspace.connectHostAs, not the unsaved draft.
+  const persistedHost = computed(() =>
+    hostId === null
+      ? undefined
+      : workspace.vault.data().hosts.find((host) => host.id === hostId),
+  );
+  const persistedTunnel = computed(
+    () => persistedHost()?.services.includes("tunnel") === true,
+  );
   const draft = target?.draft ?? null;
 
   const name = signal(draft?.name ?? existing?.name ?? "");
@@ -201,8 +211,12 @@ export function HostEditPage(props: HostsPushProps) {
   const remove = () => {
     if (hostId === null) return;
     error.set("");
-    void workspace.vault.deleteHost(hostId).then((result) => {
+    const removedId = hostId;
+    void workspace.vault.deleteHost(removedId).then((result) => {
       if (result.ok) {
+        // Deleting a host disconnects and closes its live tunnel tabs so no
+        // forward keeps running after the host is gone (spec §6.2).
+        workspace.closeTunnelsForHost(removedId);
         workspace.closeHostEdit();
         return;
       }
@@ -234,6 +248,42 @@ export function HostEditPage(props: HostsPushProps) {
           void workspace.connectHost(hostId);
         }}
       />
+      <MenuItem
+        icon="tunnel"
+        label={t("hosts.connectTunnel")}
+        disabled={
+          hostId === null ||
+          !workspace.canConnectHosts() ||
+          !persistedTunnel()
+        }
+        testID="host-edit-connect-tunnel"
+        onSelect={() => {
+          if (hostId === null) return;
+          workspace.closeHostEdit();
+          void workspace.connectHostTunnel(hostId);
+        }}
+      />
+      <If when={!persistedTunnel()}>
+        <View class="px-2 pb-1 pt-0.5">
+          <Text class="text-(length:--text-micro) text-ink-3">
+            {t("hosts.tunnelNotEnabled")}
+          </Text>
+        </View>
+      </If>
+      <MenuSeparator />
+      <MenuItem
+        icon="folder"
+        label={t("hosts.connectSftpUnavailable")}
+        disabled
+        testID="host-edit-connect-sftp"
+      />
+      <MenuItem
+        icon="monitor"
+        label={t("hosts.connectRdpUnavailable")}
+        disabled
+        testID="host-edit-connect-rdp"
+      />
+      <MenuSeparator />
       <MenuItem
         icon="copy"
         label={t("hosts.duplicate")}

@@ -245,6 +245,26 @@ class FakeConnector implements HostConnector {
     return fakeTransport();
   }
 
+  async startForward(
+    id: string,
+    kind: string,
+    bindHost: string,
+    bindPort: number,
+    targetHost: string,
+    targetPort: number,
+  ): Promise<string> {
+    log(`startForward:${id}:${kind}:${bindHost}:${bindPort}:${targetHost}:${targetPort}`);
+    return JSON.stringify({ id, bind: `${bindHost}:${bindPort}`, port: bindPort });
+  }
+
+  async stopForward(id: string): Promise<void> {
+    log(`stopForward:${id}`);
+  }
+
+  forwardStats(): string {
+    return "[]";
+  }
+
   close(): void {
     log("close");
   }

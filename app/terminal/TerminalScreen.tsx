@@ -38,7 +38,7 @@ import {
   resolveShortcut,
   type ShortcutActionId,
 } from "../settings/shortcuts";
-import { Icon } from "../ui/Icon";
+import { Icon, type IconName } from "../ui/Icon";
 import { isMobilePlatform } from "../ui/platform";
 import { IconButton } from "../ui/IconButton";
 import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../ui/Menu";
@@ -48,6 +48,7 @@ import {
   type AiStatus,
   type CompletionStatus,
   type SearchStatus,
+  type TunnelStatusInfo,
 } from "../ui/StatusBar";
 import { Surface } from "../ui/Surface";
 import { TitleBar } from "../ui/TitleBar";
@@ -79,7 +80,8 @@ import { SearchOverlay } from "./SearchOverlay";
 import { clipTextEnd } from "./safeText";
 import { TrustRules } from "./TrustRules";
 import { TrustToastView } from "./TrustToast";
-import { MAX_PANES, TerminalWorkspace } from "./workspace";
+import { SessionPlaceholder, TunnelPanel, TunnelRuleForm } from "./TunnelPanel";
+import { MAX_PANES, TerminalWorkspace, type SessionType } from "./workspace";
 
 const ANSI_TOKENS = [
   "ansi-0",
@@ -483,10 +485,72 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
     if (workspace.view() === "settings") return t("settings.statusView");
     return "";
   });
+  const activeTunnel = computed(() => workspace.activeTunnel());
+  const focusedSessionType = computed<SessionType>(() =>
+    workspace.panelSessionType(workspace.focusedPanel()),
+  );
+  const tunnelStatus = computed<TunnelStatusInfo | null>(() => {
+    if (viewLabel().length > 0) return null;
+    const current = activeTunnel();
+    if (current === null) return null;
+    const rows = current.rules();
+    const active = rows.filter((row) => row.state === "active").length;
+    const paused = rows.filter((row) => row.state === "paused").length;
+    const failed = rows.filter((row) => row.state === "error").length;
+    const summary =
+      rows.length === 0
+        ? t("tunnel.noRules")
+        : failed > 0
+          ? t("tunnel.rulesSummaryFailed", {
+              count: rows.length,
+              failed,
+            })
+          : active === rows.length
+            ? t("tunnel.rulesSummaryAll", { count: rows.length })
+            : paused > 0
+              ? t("tunnel.rulesSummaryPaused", {
+                  count: rows.length,
+                  paused,
+                })
+              : t("tunnel.rulesSummaryNone", { count: rows.length });
+    const socks = rows.find(
+      (row) => row.rule.kind === "dynamic" && row.state === "active",
+    );
+    const socksPort =
+      socks === undefined
+        ? null
+        : socks.actualPort > 0
+          ? socks.actualPort
+          : socks.rule.bindPort;
+    return {
+      title: current.title(),
+      status: current.status(),
+      summary,
+      socksPort,
+    };
+  });
   const aiStatus = computed<AiStatus | null>(() => {
     const ai = config().ai;
     if (ai.provider === null) return null;
     return { provider: ai.provider, local: isLocalAiConfig(ai) };
+  });
+  // Title-bar subtitle: the focused tab's title (terminal, tunnel or the
+  // honest SFTP/RDP placeholder label).
+  const subtitle = computed(() => {
+    const type = focusedSessionType();
+    if (type === "tunnel") {
+      return activeTunnel()?.title() ?? t("session.typeTunnel");
+    }
+    if (type === "sftp") return t("session.typeSftp");
+    if (type === "rdp") return t("session.typeRdp");
+    return session()?.title() ?? "";
+  });
+  // The open tunnel-rule form is owned by the focused tunnel session and
+  // mounted at the root so its scrim covers the whole window chrome.
+  const formTunnel = computed(() => {
+    if (workspace.view() !== "terminal") return null;
+    const current = workspace.activeTunnel();
+    return current !== null && current.formOpen() ? current : null;
   });
   const pluginStatusLeft = computed(() => workspace.pluginStatusLeft());
   const pluginStatusRight = computed(() => workspace.pluginStatusRight());
@@ -532,7 +596,7 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
         <MobileAppBar workspace={workspace} onFocusChanged={revealFocusedSoon} />
       </If>
       <If when={!mobile}>
-        <TitleBar title="Scanline" subtitle={session()?.title() ?? ""} />
+        <TitleBar title="Scanline" subtitle={subtitle()} />
       </If>
       <View class="relative flex-1 min-h-0 flex-row">
         <If when={!mobile}>
@@ -552,20 +616,35 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
                   dock = ref;
                 }}
                 layout={workspace.layout()}
-                renderPanel={(panel) => (
-                  <TerminalPane
-                    panelId={panel.id}
-                    workspace={workspace}
-                    config={config}
-                    fontSize={fontSize}
-                    lineHeight={lineHeight}
-                    scrollback={scrollback}
-                    fontFamily={fontFamily}
-                    palette={palette}
-                    cursorSpec={cursorSpec}
-                    cursorStyle={cursorStyle}
-                  />
-                )}
+                renderPanel={(panel) => {
+                  const type = workspace.panelSessionType(panel.id);
+                  if (type === "tunnel") {
+                    return <TunnelPanel panelId={panel.id} workspace={workspace} />;
+                  }
+                  if (type === "sftp" || type === "rdp") {
+                    return (
+                      <SessionPlaceholder
+                        panelId={panel.id}
+                        type={type}
+                        workspace={workspace}
+                      />
+                    );
+                  }
+                  return (
+                    <TerminalPane
+                      panelId={panel.id}
+                      workspace={workspace}
+                      config={config}
+                      fontSize={fontSize}
+                      lineHeight={lineHeight}
+                      scrollback={scrollback}
+                      fontFamily={fontFamily}
+                      palette={palette}
+                      cursorSpec={cursorSpec}
+                      cursorStyle={cursorStyle}
+                    />
+                  );
+                }}
                 renderTab={(tab) => <SessionTab tab={tab} workspace={workspace} />}
                 renderToolbar={
                   mobile
@@ -607,7 +686,8 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
                 when={
                   mobile &&
                   agentPaneSessionId() === "" &&
-                  !workspace.keybarEditorOpen()
+                  !workspace.keybarEditorOpen() &&
+                  focusedSessionType() === "terminal"
                 }
               >
                 <MobileFabs
@@ -620,6 +700,7 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
               when={
                 mobile &&
                 agentPaneSessionId() === "" &&
+                focusedSessionType() === "terminal" &&
                 config().keybar.visible &&
                 !workspace.keybarEditorOpen() &&
                 !keybarAutoHidden()
@@ -655,6 +736,8 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
         completion={completionStatus()}
         approvalPending={workspace.hasGlobalApproval()}
         viewLabel={viewLabel()}
+        panelType={focusedSessionType()}
+        tunnel={tunnelStatus()}
         agent={agentStatus()}
         onAgentPress={() => workspace.toggleAgentRadar()}
         pluginLeft={pluginStatusLeft()}
@@ -693,6 +776,14 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
       </If>
       <If when={workspace.trustToast() !== null}>
         <TrustToastView workspace={workspace} />
+      </If>
+      <If when={formTunnel()}>
+        {(current) => (
+          <TunnelRuleForm
+            tunnel={current()}
+            onClose={() => current().closeRuleForm()}
+          />
+        )}
       </If>
     </View>
   );
@@ -925,14 +1016,33 @@ interface SessionTabProps {
 }
 
 /** A tab's content: terminal icon, title, number badge and mirror chip. */
+const SESSION_TYPE_ICON: Record<SessionType, IconName> = {
+  terminal: "terminal",
+  sftp: "folder",
+  tunnel: "tunnel",
+  rdp: "monitor",
+};
+
 function SessionTab(props: SessionTabProps) {
+  const tabType = props.workspace.panelSessionType(props.tab.panel);
   const session = computed(() => props.workspace.sessionFor(props.tab.panel));
+  const tunnel = computed(() =>
+    props.workspace.tunnelForPanel(props.tab.panel),
+  );
   const label = computed(() => {
+    if (tabType === "tunnel") {
+      const tunnelTitle = tunnel()?.title() ?? "";
+      return tunnelTitle.length > 0 ? tunnelTitle : t("tunnel.title");
+    }
+    if (tabType === "sftp") return t("session.typeSftp");
+    if (tabType === "rdp") return t("session.typeRdp");
     const title = session()?.title() ?? "";
     return title.length > 0 ? title : t("terminal.label");
   });
   const mirrored = computed(
-    () => props.workspace.sessionPaneCount(props.tab.panel) > 1,
+    () =>
+      props.workspace.sessionPaneCount(props.tab.panel) > 1 &&
+      (tabType === "terminal" || tabType === "tunnel"),
   );
   const number = computed(() => props.tab.index + 1);
   const badgeStatus = computed<ProgramStatus | null>(() => {
@@ -965,7 +1075,7 @@ function SessionTab(props: SessionTabProps) {
       style={{ minWidth: 0 }}
       testID={`session-tab-${props.tab.panel}`}
     >
-      <Icon name="terminal" size={14} tone="ink-2" />
+      <Icon name={SESSION_TYPE_ICON[tabType]} size={14} tone="ink-2" />
       <Text
         class="truncate text-(length:--text-caption)"
         style={{ minWidth: 0, maxWidth: 180 }}
@@ -1067,7 +1177,7 @@ interface PaneToolbarProps {
   onFocusChanged: () => void;
 }
 
-/** The tab bar's trailing actions: new tab, then the pane menu. */
+/** The tab bar's trailing actions: new tab, type menu, then the pane menu. */
 function PaneToolbar(props: PaneToolbarProps) {
   const shortcutLabel = (id: ShortcutActionId) =>
     keymap.label(resolveShortcut(props.config().shortcuts, id));
@@ -1075,6 +1185,12 @@ function PaneToolbar(props: PaneToolbarProps) {
   const splitDownShortcut = computed(() => shortcutLabel("split-down"));
   const closePaneShortcut = computed(() => shortcutLabel("close-pane"));
   const atLimit = computed(() => props.workspace.paneCount() >= MAX_PANES);
+  const panelType = props.workspace.panelSessionType(props.tab.panel);
+  // Follows host edits: the type menu lists only types enabled on some host.
+  const services = computed(() => props.workspace.hostServices());
+  const hasSftp = computed(() => services().includes("sftp"));
+  const hasTunnel = computed(() => services().includes("tunnel"));
+  const hasRdp = computed(() => services().includes("rdp"));
   return (
     <View class="flex-1 flex-row items-center gap-1">
       <IconButton
@@ -1087,27 +1203,97 @@ function PaneToolbar(props: PaneToolbarProps) {
           props.onFocusChanged();
         }}
       />
+      <Menu
+        trigger={
+          <MenuIconTrigger
+            icon="chevron-down"
+            label={t("session.typeMenu")}
+            controlSize="md"
+            testID={`session-type-menu-${props.tab.panel}`}
+          />
+        }
+        placement="bottom"
+        align="start"
+      >
+        <MenuItem
+          icon="terminal"
+          label={t("session.typeNewTerminal")}
+          testID="session-type-terminal"
+          onSelect={() => {
+            props.workspace.newSession("terminal", props.tab.panel);
+            props.onFocusChanged();
+          }}
+        />
+        <If when={hasSftp()}>
+          <MenuItem
+            icon="folder"
+            label={t("session.typeNewSftp")}
+            testID="session-type-sftp"
+            onSelect={() => {
+              props.workspace.newSession("sftp", props.tab.panel);
+              props.onFocusChanged();
+            }}
+          />
+        </If>
+        <If when={hasTunnel()}>
+          <MenuItem
+            icon="tunnel"
+            label={t("session.typeNewTunnel")}
+            disabled
+            testID="session-type-tunnel"
+          />
+          <View class="px-2 pb-1 pt-0.5">
+            <Text class="text-(length:--text-micro) text-ink-3">
+              {t("session.typeTunnelHint")}
+            </Text>
+          </View>
+        </If>
+        <If when={hasRdp()}>
+          <MenuItem
+            icon="monitor"
+            label={t("session.typeNewRdp")}
+            testID="session-type-rdp"
+            onSelect={() => {
+              props.workspace.newSession("rdp", props.tab.panel);
+              props.onFocusChanged();
+            }}
+          />
+        </If>
+        <MenuSeparator />
+        <MenuItem
+          icon="sparkles"
+          label={t("session.typeNewAgentPane")}
+          disabled={panelType !== "terminal"}
+          testID="session-type-agent-pane"
+          onSelect={() => {
+            props.workspace.toggleAgentPane(props.tab.panel);
+            props.onFocusChanged();
+          }}
+        />
+      </Menu>
       <View class="flex-1" />
-      <IconButton
-        icon="sparkles"
-        size="md"
-        label={
-          props.workspace.sessionFor(props.tab.panel)?.agentPaneOpen()
-            ? t("agent.menuClose")
-            : t("palette.cmd.agentPane")
-        }
-        selected={props.workspace.sessionFor(props.tab.panel)?.agentPaneOpen() ?? false}
-        variant={
-          props.workspace.sessionFor(props.tab.panel)?.agentPaneOpen()
-            ? "secondary"
-            : "ghost"
-        }
-        testID={`agent-toggle-${props.tab.panel}`}
-        onPress={() => {
-          props.workspace.toggleAgentPane(props.tab.panel);
-          props.onFocusChanged();
-        }}
-      />
+      <If when={panelType === "terminal"}>
+        <IconButton
+          icon="sparkles"
+          size="md"
+          label={
+            props.workspace.sessionFor(props.tab.panel)?.agentPaneOpen()
+              ? t("agent.menuClose")
+              : t("palette.cmd.agentPane")
+          }
+          selected={props.workspace.sessionFor(props.tab.panel)?.agentPaneOpen() ?? false}
+          variant={
+            props.workspace.sessionFor(props.tab.panel)?.agentPaneOpen()
+              ? "secondary"
+              : "ghost"
+          }
+          testID={`agent-toggle-${props.tab.panel}`}
+          onPress={() => {
+            props.workspace.toggleAgentPane(props.tab.panel);
+            props.onFocusChanged();
+          }}
+        />
+      </If>
       <IconButton
         icon="command"
         size="md"
@@ -1115,21 +1301,23 @@ function PaneToolbar(props: PaneToolbarProps) {
         testID={`palette-toggle-${props.tab.panel}`}
         onPress={() => props.workspace.openPalette()}
       />
-      <IconButton
-        icon="blocks"
-        size="md"
-        label={
-          props.workspace.blocksPanel() === props.tab.panel
-            ? t("blocks.close")
-            : t("blocks.toggle")
-        }
-        selected={props.workspace.blocksPanel() === props.tab.panel}
-        variant={
-          props.workspace.blocksPanel() === props.tab.panel ? "secondary" : "ghost"
-        }
-        testID={`blocks-toggle-${props.tab.panel}`}
-        onPress={() => props.workspace.toggleBlocksPanel(props.tab.panel)}
-      />
+      <If when={panelType === "terminal"}>
+        <IconButton
+          icon="blocks"
+          size="md"
+          label={
+            props.workspace.blocksPanel() === props.tab.panel
+              ? t("blocks.close")
+              : t("blocks.toggle")
+          }
+          selected={props.workspace.blocksPanel() === props.tab.panel}
+          variant={
+            props.workspace.blocksPanel() === props.tab.panel ? "secondary" : "ghost"
+          }
+          testID={`blocks-toggle-${props.tab.panel}`}
+          onPress={() => props.workspace.toggleBlocksPanel(props.tab.panel)}
+        />
+      </If>
       <Menu
         trigger={
           <MenuIconTrigger

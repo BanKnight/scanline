@@ -635,6 +635,12 @@ request still passes the feature-20 trust gate. The surfaces follow the design a
 | Import key file page (feature 26 D) | Push page mounts in place; the file card swaps "No file selected yet." ↔ picked file name + algorithm/fingerprint meta and "Choose file…" ↔ "Choose another…"; the name/public-key card mounts once a key parses; picker busy, save busy ("Importing…"), inline error and CTA enabled state update in place; Save pushes the key detail page | instant (`If`/`Each`) bindings; file/name/error/CTA via `Button` transitions (`duration-[120ms]`, `motion-reduce:transition-none`); `Picker` system dialog is native and not animated by the app |
 | Desktop settings group nav | 200px left nav rows crossfade inactive (`text-ink-2`/`hover:bg-tint`) ↔ selected (`bg-tint`/`text-primary`/semibold); the right pane swaps group cards in place with the heading binding | `transition-colors duration-[120ms]` on nav rows; instant (`If`) group content; `motion-reduce:transition-none` |
 | Settings field editing (all nine groups) | Theme rows, switches, segmented controls, selects, text fields and shortcut recorder update the live app in place after `saveConfig` (`theme`/`colorScheme`/terminal/AI/`[keys]` write back to `scanline.toml`); the inline `Saving…`/`Saved` status swaps in place and clears after 1.8s; validation errors (AI, shortcut invalid/reserved/conflict, save failure) appear/disappear in place | theme row and nav-row hover/active washes `transition-colors duration-[120ms]`, theme preview block uses the theme palette; `Switch`/`Segmented`/`Select`/`ShortcutInput` share `Button` transitions (`duration-[120ms]`, `motion-reduce:transition-none`); status/error text instant (`If`) |
+| Tunnel session panel (feature 26 D) | Tunnel tab mounts in place (banner with status chip, `via <host>`, `up <duration>`, traffic, New rule / Disconnect; desktop rule table and 172px Recent events log; compact rule-card stack); rule rows swap state chip (`Starting`/`Active`/`Paused`/`Stopped`/`Failed`), path, bind/actual port, inline error and stats in place on each 1s tick and action; pause/resume disables its button while busy; delete opens an inline confirm bar (Cancel / Delete); compact cards expand in place on tap to show the up/down traffic detail; disconnecting swaps the chip to `Tunnel disconnected`, mounts the disconnected note with Close tunnel tab and disables New rule/Disconnect/pause; rule menus use the `Menu` popup transition; banner/table/log buttons share `Button`/`IconButton` transitions | instant (`If`/`Each`) bindings keyed by rule id; `Menu` popup transition; button hover/press/focus via `Button` (`duration-[120ms]`, `motion-reduce:transition-none`; status dot/chip `transition-colors duration-[120ms]`); status bar tunnel segment (`status-tunnel`) is a static `role="status"` reading (live region), dot `transition-colors duration-[120ms]` |
+| Tunnel rule form open / close | Root-level global overlay (`TerminalScreen`) mounts over the whole window: card `w-[480px]` (full width compact, scrollable inside) at top offset 110px, header with close `IconButton`, name/kind (`Segmented` Local L / Remote R / Dynamic SOCKS5 with SOCKS unauth note), listen host/port, target host/port (hidden for Dynamic), scope (`Segmented` This host / Global library), inline error (`role="alert"` live region) / wildcard warning block, Cancel / Save rule; wildcard listen addresses need a second confirming press (`Save on all interfaces`, danger); Enter in a field submits; Esc, scrim click or Cancel closes (blocked while saving) | instant (`If` mount/unmount); scrim `token("term")` at 0.45; `zIndex: 22`; inputs/segmented/buttons share `Button` transitions; `motion-reduce:transition-none` |
+| Session type menu (tabs + compact drawer) | The desktop tab-bar chevron after `+` opens the `Menu` list (new terminal, new SFTP, tunnel disabled with hint, new remote desktop, new agent pane; entries follow host services); on mobile the same type entries live in the `⋯` sessions drawer with the tunnel hint directly under the disabled tunnel item; selecting opens the tab/placeholder in place; the tunnel menu entry is disabled with a hint pointing to the host library's Open tunnel menu | `Menu` popup transition; instant (`If`/`Each`) bindings; `Menu` item hover/active `transition-colors duration-[120ms]`; `motion-reduce:transition-none` |
+| SFTP / RDP honest placeholders | Placeholder panel mounts in place in the tab (folder/monitor icon tile, title, description, Close on keyboard/desktop); app bar/title bar swaps to `Files (SFTP)` / `Remote desktop`; status bar shows the placeholder identity instead of a terminal state/size; Close removes the tab and returns to the previous panel; on compact the `⋯` drawer carries the close item | instant (`If` mount/unmount); close button shares `Button`/`IconButton` transitions; reduced motion unaffected |
+| Host connect options menu | The host row/edit overflow menu opens as a `Menu` popup (`Connect terminal`, `Open tunnel`, SFTP/RDP disabled with honest labels, tunnel disabled with a hint when the saved host lacks the tunnel service); choosing Open tunnel pushes the credential overlay when needed and opens the tunnel tab | `Menu` popup transition; item hover/active `transition-colors duration-[120ms]`; disabled items 40% opacity; `motion-reduce:transition-none` |
+| Mobile tunnel app bar / cards | Android app bar keeps the title (`<host>`), trailing `+` new-rule and `⋯` tunnel menu (sessions list, Disconnect, Close tunnel tab); compact tunnel body shows rule cards with `↑/↓` traffic, expandable traffic detail and pause/resume/menu; new-rule form takes the compact card width and scrolls inside the card; SFTP/RDP placeholders show a `⋯` sessions drawer (session rows, new session items, close item) | instant (`If`/`Each`) bindings; `IconButton`/`Menu` transitions (`duration-[120ms]`, `motion-reduce:transition-none`); compact touch targets `min-h-[44px]` | 
 
 Verification: inspect the running shell in light and dark (plus amber/ice screenshots) with scanlines on and off, hover/press/focus
 controls, resize the window (regular and compact), switch locale (`zh-CN`), open/close/switch tabs, split
@@ -646,6 +652,19 @@ multi-line clipboard with `Ctrl/Cmd+V`/right-click to see the confirmation (Esc 
 paste), paste a single line directly, and exit the shell (`exit 3`) to see the status transition. Reduced-motion preference is reported by the Terminal cursor-blink behavior; verify via a
 `reducedMotion: true` test open when possible. Current screenshots live in `docs/screenshots/`.
 
+Feature 26 D deviations recorded on 2027-01-01: the desktop session-type menu opens from a separate
+chevron after `+` (the existing `new-tab-*` button keeps its direct-new-tab behaviour and tests); the
+menu omits the prototype's `[MVP]/[v1.0]` tags and keeps the Native `Menu`'s single-line rows (no
+subtext/primary-accent "new terminal session" row in the compact sessions drawer); the host row adds
+an overflow menu that `sessions-hosts.html` does not prototype (the row Connect button remains);
+on Android the type entries live in the `⋯` sessions drawer (matching `terminal-mobile.html`) with the
+Tunnel entry disabled plus `session.typeTunnelHint` pointing to the host library's Open tunnel menu; the
+compact rule card shows both `↑`/`↓` counters as its summary (the prototype's single-direction summary)
+and expands to the full up/down detail; compact banner/event-header typography is slightly denser than
+the prototype (event header 12 vs 11); the placeholder panels carry no per-host note; no Android
+screenshot is generated by the Linux GTK capture pass (`--target linux` cannot switch to android), so
+the compact tunnel/app-bar/placeholder states are covered by `TunnelUi.test.tsx` under Android headless.
+
 ## Finishing checklist
 
 - Radius: title-bar glyph `r-glyph` (5), status dots capsule, tab `r-seg`, mirror chip `r-chip`, split
@@ -653,7 +672,8 @@ paste), paste a single line directly, and exit the shell (`exit 3`) to see the s
   `r-block` (12), block action buttons `r-seg`, paste confirm card `r-btn` (14), first-line preview box
   `r-seg`, approval card `r-btn` (14), approval command/impact boxes `r-seg`, trust push header Back
   `r-seg`, guide strip/editor/rule rows `r-input`, hit chips `r-chip`, block detail command/output boxes
-  `r-input`, toast `r-input`.
+  `r-input`, toast `r-input`, tunnel chip `r-chip`, tunnel rule-card/empty card/events card `r-card`,
+  tunnel new-rule overlay card `r-btn` (14), tunnel form inputs `r-input`.
 - Typography: caption-bar name 12/600 `ink-2`; subtitle 12 `ink-2`; status text 12 `ink-2`; tab label
   `text-caption`, tab ordinal/mirror `text-micro`; search field `text-caption`, count `text-caption` 600
   `ink-3` tabular, preview `text-micro` mono `ink-2`, line label `text-micro` `ink-3`, invalid
@@ -667,7 +687,11 @@ paste), paste a single line directly, and exit the shell (`exit 3`) to see the s
   `text-subhead` 600 `primary`, guide `text-footnote` `ink-1`, editor title `text-footnote` 600 `ink-2`,
   rule pattern `text-caption` mono `ink-1`, meta `text-micro` `ink-3`, hit chip `text-micro` `ink-3`;
   block detail chips `text-micro` `ink-2`, section headings `text-caption` 600 `ink-2`, timeline time
-  `text-micro` mono `ink-3`, timeline label `text-caption` `ink-2`; terminal mono 13/18.
+  `text-micro` mono `ink-3`, timeline label `text-caption` `ink-2`; tunnel banner chip/path/traffic
+  `text-caption` (`ink-2`/`ink-1` mono for path), rule table header `text-micro` 600 uppercase `ink-3`,
+  row name `text-caption` 500 `ink-1`, events log `text-caption` mono `term-ink-2` with time `ink-3`;
+  tunnel rule form title `text-body` 600 `ink-title`, field labels `text-caption` 500 `ink-2`, error
+  `text-caption` `danger-text`; terminal mono 13/18.
 - Spacing: caption bar 36 high with 12pt left + native inset, 4pt right + native inset; tab strip 38 high
   with 8pt horizontal padding and 4pt gaps; tab 27 high with 11pt horizontal padding; split handle 3×38
   thumb; status bar 28 high with 12pt padding; search overlay `p-2` (8) with 8pt row gaps/6pt preview gap,
@@ -681,7 +705,9 @@ paste), paste a single line directly, and exit the shell (`exit 3`) to see the s
   px-3 py-2.5`, impact box `mx-4 px-3 py-2.5`, action row `gap-2.5 px-4 py-3.5`, note `px-4 pb-3.5`; trust
   push header 44 high `px-4 gap-2.5`, body `px-4 pb-4`, guide/editor `mt-3.5`, card `p-3.5`, rule rows
   `px-3.5 py-2.5`; block detail body `px-4 pb-4`; toast `bottom-3 right-3 px-3 py-2`; terminal surface
-  12pt x / 8pt y; gaps 8/12.
+  12pt x / 8pt y; gaps 8/12; tunnel overlay `pt-[110px] px-3` (compact `pt-[72px] pb-3`), card `p-[18px]`
+  gap 14, rule cards `p-3` gap 2, banner `px-3 py-2`, rule table header `px-3 py-2`, form inputs `size="md"`
+  (compact `lg` 44pt), segmented `touch` 44pt on compact.
 - Alignment: caption bar row centered; tab bar tabs + `+` + grow + blocks toggle + menu; status bar
   space-between; search overlay right-anchored in the pane's top-right (compact spans `left-3`–`right-3`);
   block drawer right-anchored over the pane (compact spans `left-3`–`right-3`), card header title grows
@@ -715,7 +741,7 @@ paste), paste a single line directly, and exit the shell (`exit 3`) to see the s
   progress bar `primary` (or `warning`/`danger`/`success` by OSC 9;4 state) on `sep` track; block
   progress on `term-sep`; theme-slot cursor (`ansi-2`/`ansi-3`/`ansi-6`) and brand title-bar tile with
   `on-success` glyph; no raw hex in TSX presentation code (`terminal/crt.ts` is a theme-data mirror of
-  `tokens.json`, see Known follow-ups; approval/toast/radar/inline card box shadows use prototype rgba).
+  `tokens.json`, see Known follow-ups; approval/toast/radar/inline card/tunnel rule form box shadows use prototype rgba).
 - States: running/exited/failed states; hover/active/focus/disabled on controls and menu items; focused
   vs unfocused pane; at-limit disabled split/mirror; selected/hover tab; search open/closed, selected
   `Aa`/`.*`, prev/next disabled with no matches, invalid regex, no-match row, preview row; block drawer
@@ -731,7 +757,12 @@ paste), paste a single line directly, and exit the shell (`exit 3`) to see the s
   toast, restore disabled when empty, Esc cancel-edit-then-close; block detail running/done/failed chips,
   origin/approval chips, output empty/full/running-limited, AI hint/loading/error/persisted/regenerated,
   star/unstar, copy/export/delete menu, compact layout; trust toast allowlist/exported/restored with
-  Manage rules.
+  Manage rules; tunnel panel connected/disconnected/empty/no-rules, rule rows active/paused/stopped/
+  failed with inline error, traffic tick and per-rule stats, pause/resume, rule menu copy ssh/delete,
+  events log, new-rule form validation (name/bind port/conflict) and Local/Remote/Dynamic + host/global
+  scopes, disconnected note and close, session-type menu entries with service flags and tunnel hint,
+  SFTP/RDP honest placeholders (close returns to the previous tab), Host Connect as… menu entries and
+  disabled hints, Android tunnel app bar/cards/menu and sessions drawer type entries.
 - Motion: every line of the inventory above checked in the running app (see changelog for evidence).
 
 ## Command blocks adapter (M2, data layer only)

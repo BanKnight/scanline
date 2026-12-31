@@ -21,6 +21,7 @@ import keyIcon from "../assets/icons/key.svg";
 import monitorIcon from "../assets/icons/monitor.svg";
 import keyboardIcon from "../assets/icons/keyboard.svg";
 import paletteIcon from "../assets/icons/palette.svg";
+import pauseIcon from "../assets/icons/pause.svg";
 import playIcon from "../assets/icons/play.svg";
 import plusIcon from "../assets/icons/plus.svg";
 import rerunIcon from "../assets/icons/rerun.svg";
@@ -58,6 +59,7 @@ export type IconName =
   | "shield"
   | "export"
   | "doc"
+  | "pause"
   | "play"
   | "clock"
   | "server"
@@ -115,6 +117,7 @@ const ICONS: Record<IconName, typeof terminalIcon> = {
   shield: shieldIcon,
   export: exportIcon,
   doc: docIcon,
+  pause: pauseIcon,
   play: playIcon,
   clock: clockIcon,
   server: serverIcon,

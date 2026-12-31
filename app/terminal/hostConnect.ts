@@ -16,6 +16,21 @@ export interface HostKeyInfo {
   fingerprint: string;
 }
 
+/** Result of starting one forwarding rule (`startForward` JSON). */
+export interface ForwardStartInfo {
+  id: string;
+  /** Actual listen address, e.g. `127.0.0.1:8080` (port may be ephemeral). */
+  bind: string;
+  port: number;
+}
+
+/** Byte counters of one active forwarding rule. */
+export interface ForwardStatsEntry {
+  id: string;
+  up: number;
+  down: number;
+}
+
 export interface HostConnector {
   /**
    * Opens the connection and resolves once the server presented its host key;
@@ -30,6 +45,19 @@ export interface HostConnector {
   authenticateAgent(username: string): Promise<void>;
   /** Transport for the shell channel, sharing this connection's client. */
   transport(): TerminalTransport;
+  /** Starts one port-forwarding rule (feature 26; authenticated SSH only). */
+  startForward(
+    id: string,
+    kind: string,
+    bindHost: string,
+    bindPort: number,
+    targetHost: string,
+    targetPort: number,
+  ): Promise<string>;
+  /** Stops one forwarding rule by id; resolves once removed. */
+  stopForward(id: string): Promise<void>;
+  /** Active rules and byte counters as JSON (`ForwardStatsEntry[]`). */
+  forwardStats(): string;
   /** Closes the connection when no session took it over. */
   close(): void;
 }
@@ -105,9 +133,90 @@ class NativeHostConnector implements HostConnector {
     return new SshTransport(this.client);
   }
 
+  startForward(
+    id: string,
+    kind: string,
+    bindHost: string,
+    bindPort: number,
+    targetHost: string,
+    targetPort: number,
+  ): Promise<string> {
+    return this.client.startForward(
+      id,
+      kind,
+      bindHost,
+      bindPort,
+      targetHost,
+      targetPort,
+    );
+  }
+
+  stopForward(id: string): Promise<void> {
+    return this.client.stopForward(id);
+  }
+
+  forwardStats(): string {
+    return this.client.forwardStats();
+  }
+
   close(): void {
     if (!this.handedOver) this.client.close();
   }
+}
+
+/** Parses the `startForward` JSON reply; throws on malformed input. */
+export function parseForwardStart(json: string): ForwardStartInfo {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(json);
+  } catch {
+    throw new Error("forward response is malformed");
+  }
+  if (typeof raw !== "object" || raw === null) {
+    throw new Error("forward response is malformed");
+  }
+  const record = raw as Record<string, unknown>;
+  if (
+    typeof record.id !== "string" ||
+    record.id.length === 0 ||
+    typeof record.bind !== "string" ||
+    typeof record.port !== "number" ||
+    !Number.isInteger(record.port)
+  ) {
+    throw new Error("forward response is malformed");
+  }
+  return { id: record.id, bind: record.bind, port: record.port };
+}
+
+/** Parses `forwardStats()` JSON defensively; invalid entries are dropped. */
+export function parseForwardStats(json: string): ForwardStatsEntry[] {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(json);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(raw)) return [];
+  const entries: ForwardStatsEntry[] = [];
+  for (const item of raw) {
+    if (typeof item !== "object" || item === null) continue;
+    const record = item as Record<string, unknown>;
+    if (
+      typeof record.id !== "string" ||
+      typeof record.up !== "number" ||
+      typeof record.down !== "number" ||
+      !Number.isFinite(record.up) ||
+      !Number.isFinite(record.down)
+    ) {
+      continue;
+    }
+    entries.push({
+      id: record.id,
+      up: Math.max(0, record.up),
+      down: Math.max(0, record.down),
+    });
+  }
+  return entries;
 }
 
 /** Native SSH connections exist on every target except the browser shell. */
