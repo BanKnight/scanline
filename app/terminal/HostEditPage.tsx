@@ -91,14 +91,19 @@ export function HostEditPage(props: HostsPushProps) {
   const username = signal(existing?.username ?? "");
   const auth = signal<AuthMethod>(existing?.auth ?? "password");
   const keyId = signal(existing?.keyId ?? "");
+  const identityId = signal(existing?.identityId ?? "");
   const services = signal<HostService[]>(existing?.services ?? ["terminal"]);
   const error = signal("");
   const saving = signal(false);
   const confirmDelete = signal(false);
 
   const keys = computed(() => workspace.vault.data().keys);
+  const identities = computed(() => workspace.vault.data().identities);
   const selectedKey = computed(() =>
     keys().find((key) => key.id === keyId()),
+  );
+  const selectedIdentity = computed(() =>
+    identities().find((identity) => identity.id === identityId()),
   );
   const title = computed(() => {
     const value = name().trim();
@@ -113,6 +118,17 @@ export function HostEditPage(props: HostsPushProps) {
       port.set(String(defaultPort(next)));
     }
     protocol.set(next);
+  };
+
+  const chooseIdentity = (id: string) => {
+    identityId.set(id);
+    if (id === "") return;
+    const identity = identities().find((item) => item.id === id);
+    if (identity === undefined) return;
+    auth.set(identity.auth);
+    keyId.set(identity.keyId);
+    if (identity.username.length > 0) username.set(identity.username);
+    if (identity.port !== null) port.set(String(identity.port));
   };
 
   const toggleService = (service: HostService, checked: boolean) => {
@@ -140,6 +156,7 @@ export function HostEditPage(props: HostsPushProps) {
         username: username(),
         auth: auth(),
         keyId: keyId(),
+        identityId: identityId(),
         services: services(),
       })
       .then((result) => {
@@ -213,6 +230,7 @@ export function HostEditPage(props: HostsPushProps) {
   );
 
   const authNote = computed(() => {
+    if (selectedIdentity() !== undefined) return t("hosts.identityApplied");
     const method = auth();
     if (method === "password") return t("hosts.authPasswordNote");
     if (method === "agent") return t("hosts.authAgentNote");
@@ -353,14 +371,36 @@ export function HostEditPage(props: HostsPushProps) {
         <HostsSectionLabel label={t("hosts.authSection")} />
         <HostsCard testID="host-edit-auth">
           <EditField
+            label={t("hosts.identitySelect")}
+            hint={t("hosts.identitySelectDesc")}
+            testID="host-edit-identity-row"
+          >
+            <Select
+              value={identityId()}
+              accessibilityLabel={t("hosts.identitySelect")}
+              testID="host-identity-select"
+              valueTestID="host-identity-value"
+              placeholder={t("hosts.identityNone")}
+              options={[
+                { value: "", title: t("hosts.identityNone") },
+                ...identities().map((identity) => ({
+                  value: identity.id,
+                  title: identity.name,
+                })),
+              ]}
+              onChange={chooseIdentity}
+            />
+          </EditField>
+          <EditField
             label={t("hosts.authMethod")}
             hint={authNote()}
-            last
+            last={auth() !== "key" || identityId() !== ""}
             testID="host-edit-auth-row"
           >
             <Segmented<AuthMethod>
               value={auth()}
               accessibilityLabel={t("hosts.authMethod")}
+              disabled={identityId() !== ""}
               testID="host-auth-method"
               options={AUTH_METHODS.map((item) => ({
                 value: item,
@@ -370,7 +410,7 @@ export function HostEditPage(props: HostsPushProps) {
               onChange={(value) => auth.set(value)}
             />
           </EditField>
-          <If when={auth() === "key"}>
+          <If when={auth() === "key" && identityId() === ""}>
             <EditField
               label={t("hosts.authKeyPick")}
               hint={

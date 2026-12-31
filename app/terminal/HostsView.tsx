@@ -14,14 +14,17 @@ import { t } from "nsh/i18n";
 
 import {
   algorithmLabel,
+  filterIdentities,
   filterKeys,
   formatDate,
   groupHosts,
   hostPrimaryIcon,
   hostServiceLabels,
+  identityReferences,
   keyReferenceCount,
   type HostEntry,
   type HostGroup,
+  type IdentityEntry,
   type KeyEntry,
 } from "../vault/model";
 import { shortFingerprint } from "../vault/sshKey";
@@ -33,6 +36,8 @@ import { isMobilePlatform } from "../ui/platform";
 import { Segmented } from "../ui/Segmented";
 import { TextField } from "../ui/TextField";
 import { HostEditPage } from "./HostEditPage";
+import { HostImportPage } from "./HostImportPage";
+import { IdentityPage } from "./IdentityPage";
 import { KeyDetailPage } from "./KeyDetailPage";
 import { KeygenPage } from "./KeygenPage";
 import {
@@ -40,6 +45,7 @@ import {
   hostChipKey,
   HostsCard,
   HostsChip,
+  HostsSectionLabel,
   lastConnectedLabel,
 } from "./HostsShared";
 import type { HostsTab, TerminalWorkspace } from "./workspace";
@@ -65,7 +71,9 @@ export function HostsView(props: HostsViewProps) {
     () =>
       workspace.hostEdit() !== null ||
       workspace.keygenOpen() ||
-      workspace.keyDetail() !== "",
+      workspace.keyDetail() !== "" ||
+      workspace.hostImportOpen() ||
+      workspace.identityEdit() !== null,
   );
 
   // Esc returns from a pushed host/key page to the library before the
@@ -101,6 +109,27 @@ export function HostsView(props: HostsViewProps) {
         }
       >
         <KeyDetailPage workspace={workspace} />
+      </If>
+      <If
+        when={
+          workspace.hostEdit() === null &&
+          !workspace.keygenOpen() &&
+          workspace.keyDetail() === "" &&
+          workspace.hostImportOpen()
+        }
+      >
+        <HostImportPage workspace={workspace} />
+      </If>
+      <If
+        when={
+          workspace.hostEdit() === null &&
+          !workspace.keygenOpen() &&
+          workspace.keyDetail() === "" &&
+          !workspace.hostImportOpen() &&
+          workspace.identityEdit() !== null
+        }
+      >
+        <IdentityPage workspace={workspace} />
       </If>
       <If when={!pushOpen() && !mobile}>
         <HostsLibrary
@@ -140,6 +169,9 @@ function HostsLibrary(props: HostsLibraryProps) {
   const groups = computed(() => groupHosts(data().hosts, props.query()));
   const totalGroups = computed(() => groupHosts(data().hosts, "").length);
   const keys = computed(() => filterKeys(data().keys, props.query()));
+  const identities = computed(() =>
+    filterIdentities(data().identities, props.query()),
+  );
   const summary = computed(() =>
     tab() === "hosts"
       ? t("hosts.hostCount", {
@@ -177,14 +209,14 @@ function HostsLibrary(props: HostsLibraryProps) {
           >
             {summary()}
           </Text>
-          <If when={!mobile && tab() === "hosts"}>
+          <If when={tab() === "hosts"}>
             <IconButton
               icon="import"
-              label={t("hosts.hostImportSoon")}
+              label={t("hosts.importHosts")}
               variant="ghost"
               size="sm"
-              disabled
               testID="hosts-import"
+              onPress={() => workspace.openHostImport()}
             />
           </If>
           <If when={!mobile && tab() === "keys"}>
@@ -211,9 +243,9 @@ function HostsLibrary(props: HostsLibraryProps) {
               />
               <MenuItem
                 icon="import"
-                label={t("hosts.hostImportSoon")}
-                disabled
+                label={t("hosts.importHosts")}
                 testID="hosts-menu-import-hosts"
+                onSelect={() => workspace.openHostImport()}
               />
             </Menu>
           </If>
@@ -242,6 +274,12 @@ function HostsLibrary(props: HostsLibraryProps) {
                 label={t("hosts.importKeySoon")}
                 disabled
                 testID="hosts-menu-import-key"
+              />
+              <MenuItem
+                icon="key"
+                label={t("hosts.newIdentity")}
+                testID="hosts-menu-new-identity"
+                onSelect={() => workspace.openIdentityEdit(null)}
               />
               <MenuItem
                 icon="server"
@@ -463,6 +501,52 @@ function HostsLibrary(props: HostsLibraryProps) {
               </Each>
             </HostsCard>
           </If>
+          <View class="flex-row items-center gap-2 pt-2">
+            <HostsSectionLabel
+              label={t("hosts.identitiesSection")}
+              testID="hosts-identities-label"
+            />
+            <View class="flex-1" />
+            <Button
+              label={t("hosts.newIdentity")}
+              icon="plus"
+              variant="ghost"
+              size="sm"
+              compactTouch={mobile}
+              testID="hosts-new-identity"
+              onPress={() => workspace.openIdentityEdit(null)}
+            />
+          </View>
+          <If when={data().identities.length === 0}>
+            <Text
+              class="px-1 text-(length:--text-caption) text-ink-3"
+              testID="hosts-identities-empty"
+            >
+              {t("hosts.identityEmptyBody")}
+            </Text>
+          </If>
+          <If when={data().identities.length > 0 && identities().length === 0}>
+            <Text
+              class="px-1 text-(length:--text-caption) text-ink-3"
+              testID="hosts-identities-no-results"
+            >
+              {t("hosts.noIdentityResults")}
+            </Text>
+          </If>
+          <If when={identities().length > 0}>
+            <HostsCard testID="hosts-identities-list">
+              <Each of={identities()} key={(identity) => identity.id}>
+                {(identity, index) => (
+                  <IdentityRow
+                    workspace={workspace}
+                    identity={identity}
+                    mobile={mobile}
+                    last={index() === identities().length - 1}
+                  />
+                )}
+              </Each>
+            </HostsCard>
+          </If>
           <HostsCard testID="hosts-agent-group">
             <View class="min-h-[52px] flex-row items-center gap-3 px-3 py-2.5">
               <Icon name="server" size={16} tone="ink-3" />
@@ -615,6 +699,66 @@ function HostRow(props: HostRowProps) {
         <Icon name="chevron-right" size={14} tone="ink-3" />
       </If>
     </View>
+  );
+}
+
+interface IdentityRowProps {
+  workspace: TerminalWorkspace;
+  identity: Accessor<IdentityEntry>;
+  mobile: boolean;
+  last: boolean;
+}
+
+function IdentityRow(props: IdentityRowProps) {
+  const identity = props.identity;
+  const refs = computed(() =>
+    identityReferences(props.workspace.vault.data(), identity().id).length,
+  );
+  const meta = computed(() => {
+    const item = identity();
+    const parts = [
+      item.auth === "agent" ? t("hosts.authAgent") : t("hosts.authKey"),
+    ];
+    if (item.username.length > 0) parts.push(item.username);
+    if (item.port !== null) parts.push(String(item.port));
+    return parts.join(" · ");
+  });
+  return (
+    <BaseButton
+      accessibilityLabel={identity().name}
+      onPress={() => props.workspace.openIdentityEdit(identity().id)}
+      testID={`identity-row-${identity().id}`}
+      class={`min-h-[52px] flex-row items-center gap-3 px-3 py-2 text-left ${
+        props.last ? "" : "border-b border-sep-row"
+      } hover:bg-tint active:bg-fill-search transition-colors duration-[120ms] focus-visible:ring-2 focus-visible:ring-primary motion-reduce:transition-none`}
+    >
+      <Icon
+        name={identity().auth === "agent" ? "server" : "key"}
+        size={16}
+        tone="ink-3"
+      />
+      <View class="min-w-0 flex-1 flex-col gap-0.5">
+        <Text
+          class="truncate text-(length:--text-subhead) font-semibold text-ink-1"
+          testID={`identity-row-name-${identity().id}`}
+        >
+          {identity().name}
+        </Text>
+        <Text
+          class="truncate text-(length:--text-caption) text-ink-3"
+          testID={`identity-row-meta-${identity().id}`}
+        >
+          {meta()}
+        </Text>
+      </View>
+      <If when={!props.mobile}>
+        <HostsChip
+          label={t("hosts.identityRefs", { count: refs() })}
+          testID={`identity-row-refs-${identity().id}`}
+        />
+      </If>
+      <Icon name="chevron-right" size={14} tone="ink-3" />
+    </BaseButton>
   );
 }
 

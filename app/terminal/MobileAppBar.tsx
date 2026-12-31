@@ -28,7 +28,9 @@ export function MobileAppBar(props: MobileAppBarProps) {
       workspace.view() === "hosts" &&
       (workspace.hostEdit() !== null ||
         workspace.keygenOpen() ||
-        workspace.keyDetail() !== ""),
+        workspace.keyDetail() !== "" ||
+        workspace.hostImportOpen() ||
+        workspace.identityEdit() !== null),
   );
   const title = computed(() => {
     if (workspace.keybarEditorOpen()) return t("keybar.editorTitle");
@@ -36,6 +38,21 @@ export function MobileAppBar(props: MobileAppBarProps) {
     if (group !== "") return t(SETTINGS_GROUP_TITLE[group]);
     const view = workspace.view();
     if (view === "hosts") {
+      if (workspace.hostImportOpen()) return t("hosts.importTitle");
+      const identityTarget = workspace.identityEdit();
+      if (identityTarget !== null) {
+        const identity =
+          identityTarget.identityId === null
+            ? undefined
+            : workspace
+                .vault.data()
+                .identities.find(
+                  (item) => item.id === identityTarget.identityId,
+                );
+        return identity === undefined
+          ? t("hosts.newIdentityTitle")
+          : t("hosts.identityTitle", { name: identity.name });
+      }
       if (workspace.keygenOpen()) return t("hosts.keygenTitle");
       const keyDetail = workspace.keyDetail();
       if (keyDetail !== "") {
@@ -77,7 +94,9 @@ export function MobileAppBar(props: MobileAppBarProps) {
   );
   const backLabel = computed(() => {
     if (hostsPush()) {
-      return workspace.keygenOpen() || workspace.keyDetail() !== ""
+      return workspace.keygenOpen() ||
+        workspace.keyDetail() !== "" ||
+        workspace.identityEdit() !== null
         ? t("hosts.backKeys")
         : t("hosts.back");
     }

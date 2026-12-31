@@ -57,11 +57,16 @@ export interface KeyEntry {
   createdAt: number;
 }
 
+export type IdentityAuth = "key" | "agent";
+
 export interface IdentityEntry {
   id: string;
   name: string;
+  auth: IdentityAuth;
+  /** Referenced key entry id; empty for `agent` identities. */
   keyId: string;
   username: string;
+  /** Default port; `null` inherits the host's port. */
   port: number | null;
 }
 
@@ -195,6 +200,7 @@ export function parseVault(text: string): VaultData {
     if (
       typeof entry.id !== "string" ||
       typeof entry.name !== "string" ||
+      (entry.auth !== "key" && entry.auth !== "agent") ||
       typeof entry.keyId !== "string" ||
       typeof entry.username !== "string" ||
       (entry.port !== null && !isFiniteNumber(entry.port))
@@ -301,6 +307,7 @@ export function validateHostDraft(
     username: string;
     auth: AuthMethod;
     keyId: string;
+    identityId?: string;
     services: readonly HostService[];
   },
   data: VaultData,
@@ -313,6 +320,7 @@ export function validateHostDraft(
   username: string;
   auth: AuthMethod;
   keyId: string;
+  identityId: string;
   services: HostService[];
 }> {
   const name = draft.name.trim();
@@ -354,9 +362,25 @@ export function validateHostDraft(
   if (services.length === 0) {
     return { ok: false, error: "services" };
   }
+  const identityId = draft.identityId ?? "";
+  const identity =
+    identityId === ""
+      ? undefined
+      : data.identities.find((item) => item.id === identityId);
+  if (identityId !== "" && identity === undefined) {
+    return { ok: false, error: "keyMissing" };
+  }
   if (
+    identity === undefined &&
     draft.auth === "key" &&
     !data.keys.some((key) => key.id === draft.keyId)
+  ) {
+    return { ok: false, error: "keyMissing" };
+  }
+  if (
+    identity !== undefined &&
+    identity.auth === "key" &&
+    !data.keys.some((key) => key.id === identity.keyId)
   ) {
     return { ok: false, error: "keyMissing" };
   }
@@ -369,8 +393,14 @@ export function validateHostDraft(
       port,
       username,
       protocol: draft.protocol === "rdp" ? "rdp" : "ssh",
-      auth: draft.auth,
-      keyId: draft.auth === "key" ? draft.keyId : "",
+      auth: identity === undefined ? draft.auth : identity.auth,
+      keyId:
+        identity !== undefined
+          ? identity.keyId
+          : draft.auth === "key"
+            ? draft.keyId
+            : "",
+      identityId,
       services,
     },
   };
@@ -458,17 +488,110 @@ export function keyReferences(
   data: VaultData,
   keyId: string,
 ): { hosts: HostEntry[]; identities: IdentityEntry[] } {
+  const identities = data.identities.filter(
+    (identity) => identity.auth === "key" && identity.keyId === keyId,
+  );
+  const identityIds = new Set(identities.map((identity) => identity.id));
   return {
     hosts: data.hosts.filter(
-      (host) => host.auth === "key" && host.keyId === keyId,
+      (host) =>
+        (host.auth === "key" && host.keyId === keyId) ||
+        (host.identityId !== "" && identityIds.has(host.identityId)),
     ),
-    identities: data.identities.filter((identity) => identity.keyId === keyId),
+    identities,
   };
 }
 
 export function keyReferenceCount(data: VaultData, keyId: string): number {
   const refs = keyReferences(data, keyId);
   return refs.hosts.length + refs.identities.length;
+}
+
+/** Hosts that reference an identity (referenced identities cannot be deleted). */
+export function identityReferences(
+  data: VaultData,
+  identityId: string,
+): HostEntry[] {
+  if (identityId === "") return [];
+  return data.hosts.filter((host) => host.identityId === identityId);
+}
+
+export function filterIdentities(
+  identities: readonly IdentityEntry[],
+  query: string,
+): IdentityEntry[] {
+  const needle = query.trim().toLocaleLowerCase();
+  if (needle.length === 0) return [...identities];
+  return identities.filter((identity) =>
+    [identity.name, identity.username].some((field) =>
+      field.toLocaleLowerCase().includes(needle),
+    ),
+  );
+}
+
+export interface IdentityDraft {
+  name: string;
+  auth: IdentityAuth;
+  keyId: string;
+  username: string;
+  port: string | number | null;
+}
+
+export function validateIdentityDraft(
+  draft: IdentityDraft,
+  data: VaultData,
+): ValidationResult<{
+  name: string;
+  auth: IdentityAuth;
+  keyId: string;
+  username: string;
+  port: number | null;
+}> {
+  const name = draft.name.trim();
+  if (
+    name.length === 0 ||
+    name.length > MAX_NAME_CHARS ||
+    hasControl(name)
+  ) {
+    return { ok: false, error: "name" };
+  }
+  if (draft.auth !== "key" && draft.auth !== "agent") {
+    return { ok: false, error: "invalid" };
+  }
+  if (
+    draft.auth === "key" &&
+    !data.keys.some((key) => key.id === draft.keyId)
+  ) {
+    return { ok: false, error: "keyMissing" };
+  }
+  const username = draft.username.trim();
+  if (
+    username.length > MAX_USERNAME_CHARS ||
+    hasControl(username) ||
+    /\s/.test(username)
+  ) {
+    return { ok: false, error: "username" };
+  }
+  let port: number | null = null;
+  if (draft.port !== null && String(draft.port).trim() !== "") {
+    const text = String(draft.port).trim();
+    if (!/^\d{1,5}$/.test(text)) return { ok: false, error: "port" };
+    const parsed = Number(text);
+    if (!Number.isInteger(parsed) || parsed < 1 || parsed > 65535) {
+      return { ok: false, error: "port" };
+    }
+    port = parsed;
+  }
+  return {
+    ok: true,
+    value: {
+      name,
+      auth: draft.auth,
+      keyId: draft.auth === "key" ? draft.keyId : "",
+      username,
+      port,
+    },
+  };
 }
 
 /** Default unique key name for an algorithm: `ed25519`, `ed25519-2`, … */

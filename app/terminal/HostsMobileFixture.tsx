@@ -2,6 +2,7 @@ import { mount, signal, Text, View } from "nsh";
 import { Window } from "nsh/desktop";
 
 import { DEFAULT_CONFIG, type AppConfig } from "../settings/config";
+import type { SshSource } from "../vault/sshImport";
 import type { VaultPersistence } from "../vault/store";
 import { TerminalScreen } from "./TerminalScreen";
 import { TerminalWorkspace } from "./workspace";
@@ -14,11 +15,22 @@ const memory: VaultPersistence = {
     return null;
   },
 };
+const sshSource: SshSource = {
+  scan: async () => ({
+    supported: true,
+    available: true,
+    config: "Host mobile-import\n  HostName 192.0.2.40\n  User deploy\n",
+    knownHosts: null,
+    keys: [],
+  }),
+  readKey: async () => null,
+};
 const config = signal<AppConfig>({ ...DEFAULT_CONFIG });
 const workspace = new TerminalWorkspace({
   trustPersistence: null,
   historyPersistence: null,
   vaultPersistence: memory,
+  sshSource,
 });
 
 function HostsMobileFixture() {

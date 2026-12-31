@@ -70,6 +70,52 @@ impl VaultStore {
         }
     }
 
+    /// Scans `~/.ssh` for import preview data and returns JSON:
+    /// `{"supported":true,"available":bool,"config":string|null,
+    /// "knownHosts":string|null,"keys":[string]}`. Only regular,
+    /// non-symlinked files owned by the current user are read; sizes are
+    /// bounded. PuTTY/MobaXterm/SecureCRT discovery is not available in this
+    /// build and is reported separately by the caller.
+    pub async fn scan_ssh() -> Result<String, String> {
+        #[cfg(target_arch = "wasm32")]
+        {
+            Ok("{\"supported\":false,\"available\":false,\"config\":null,\"knownHosts\":null,\"keys\":[]}".into())
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let Some(ssh_dir) = ssh_dir() else {
+                return Ok(empty_scan_json());
+            };
+            blocking(move || scan_ssh_in(&ssh_dir).map_err(|error| format!("ssh scan: {error}")))
+                .await
+                .map_err(|error| format!("ssh scan task: {error}"))?
+        }
+    }
+
+    /// Reads one private key file from `~/.ssh` by bare file name for an
+    /// explicit import selection. Only basenames of regular, non-symlinked
+    /// files owned by the current user and not larger than 64 KiB are
+    /// accepted; returns `null` when the file is absent.
+    pub async fn read_ssh_key(file_name: String) -> Result<Option<String>, String> {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = file_name;
+            Ok(None)
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let Some(ssh_dir) = ssh_dir() else {
+                return Ok(None);
+            };
+            blocking(move || {
+                read_ssh_key_in(&ssh_dir, &file_name)
+                    .map_err(|error| format!("ssh key read: {error}"))
+            })
+            .await
+            .map_err(|error| format!("ssh key read task: {error}"))?
+        }
+    }
+
     /// Generates a 4096-bit RSA key on a blocking thread and returns
     /// `[publicKey, privateKey, fingerprint]` in OpenSSH format (`ssh-rsa …`
     /// public line, `-----BEGIN OPENSSH PRIVATE KEY-----` text, `SHA256:…`
@@ -87,6 +133,197 @@ impl VaultStore {
                 .map_err(|error| format!("vault rsa task: {error}"))?
         }
     }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+const MAX_SSH_TEXT_BYTES: usize = 256 * 1024;
+#[cfg(not(target_arch = "wasm32"))]
+const MAX_SSH_KEY_BYTES: usize = 64 * 1024;
+
+#[cfg(not(target_arch = "wasm32"))]
+fn empty_scan_json() -> String {
+    "{\"supported\":true,\"available\":false,\"config\":null,\"knownHosts\":null,\"keys\":[]}".into()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn json_string(value: &str) -> String {
+    let mut out = String::with_capacity(value.len() + 2);
+    out.push('"');
+    for ch in value.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => {
+                out.push_str(&format!("\\u{:04x}", c as u32));
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn ssh_dir() -> Option<PathBuf> {
+    #[cfg(windows)]
+    let home = std::env::var_os("USERPROFILE")?;
+    #[cfg(not(windows))]
+    let home = std::env::var_os("HOME")?;
+    Some(PathBuf::from(home).join(".ssh"))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn check_ssh_dir(dir: &Path) -> io::Result<bool> {
+    match fs::symlink_metadata(dir) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() || !meta.is_dir() {
+                return Err(io::Error::new(
+                    ErrorKind::InvalidInput,
+                    format!("{} is not a directory", dir.display()),
+                ));
+            }
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                // SAFETY: geteuid has no preconditions and cannot fail.
+                let euid = unsafe { libc::geteuid() };
+                if meta.uid() != euid {
+                    return Err(io::Error::new(
+                        ErrorKind::PermissionDenied,
+                        format!("{} is not owned by this user", dir.display()),
+                    ));
+                }
+            }
+            Ok(true)
+        }
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn open_ssh_file(dir: &Path, name: &str, limit: usize) -> io::Result<Option<String>> {
+    let path = dir.join(name);
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW);
+    }
+    let file = match options.open(&path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    let meta = file.metadata()?;
+    if !meta.is_file() {
+        return Err(io::Error::new(
+            ErrorKind::InvalidInput,
+            format!("{} is not a regular file", path.display()),
+        ));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        // SAFETY: geteuid has no preconditions and cannot fail.
+        let euid = unsafe { libc::geteuid() };
+        if meta.uid() != euid {
+            return Err(io::Error::new(
+                ErrorKind::PermissionDenied,
+                format!("{} is not owned by this user", path.display()),
+            ));
+        }
+    }
+    if meta.len() > limit as u64 {
+        return Err(io::Error::new(
+            ErrorKind::InvalidData,
+            format!("{} is too large", path.display()),
+        ));
+    }
+    let mut bytes = Vec::new();
+    file.take(limit as u64 + 1).read_to_end(&mut bytes)?;
+    if bytes.len() > limit {
+        return Err(io::Error::new(
+            ErrorKind::InvalidData,
+            format!("{} is too large", path.display()),
+        ));
+    }
+    Ok(std::str::from_utf8(&bytes).ok().map(str::to_owned))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn valid_ssh_key_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 128
+        && !name.starts_with('.')
+        && !name.contains('/')
+        && !name.contains('\\')
+        && !name.contains('\0')
+        && !name.contains("..")
+        && name.bytes().all(|byte| byte.is_ascii_graphic())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn scan_ssh_in(dir: &Path) -> io::Result<String> {
+    if !check_ssh_dir(dir)? {
+        return Ok(empty_scan_json());
+    }
+    let config = open_ssh_file(dir, "config", MAX_SSH_TEXT_BYTES).unwrap_or(None);
+    let known_hosts = open_ssh_file(dir, "known_hosts", MAX_SSH_TEXT_BYTES).unwrap_or(None);
+    let mut keys = Vec::new();
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else { continue };
+            if !valid_ssh_key_name(name) || name == "config" || name.starts_with("known_hosts") {
+                continue;
+            }
+            let Ok(text) = open_ssh_file(dir, name, MAX_SSH_KEY_BYTES) else {
+                continue;
+            };
+            let Some(text) = text else { continue };
+            if text.trim_start().starts_with("-----BEGIN ") {
+                keys.push(name.to_owned());
+            }
+        }
+    }
+    keys.sort();
+    Ok(format!(
+        "{{\"supported\":true,\"available\":true,\"config\":{},\"knownHosts\":{},\"keys\":[{}]}}",
+        config
+            .as_deref()
+            .map(json_string)
+            .unwrap_or_else(|| "null".into()),
+        known_hosts
+            .as_deref()
+            .map(json_string)
+            .unwrap_or_else(|| "null".into()),
+        keys.iter()
+            .map(|name| json_string(name))
+            .collect::<Vec<_>>()
+            .join(",")
+    ))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn read_ssh_key_in(dir: &Path, name: &str) -> io::Result<Option<String>> {
+    if !valid_ssh_key_name(name)
+        || name == "config"
+        || name.starts_with("known_hosts")
+    {
+        return Err(io::Error::new(
+            ErrorKind::InvalidInput,
+            format!("invalid ssh key file name: {name}"),
+        ));
+    }
+    if !check_ssh_dir(dir)? {
+        return Ok(None);
+    }
+    open_ssh_file(dir, name, MAX_SSH_KEY_BYTES)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -393,6 +630,57 @@ mod tests {
         assert_eq!(fs::read_to_string(&outside).unwrap(), "secret");
         let _ = fs::remove_dir_all(&root);
         let _ = fs::remove_dir_all(&root2);
+    }
+
+    #[test]
+    fn scans_ssh_directory_and_reads_private_key() {
+        let root = temp_root("ssh");
+        let ssh = root.join(".ssh");
+        fs::create_dir_all(&ssh).unwrap();
+        fs::write(
+            ssh.join("config"),
+            "Host web\n  HostName 203.0.113.10\n  User deploy\n",
+        )
+        .unwrap();
+        fs::write(ssh.join("known_hosts"), "203.0.113.10 ssh-ed25519 AAAA\n").unwrap();
+        fs::write(
+            ssh.join("id_ed25519"),
+            "-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----\n",
+        )
+        .unwrap();
+        fs::write(ssh.join("id_ed25519.pub"), "ssh-ed25519 AAAA x").unwrap();
+        fs::write(ssh.join("notes.txt"), "not a key").unwrap();
+        let scan = scan_ssh_in(&ssh).unwrap();
+        assert!(scan.contains("\"available\":true"));
+        assert!(scan.contains("\"keys\":[\"id_ed25519\"]"));
+        assert!(scan.contains("203.0.113.10"));
+        assert!(!scan.contains("id_ed25519.pub"));
+        assert_eq!(
+            read_ssh_key_in(&ssh, "id_ed25519").unwrap().as_deref(),
+            Some("-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----\n")
+        );
+        for bad in ["../id_ed25519", "sub/id_ed25519", "config", "known_hosts", ".hidden", ""] {
+            assert!(read_ssh_key_in(&ssh, bad).is_err(), "{bad:?} should be rejected");
+        }
+        assert_eq!(read_ssh_key_in(&ssh, "missing").unwrap(), None);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn refuses_symlinked_ssh_files() {
+        use std::os::unix::fs::symlink;
+
+        let root = temp_root("ssh-symlink");
+        let ssh = root.join(".ssh");
+        fs::create_dir_all(&ssh).unwrap();
+        let outside = root.join("secret");
+        fs::write(&outside, "-----BEGIN OPENSSH PRIVATE KEY-----\nsecret").unwrap();
+        symlink(&outside, ssh.join("id_link")).unwrap();
+        assert!(read_ssh_key_in(&ssh, "id_link").is_err());
+        let scan = scan_ssh_in(&ssh).unwrap();
+        assert!(!scan.contains("id_link"));
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

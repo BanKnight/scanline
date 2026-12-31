@@ -5,7 +5,7 @@ import {
   parseVault,
   type HostEntry,
 } from "./model";
-import { encodeVaultKey, randomVaultKey } from "./sshKey";
+import { encodeVaultKey, generateSshKey, randomVaultKey } from "./sshKey";
 import { VaultController, type VaultPersistence } from "./store";
 
 function memoryPersistence(initial: Record<string, string> = {}) {
@@ -206,4 +206,213 @@ test("storage failures keep the previous vault and corrupt files report a load e
   expect(key.ok).toBe(true);
   expect(memoryOnly.data().keys.length).toBe(1);
   expect(emptyVault().hosts).toEqual([]);
+});
+
+test("identities save, reference-protect keys and delete cleanly", async () => {
+  const memory = memoryPersistence();
+  const vault = controller(memory.persistence);
+  await vault.start();
+  const generated = await vault.generateKey({
+    name: "deploy-key",
+    algorithm: "ed25519",
+    passphrase: "",
+  });
+  expect(generated.ok).toBe(true);
+  const keyId = generated.ok ? generated.key.id : "";
+
+  const saved = await vault.saveIdentity(null, {
+    name: "Deploy",
+    auth: "key",
+    keyId,
+    username: "deploy",
+    port: "2222",
+  });
+  expect(saved.ok).toBe(true);
+  const identityId = saved.ok ? saved.identity.id : "";
+  expect(vault.data().identities.length).toBe(1);
+  expect(vault.data().identities[0]!.port).toBe(2222);
+
+  // Duplicate identity names are rejected; edits keep the same id.
+  expect(
+    await vault.saveIdentity(null, {
+      name: "Deploy",
+      auth: "agent",
+      keyId: "",
+      username: "",
+      port: null,
+    }),
+  ).toEqual({ ok: false, error: "nameTaken" });
+  const edited = await vault.saveIdentity(identityId, {
+    name: "Deploy",
+    auth: "key",
+    keyId,
+    username: "ops",
+    port: null,
+  });
+  expect(edited.ok).toBe(true);
+  expect(vault.data().identities[0]!.username).toBe("ops");
+  expect(vault.data().identities[0]!.port).toBe(null);
+
+  // A key referenced only through an identity cannot be deleted.
+  expect(await vault.deleteKey(keyId)).toEqual({
+    ok: false,
+    error: "referenced",
+  });
+
+  // A host using the identity blocks identity deletion; key deletion still blocked.
+  const hostResult = await vault.saveHost(null, {
+    ...webDraft,
+    name: "via-id",
+    auth: "key",
+    keyId: "",
+    identityId,
+    services: ["terminal"],
+  });
+  expect(hostResult.ok).toBe(true);
+  expect(vault.data().hosts[0]!.identityId).toBe(identityId);
+  expect(vault.data().hosts[0]!.keyId).toBe(keyId);
+  expect(await vault.deleteIdentity(identityId)).toEqual({
+    ok: false,
+    error: "referenced",
+  });
+
+  const hostId = hostResult.ok ? hostResult.host.id : "";
+  expect((await vault.deleteHost(hostId)).ok).toBe(true);
+  expect((await vault.deleteIdentity(identityId)).ok).toBe(true);
+  expect(vault.data().identities).toEqual([]);
+  expect((await vault.deleteKey(keyId)).ok).toBe(true);
+  expect(await vault.deleteIdentity("missing")).toEqual({
+    ok: false,
+    error: "notFound",
+  });
+});
+
+test("applyImport encrypts keys, links hosts and merges known_hosts atomically", async () => {
+  const memory = memoryPersistence();
+  const vault = controller(memory.persistence);
+  await vault.start();
+  const imported = await generateSshKey("ed25519");
+  const before = await vault.saveHost(null, {
+    ...webDraft,
+    name: "existing",
+  });
+  expect(before.ok).toBe(true);
+
+  const result = await vault.applyImport({
+    keys: [
+      {
+        name: "id_import",
+        algorithm: imported.algorithm,
+        publicKey: imported.publicKey,
+        fingerprint: imported.fingerprint,
+        privateKey: imported.privateKey,
+      },
+    ],
+    hosts: [
+      {
+        name: "imported-host",
+        group: "",
+        protocol: "ssh",
+        address: "203.0.113.50",
+        port: 2222,
+        username: "deploy",
+        auth: "key",
+        keyName: "id_import",
+        identityId: "",
+        services: ["terminal"],
+      },
+    ],
+    knownHosts: [
+      {
+        address: "203.0.113.50",
+        port: 2222,
+        algorithm: "ssh-ed25519",
+        fingerprint: imported.fingerprint,
+      },
+    ],
+  });
+  expect(result).toEqual({
+    ok: true,
+    addedHosts: 1,
+    addedKeys: 1,
+    knownHosts: 1,
+  });
+  const data = vault.data();
+  expect(data.keys.length).toBe(1);
+  expect(data.keys[0]!.source).toBe("imported");
+  expect(data.keys[0]!.encryptedPrivateKey.startsWith("v2.vault.")).toBe(true);
+  expect(data.keys[0]!.encryptedPrivateKey).not.toContain("BEGIN OPENSSH");
+  expect(data.hosts.length).toBe(2);
+  const host = data.hosts[1]!;
+  expect(host.auth).toBe("key");
+  expect(host.keyId).toBe(data.keys[0]!.id);
+  expect(data.knownHosts[0]!.port).toBe(2222);
+
+  // Re-importing with a new fingerprint keeps the previous one for audit.
+  const second = await vault.applyImport({
+    keys: [],
+    hosts: [],
+    knownHosts: [
+      {
+        address: "203.0.113.50",
+        port: 2222,
+        algorithm: "ssh-ed25519",
+        fingerprint: "SHA256:changed",
+      },
+    ],
+  });
+  expect(second.ok).toBe(true);
+  expect(vault.data().knownHosts[0]!.fingerprint).toBe("SHA256:changed");
+  expect(vault.data().knownHosts[0]!.previousFingerprint).toBe(
+    imported.fingerprint,
+  );
+
+  // A failing host name conflict aborts the whole batch: no partial key/host.
+  const failed = await vault.applyImport({
+    keys: [
+      {
+        name: "id_second",
+        algorithm: imported.algorithm,
+        publicKey: imported.publicKey,
+        fingerprint: "SHA256:other",
+        privateKey: imported.privateKey,
+      },
+    ],
+    hosts: [
+      {
+        name: "existing",
+        group: "",
+        protocol: "ssh",
+        address: "198.51.100.9",
+        port: 22,
+        username: "",
+        auth: "password",
+        identityId: "",
+        services: ["terminal"],
+      },
+    ],
+  });
+  expect(failed).toEqual({ ok: false, error: "nameTaken" });
+  expect(vault.data().keys.length).toBe(1);
+  expect(vault.data().hosts.length).toBe(2);
+
+  const missingKey = await vault.applyImport({
+    keys: [],
+    hosts: [
+      {
+        name: "no-key",
+        group: "",
+        protocol: "ssh",
+        address: "198.51.100.10",
+        port: 22,
+        username: "",
+        auth: "key",
+        keyName: "missing",
+        identityId: "",
+        services: ["terminal"],
+      },
+    ],
+  });
+  expect(missingKey).toEqual({ ok: false, error: "keyMissing" });
+  expect(vault.data().hosts.length).toBe(2);
 });

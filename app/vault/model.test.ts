@@ -4,18 +4,23 @@ import {
   defaultKeyName,
   defaultPort,
   emptyVault,
+  filterIdentities,
   filterKeys,
   formatHostAddress,
   groupHosts,
   hostPrimaryIcon,
+  identityReferences,
   keyReferenceCount,
+  keyReferences,
   parseVault,
   relativeDay,
   serializeVault,
   uniqueCopyName,
   validateHostDraft,
+  validateIdentityDraft,
   validateKeyName,
   type HostEntry,
+  type IdentityEntry,
   type KeyEntry,
   type VaultData,
 } from "./model";
@@ -101,6 +106,7 @@ test("validateHostDraft checks names, addresses, ports, services and key refs", 
       username: "deploy",
       auth: "key",
       keyId: "k1",
+      identityId: "",
       services: ["terminal", "sftp"],
     },
   });
@@ -246,4 +252,135 @@ test("relative day labels classify today, yesterday, recent days and dates", () 
     kind: "date",
     date: "2026-09-12",
   });
+});
+
+function identity(overrides: Partial<IdentityEntry> = {}): IdentityEntry {
+  return {
+    id: "i1",
+    name: "Deploy",
+    auth: "key",
+    keyId: "k1",
+    username: "deploy",
+    port: 22,
+    ...overrides,
+  };
+}
+
+test("identities derive host auth and protect referenced keys", () => {
+  const base = host({ identityId: "" });
+  const data: VaultData = {
+    ...emptyVault(),
+    keys: [key()],
+    hosts: [base],
+    identities: [identity()],
+  };
+  const viaIdentity = validateHostDraft(
+    {
+      name: "via-id",
+      group: "",
+      protocol: "ssh",
+      address: "10.0.0.2",
+      port: 22,
+      username: "someone",
+      auth: "password",
+      keyId: "",
+      identityId: "i1",
+      services: ["terminal"],
+    },
+    data,
+  );
+  expect(viaIdentity.ok).toBe(true);
+  if (viaIdentity.ok) {
+    expect(viaIdentity.value.auth).toBe("key");
+    expect(viaIdentity.value.keyId).toBe("k1");
+    expect(viaIdentity.value.identityId).toBe("i1");
+  }
+  const missing = validateHostDraft(
+    {
+      name: "via-id",
+      group: "",
+      protocol: "ssh",
+      address: "10.0.0.2",
+      port: 22,
+      username: "",
+      auth: "password",
+      keyId: "",
+      identityId: "nope",
+      services: ["terminal"],
+    },
+    data,
+  );
+  expect(missing).toEqual({ ok: false, error: "keyMissing" });
+
+  const hostWithIdentity = host({ id: "h2", name: "bound", auth: "key", keyId: "k1", identityId: "i1" });
+  const linked: VaultData = { ...data, hosts: [hostWithIdentity] };
+  const refs = keyReferences(linked, "k1");
+  expect(refs.identities.map((item) => item.id)).toEqual(["i1"]);
+  expect(refs.hosts.map((item) => item.id)).toEqual(["h2"]);
+  expect(keyReferenceCount(linked, "k1")).toBe(2);
+  expect(identityReferences(linked, "i1").map((item) => item.id)).toEqual([
+    "h2",
+  ]);
+
+  const parsed = parseVault(serializeVault({ ...linked, identities: [identity()] }));
+  expect(parsed.identities[0]!.auth).toBe("key");
+  const missingAuth =
+    '{"version":1,"hosts":[],"keys":[],"identities":[{"id":"i1","name":"A","keyId":"","username":"","port":null}]}';
+  expect(() => parseVault(missingAuth)).toThrow("invalid identity entry");
+});
+
+test("validateIdentityDraft validates name, credential, username and port", () => {
+  const data: VaultData = { ...emptyVault(), keys: [key()] };
+  const ok = validateIdentityDraft(
+    {
+      name: " Deploy ",
+      auth: "key",
+      keyId: "k1",
+      username: " deploy ",
+      port: "",
+    },
+    data,
+  );
+  expect(ok).toEqual({
+    ok: true,
+    value: {
+      name: "Deploy",
+      auth: "key",
+      keyId: "k1",
+      username: "deploy",
+      port: null,
+    },
+  });
+  expect(
+    validateIdentityDraft(
+      { name: "A", auth: "agent", keyId: "k1", username: "", port: 2200 },
+      data,
+    ),
+  ).toEqual({
+    ok: true,
+    value: { name: "A", auth: "agent", keyId: "", username: "", port: 2200 },
+  });
+  expect(
+    validateIdentityDraft(
+      { name: "", auth: "agent", keyId: "", username: "", port: null },
+      data,
+    ),
+  ).toEqual({ ok: false, error: "name" });
+  expect(
+    validateIdentityDraft(
+      { name: "A", auth: "key", keyId: "missing", username: "", port: null },
+      data,
+    ),
+  ).toEqual({ ok: false, error: "keyMissing" });
+  expect(
+    validateIdentityDraft(
+      { name: "A", auth: "agent", keyId: "", username: "", port: "99999" },
+      data,
+    ),
+  ).toEqual({ ok: false, error: "port" });
+  expect(
+    filterIdentities([identity(), identity({ id: "i2", name: "Ops", auth: "agent" })], "ops").map(
+      (item) => item.id,
+    ),
+  ).toEqual(["i2"]);
 });

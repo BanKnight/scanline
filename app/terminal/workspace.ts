@@ -62,6 +62,7 @@ import {
   VaultController,
   type VaultPersistence,
 } from "../vault/store";
+import { NATIVE_SSH_SOURCE, type SshSource } from "../vault/sshImport";
 import { needsPasteConfirmation, pasteSummary } from "./paste";
 import { isRerunAllowed, sanitizeInlineText } from "./safeText";
 import {
@@ -308,6 +309,8 @@ export interface TerminalWorkspaceOptions {
   vault?: VaultController;
   /** Overrides the vault persistence (tests); `null` keeps it in memory. */
   vaultPersistence?: VaultPersistence | null;
+  /** Overrides the local `~/.ssh` scan source (tests). */
+  sshSource?: SshSource;
 }
 
 /** The two scopes of the host library destination (design spec §6.2). */
@@ -316,6 +319,11 @@ export type HostsTab = "hosts" | "keys";
 /** Host edit push target: `hostId: null` opens an empty new-host form. */
 export interface HostEditTarget {
   hostId: string | null;
+}
+
+/** Identity edit push target: `identityId: null` opens a new identity. */
+export interface IdentityEditTarget {
+  identityId: string | null;
 }
 
 /** The workspace holds at most this many panes (design spec §4.4). */
@@ -391,8 +399,14 @@ export class TerminalWorkspace {
   readonly keygenOpen = signal(false);
   /** Key detail push page id; "" when closed. */
   readonly keyDetail = signal("");
+  /** Host import preview push page inside the host library. */
+  readonly hostImportOpen = signal(false);
+  /** Identity edit push page (null = new identity); closed when null. */
+  readonly identityEdit = signal<IdentityEditTarget | null>(null);
   /** Local host/key vault (feature 26). */
   readonly vault: VaultController;
+  /** Local `~/.ssh` scan source for the import preview. */
+  readonly sshSource: SshSource;
   /** Font size offset from the configured size (mobile pinch zoom). */
   readonly terminalFontStep = signal(0);
   /** Key set editor push page (design spec §7.6); false when closed. */
@@ -502,6 +516,7 @@ export class TerminalWorkspace {
         : options.historyPersistence;
     this.keybarSave = options.keybarSave ?? saveKeybarConfig;
     this.configSave = options.configSave ?? saveConfigPatch;
+    this.sshSource = options.sshSource ?? NATIVE_SSH_SOURCE;
     this.vault =
       options.vault ??
       new VaultController(
@@ -545,7 +560,9 @@ export class TerminalWorkspace {
         this.keybarEditorOpen() ||
         this.hostEdit() !== null ||
         this.keygenOpen() ||
-        this.keyDetail() !== "";
+        this.keyDetail() !== "" ||
+        this.hostImportOpen() ||
+        this.identityEdit() !== null;
       this.closePushViews();
       if (view === "terminal" && hadPush) {
         this.scheduleRefocus(this.focusedPanel());
@@ -686,6 +703,8 @@ export class TerminalWorkspace {
     if (this.disposed || this.view() !== "hosts") return;
     this.keygenOpen.set(false);
     this.keyDetail.set("");
+    this.hostImportOpen.set(false);
+    this.identityEdit.set(null);
     if (this.hostEdit()?.hostId === hostId) return;
     this.hostEdit.set({ hostId });
   }
@@ -701,6 +720,8 @@ export class TerminalWorkspace {
     if (this.disposed || this.view() !== "hosts") return;
     this.keyDetail.set("");
     this.hostEdit.set(null);
+    this.hostImportOpen.set(false);
+    this.identityEdit.set(null);
     if (!this.keygenOpen()) this.keygenOpen.set(true);
   }
 
@@ -715,6 +736,8 @@ export class TerminalWorkspace {
     if (this.disposed || this.view() !== "hosts") return;
     this.keygenOpen.set(false);
     this.hostEdit.set(null);
+    this.hostImportOpen.set(false);
+    this.identityEdit.set(null);
     if (this.keyDetail() === keyId) return;
     this.keyDetail.set(keyId);
   }
@@ -725,8 +748,49 @@ export class TerminalWorkspace {
     this.keyDetail.set("");
   }
 
+  /** Pushes the host import preview page inside the host library. */
+  openHostImport() {
+    if (this.disposed || this.view() !== "hosts") return;
+    this.keygenOpen.set(false);
+    this.keyDetail.set("");
+    this.hostEdit.set(null);
+    this.identityEdit.set(null);
+    if (!this.hostImportOpen()) this.hostImportOpen.set(true);
+  }
+
+  /** Pops the host import preview page. */
+  closeHostImport() {
+    if (!this.hostImportOpen()) return;
+    this.hostImportOpen.set(false);
+  }
+
+  /** Pushes the identity edit page (null = new identity) in the key library. */
+  openIdentityEdit(identityId: string | null) {
+    if (this.disposed || this.view() !== "hosts") return;
+    this.keygenOpen.set(false);
+    this.keyDetail.set("");
+    this.hostEdit.set(null);
+    this.hostImportOpen.set(false);
+    if (this.identityEdit()?.identityId === identityId) return;
+    this.identityEdit.set({ identityId });
+  }
+
+  /** Pops the identity edit page. */
+  closeIdentityEdit() {
+    if (this.identityEdit() === null) return;
+    this.identityEdit.set(null);
+  }
+
   /** Pops the topmost host library push page; false at the library root. */
   closeHostsPush(): boolean {
+    if (this.identityEdit() !== null) {
+      this.identityEdit.set(null);
+      return true;
+    }
+    if (this.hostImportOpen()) {
+      this.hostImportOpen.set(false);
+      return true;
+    }
     if (this.keygenOpen()) {
       this.keygenOpen.set(false);
       return true;

@@ -110,6 +110,7 @@ const seededVault = JSON.stringify(
       {
         id: "i-deploy",
         name: "Deploy",
+        auth: "key",
         keyId: "k-deploy",
         username: "deploy",
         port: 22,

@@ -411,7 +411,9 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
       workspace.pasteConfirmPanel() !== "" ||
       workspace.hostEdit() !== null ||
       workspace.keygenOpen() ||
-      workspace.keyDetail() !== ""
+      workspace.keyDetail() !== "" ||
+      workspace.hostImportOpen() ||
+      workspace.identityEdit() !== null
     ) {
       return;
     }

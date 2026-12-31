@@ -625,6 +625,8 @@ request still passes the feature-20 trust gate. The surfaces follow the design a
 | Key detail actions | Public key copy swaps the button label to `Copied` for 1.6s; referenced keys keep Delete disabled with the referencing hosts/identities listed; inline rename and delete confirmation update in place | instant bindings; `copied` timer clears on unmount; confirm buttons share `Button` transitions |
 | Host edit object menu / delete confirm | ⋯ menu opens as a `Menu` popup (Connect disabled, Duplicate, Delete); Delete mounts the inline confirmation card above the form | `Menu` popup transition; instant (`If` mount/unmount); confirm buttons share `Button` transitions |
 | Mobile hosts / keys | Library uses the 52px FAB (new host / new key by tab); push pages take over the app bar title and back button (Back pops to the library, Android system back does the same); desktop push headers are hidden | instant (`If` bindings); FAB hover/active wash and press scale as other FABs; `motion-reduce:transition-none` |
+| Host import preview (feature 26 B) | Push page mounts in place; scan state swaps "Scanning ~/.ssh…" → source summary/counts and preview sections; conflict rows expand their Keep both / Merge group segmented control when not skipped; key include switches and pending-conflict warning/CTA enabled state update in place; Rescan re-runs the scan and updates counts | instant (`If`/`Each`) bindings; row/chip/button hover/active `transition-colors duration-[120ms]`; segmented option `Button` transitions; `motion-reduce:transition-none` |
+| Identity edit page (feature 26 B) | Push page mounts in place; key/agent segmented selection crossfades and the key select mounts/unmounts with the auth choice; save/delete errors, inline delete confirmation and reference list update in place | instant (`If`/`Each`) bindings; segmented/select/button transitions `duration-[120ms]`; `motion-reduce:transition-none` |
 | Desktop settings group nav | 200px left nav rows crossfade inactive (`text-ink-2`/`hover:bg-tint`) ↔ selected (`bg-tint`/`text-primary`/semibold); the right pane swaps group cards in place with the heading binding | `transition-colors duration-[120ms]` on nav rows; instant (`If`) group content; `motion-reduce:transition-none` |
 | Settings field editing (all nine groups) | Theme rows, switches, segmented controls, selects, text fields and shortcut recorder update the live app in place after `saveConfig` (`theme`/`colorScheme`/terminal/AI/`[keys]` write back to `scanline.toml`); the inline `Saving…`/`Saved` status swaps in place and clears after 1.8s; validation errors (AI, shortcut invalid/reserved/conflict, save failure) appear/disappear in place | theme row and nav-row hover/active washes `transition-colors duration-[120ms]`, theme preview block uses the theme palette; `Switch`/`Segmented`/`Select`/`ShortcutInput` share `Button` transitions (`duration-[120ms]`, `motion-reduce:transition-none`); status/error text instant (`If`) |
 
@@ -816,11 +818,23 @@ native `ShellIntegration` (no TSX `fs.write` capability).
   NSH Storage (`scanline.vault.*`, same-origin plaintext labeled as web preview storage). Private
   keys are stored only as `v2.vault.*` (AES-GCM with the machine vault key) or
   `v2.passphrase.*` (PBKDF2-SHA256 210k + AES-GCM outer layer) blobs and are never shown; RSA-4096
-  generation runs in Rust off the engine thread, ed25519/ECDSA P-256 use WebCrypto. Deferred in
-  feature 26: import from `~/.ssh`/PuTTY, identities tab, real SSH transport/connect, first-connect
-  fingerprint approval (`known_hosts`), tunnel and SFTP sessions, RDP session, quick connect, and
-  the host `Connect` action (honestly disabled in the library row and edit menu until transport
-  exists); the agent-key row is an honest disabled placeholder.
+  generation runs in Rust off the engine thread, ed25519/ECDSA P-256 use WebCrypto. Batch B adds
+  the `~/.ssh` import preview push page (`HostImportPage.tsx`: source cards for `~/.ssh` with
+  scanned host/key/known_hosts counts and honest "Not available in this build" rows for PuTTY,
+  MobaXterm and SecureCRT; new/conflict chips; per-row include switches; per-conflict Keep both /
+  Merge group segmented choice; key rows with fingerprint and import switch; encrypted/invalid
+  key errors; known_hosts count; pending-conflict warning and disabled CTA until every conflict is
+  resolved; Rescan) and the identity entry page (`IdentityPage.tsx`: name, username, port,
+  authentication key/agent, key select, referencing hosts, reference-protected delete with inline
+  confirm) plus the host edit identity select that fills credential/key/username/port. `~/.ssh`
+  reading runs in Rust (`VaultStore.scanSsh` / `readSshKey`) with no-follow, same-owner, regular
+  file and size checks; private key text is parsed in memory and reaches the vault only encrypted.
+  Deferred in feature 26 batch C: PuTTY/MobaXterm/SecureCRT detection and single-key-file import
+  (rows are honestly unavailable), real SSH transport/connect, first-connect fingerprint approval
+  and `known_hosts` verification/audit (`known_hosts` is imported into the vault but not yet used
+  for connection checks), tunnel and SFTP sessions, RDP session, quick connect, and the host
+  `Connect` action (honestly disabled in the library row and edit menu until transport exists);
+  the agent-key row is an honest disabled placeholder.
 - Block drawer chrome: no prototype token exists for a translucent drawer over the terminal or a scrim;
   the drawer uses `bg-elevated` + `sep-strong` (same elevation language as `Menu`/search), and the paste
   confirm scrim uses `token("term")` at 0.45 (the prototype's `.dim` is raw `#000` at 0.45) with no

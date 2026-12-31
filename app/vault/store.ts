@@ -11,17 +11,22 @@ import { VaultStore } from "scanline-native";
 import {
   defaultKeyName,
   emptyVault,
+  identityReferences,
   keyReferences,
   parseVault,
   serializeVault,
   uniqueCopyName,
   validateHostDraft,
+  validateIdentityDraft,
   validateKeyName,
   type AuthMethod,
   type HostEntry,
   type HostProtocol,
   type HostService,
+  type IdentityDraft,
+  type IdentityEntry,
   type KeyEntry,
+  type KnownHostEntry,
   type VaultData,
   type VaultErrorCode,
 } from "./model";
@@ -104,6 +109,14 @@ export type VaultKeyResult =
   | { ok: true; key: KeyEntry }
   | { ok: false; error: VaultErrorCode };
 
+export type VaultIdentityResult =
+  | { ok: true; identity: IdentityEntry }
+  | { ok: false; error: VaultErrorCode };
+
+export type VaultImportOpResult =
+  | VaultImportResult
+  | { ok: false; error: VaultErrorCode };
+
 export interface HostDraft {
   name: string;
   group: string;
@@ -113,7 +126,43 @@ export interface HostDraft {
   username: string;
   auth: AuthMethod;
   keyId: string;
+  identityId?: string;
   services: readonly HostService[];
+}
+
+/** A key parsed from an imported private key file, before encryption. */
+export interface ImportKeyInput {
+  name: string;
+  algorithm: SshKeyAlgorithm;
+  publicKey: string;
+  fingerprint: string;
+  privateKey: string;
+}
+
+/** A host resolved from an import preview; `keyName` links to an imported key. */
+export interface ImportHostInput extends Omit<HostDraft, "keyId"> {
+  keyName?: string;
+  keyId?: string;
+}
+
+export interface ImportKnownHostInput {
+  address: string;
+  port: number;
+  algorithm: string;
+  fingerprint: string;
+}
+
+export interface ImportApplyInput {
+  hosts: readonly ImportHostInput[];
+  keys: readonly ImportKeyInput[];
+  knownHosts?: readonly ImportKnownHostInput[];
+}
+
+export interface VaultImportResult {
+  ok: true;
+  addedHosts: number;
+  addedKeys: number;
+  knownHosts: number;
 }
 
 function errorMessage(cause: unknown): string {
@@ -236,7 +285,6 @@ export class VaultController {
         const host: HostEntry = {
           id: newId(this.idFn),
           ...validated.value,
-          identityId: "",
           lastConnectedAt: null,
           createdAt: now,
           updatedAt: now,
@@ -381,6 +429,187 @@ export class VaultController {
         ...data,
         keys: data.keys.filter((key) => key.id !== id),
       });
+    });
+  }
+
+  /** Creates or updates an identity entry (key/agent + username + port). */
+  saveIdentity(
+    id: string | null,
+    draft: IdentityDraft,
+  ): Promise<VaultIdentityResult> {
+    return this.run(async (data) => {
+      const validated = validateIdentityDraft(draft, data);
+      if (!validated.ok) return validated;
+      const value = validated.value;
+      if (
+        data.identities.some(
+          (identity) => identity.id !== id && identity.name === value.name,
+        )
+      ) {
+        return { ok: false, error: "nameTaken" as const };
+      }
+      if (id === null) {
+        const identity: IdentityEntry = {
+          id: newId(this.idFn),
+          ...value,
+        };
+        const saved = await this.commit({
+          ...data,
+          identities: [...data.identities, identity],
+        });
+        return saved.ok
+          ? { ok: true as const, identity }
+          : (saved as { ok: false; error: VaultErrorCode });
+      }
+      const existing = data.identities.find((item) => item.id === id);
+      if (existing === undefined) {
+        return { ok: false, error: "notFound" as const };
+      }
+      const identity: IdentityEntry = { ...existing, ...value };
+      const saved = await this.commit({
+        ...data,
+        identities: data.identities.map((item) =>
+          item.id === id ? identity : item,
+        ),
+      });
+      return saved.ok
+        ? { ok: true as const, identity }
+        : (saved as { ok: false; error: VaultErrorCode });
+    });
+  }
+
+  /** Deletes an identity only when no host references it. */
+  deleteIdentity(id: string): Promise<VaultOpResult> {
+    return this.run(async (data) => {
+      if (!data.identities.some((identity) => identity.id === id)) {
+        return { ok: false, error: "notFound" as const };
+      }
+      if (identityReferences(data, id).length > 0) {
+        return { ok: false, error: "referenced" as const };
+      }
+      return this.commit({
+        ...data,
+        identities: data.identities.filter((identity) => identity.id !== id),
+      });
+    });
+  }
+
+  /**
+   * Applies an import preview atomically: encrypted private keys become new
+   * key entries (deduplicated by fingerprint), hosts resolve `keyName` to the
+   * imported or existing key, and known_hosts entries merge by address+port.
+   */
+  applyImport(input: ImportApplyInput): Promise<VaultImportOpResult> {
+    return this.run(async (data) => {
+      const vaultKey = this.key;
+      if (vaultKey === null) return { ok: false, error: "storage" as const };
+      const now = this.nowFn();
+      const keys = [...data.keys];
+      const keyIdByName = new Map(keys.map((key) => [key.name, key.id]));
+      let addedKeys = 0;
+      try {
+        for (const item of input.keys) {
+          const existing = keys.find(
+            (key) => key.fingerprint === item.fingerprint,
+          );
+          if (existing !== undefined) {
+            keyIdByName.set(item.name, existing.id);
+            continue;
+          }
+          const name = item.name.trim();
+          if (!validateKeyName(name)) {
+            return { ok: false, error: "name" as const };
+          }
+          if (keys.some((key) => key.name === name)) {
+            return { ok: false, error: "nameTaken" as const };
+          }
+          const secret = await encryptSecret(item.privateKey, vaultKey, "");
+          const entry: KeyEntry = {
+            id: newId(this.idFn),
+            name,
+            algorithm: item.algorithm,
+            publicKey: item.publicKey,
+            fingerprint: item.fingerprint,
+            encryptedPrivateKey: secret.blob,
+            passphraseProtected: false,
+            source: "imported",
+            createdAt: now,
+          };
+          keys.push(entry);
+          keyIdByName.set(name, entry.id);
+          addedKeys += 1;
+        }
+      } catch (cause) {
+        console.warn(`vault import encrypt failed: ${errorMessage(cause)}`);
+        return { ok: false, error: "invalid" as const };
+      }
+      const next: VaultData = { ...data, keys };
+      const hosts = [...data.hosts];
+      for (const item of input.hosts) {
+        let keyId = item.keyId ?? "";
+        if (keyId === "" && item.keyName !== undefined && item.keyName !== "") {
+          const resolved = keyIdByName.get(item.keyName);
+          if (resolved === undefined) {
+            return { ok: false, error: "keyMissing" as const };
+          }
+          keyId = resolved;
+        }
+        const validated = validateHostDraft({ ...item, keyId }, next);
+        if (!validated.ok) return validated;
+        if (hosts.some((host) => host.name === validated.value.name)) {
+          return { ok: false, error: "nameTaken" as const };
+        }
+        hosts.push({
+          id: newId(this.idFn),
+          ...validated.value,
+          lastConnectedAt: null,
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
+      const knownHosts = [...data.knownHosts];
+      const incoming = input.knownHosts ?? [];
+      for (const item of incoming) {
+        const index = knownHosts.findIndex(
+          (entry) =>
+            entry.address === item.address && entry.port === item.port,
+        );
+        if (index >= 0) {
+          const previous = knownHosts[index]!;
+          if (previous.fingerprint !== item.fingerprint) {
+            knownHosts[index] = {
+              ...previous,
+              algorithm: item.algorithm,
+              fingerprint: item.fingerprint,
+              previousFingerprint: previous.fingerprint,
+              updatedAt: now,
+            };
+          }
+          continue;
+        }
+        knownHosts.push({
+          address: item.address,
+          port: item.port,
+          algorithm: item.algorithm,
+          fingerprint: item.fingerprint,
+          addedAt: now,
+          updatedAt: now,
+          previousFingerprint: "",
+        });
+      }
+      const saved = await this.commit({
+        ...data,
+        keys,
+        hosts,
+        knownHosts,
+      });
+      if (!saved.ok) return saved;
+      return {
+        ok: true as const,
+        addedHosts: input.hosts.length,
+        addedKeys,
+        knownHosts: incoming.length,
+      };
     });
   }
 }

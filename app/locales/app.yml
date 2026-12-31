@@ -1799,6 +1799,242 @@ hosts.vaultLoading:
 hosts.vaultFailed:
   en: "Vault unavailable"
   zh-CN: "vault 不可用"
+hosts.importHosts:
+  en: "Import hosts"
+  zh-CN: "导入主机"
+
+hosts.importTitle:
+  en: "Import connections"
+  zh-CN: "导入连接"
+
+hosts.importNote:
+  en: "Private keys are copied into the vault · never leave this machine"
+  zh-CN: "私钥复制入 vault · 不出机器"
+
+hosts.importRescan:
+  en: "Rescan"
+  zh-CN: "重新扫描"
+
+hosts.sourceSection:
+  en: "Sources"
+  zh-CN: "来源"
+
+hosts.sourceSsh:
+  en: "~/.ssh"
+  zh-CN: "~/.ssh"
+
+hosts.sourceSshSummary:
+  en: "%{hosts} hosts · %{keys} key files · %{knownHosts} known hosts"
+  zh-CN: "%{hosts} 台主机 · %{keys} 个私钥文件 · %{knownHosts} 条 known_hosts"
+
+hosts.sourceFound:
+  en: "Detected"
+  zh-CN: "已检测"
+
+hosts.sourceUnavailable:
+  en: "Not found"
+  zh-CN: "未检测到"
+
+hosts.sourceUnsupported:
+  en: "Not available in this build"
+  zh-CN: "当前版本暂不支持"
+
+hosts.sourcePutty:
+  en: "PuTTY (registry)"
+  zh-CN: "PuTTY（注册表）"
+
+hosts.sourceMobaxterm:
+  en: "MobaXterm"
+  zh-CN: "MobaXterm"
+
+hosts.sourceSecurecrt:
+  en: "SecureCRT"
+  zh-CN: "SecureCRT"
+
+hosts.importScanning:
+  en: "Scanning ~/.ssh…"
+  zh-CN: "正在扫描 ~/.ssh…"
+
+hosts.importScanFailed:
+  en: "Could not scan local SSH files."
+  zh-CN: "无法扫描本机 SSH 文件。"
+
+hosts.previewSection:
+  en: "Preview"
+  zh-CN: "预览"
+
+hosts.importNewChip:
+  en: "%{count} new"
+  zh-CN: "新增 %{count}"
+
+hosts.importConflictChip:
+  en: "%{count} conflicts"
+  zh-CN: "冲突 %{count}"
+
+hosts.importConflictChipShort:
+  en: "Conflict"
+  zh-CN: "冲突"
+
+hosts.importSkippedChip:
+  en: "Skipped"
+  zh-CN: "已跳过"
+
+hosts.importHostsEmpty:
+  en: "No hosts found in ~/.ssh/config."
+  zh-CN: "~/.ssh/config 中没有可导入的主机。"
+
+hosts.importSelectHost:
+  en: "Include %{name}"
+  zh-CN: "导入 %{name}"
+
+hosts.importConflictTitle:
+  en: "Conflicts with existing host %{name}"
+  zh-CN: "与现有主机 %{name} 冲突"
+
+hosts.importKeepBoth:
+  en: "Keep both"
+  zh-CN: "保留两者"
+
+hosts.importMergeGroup:
+  en: "Merge group"
+  zh-CN: "合并分组"
+
+hosts.importKeysSection:
+  en: "Private keys"
+  zh-CN: "私钥"
+
+hosts.importKeyAlready:
+  en: "Already in vault"
+  zh-CN: "已在 vault"
+
+hosts.importKnownHosts:
+  en: "%{count} known_hosts entries will be saved"
+  zh-CN: "将保存 %{count} 条 known_hosts"
+
+hosts.importNoSource:
+  en: "No local SSH files to import on this device."
+  zh-CN: "本机没有可导入的 SSH 文件。"
+
+hosts.importPending:
+  en: "Resolve %{count} conflicts before importing"
+  zh-CN: "请先处理 %{count} 处冲突再导入"
+
+hosts.importCta:
+  en: "Import selected (%{hosts} hosts · %{keys} keys)"
+  zh-CN: "导入所选（%{hosts} 台主机 · %{keys} 把私钥）"
+
+hosts.importErrEncrypted:
+  en: "encrypted private key; remove its passphrase and retry"
+  zh-CN: "私钥已加密；去除口令后重试"
+
+hosts.importErrUnsupported:
+  en: "unsupported key format"
+  zh-CN: "不支持的密钥格式"
+
+hosts.importErrInvalid:
+  en: "unreadable private key"
+  zh-CN: "无法解析私钥"
+
+hosts.identitiesSection:
+  en: "Identities"
+  zh-CN: "身份条目"
+
+hosts.newIdentity:
+  en: "New identity"
+  zh-CN: "新建身份"
+
+hosts.newIdentityTitle:
+  en: "New identity"
+  zh-CN: "新建身份"
+
+hosts.identityTitle:
+  en: "Identity · %{name}"
+  zh-CN: "身份 · %{name}"
+
+hosts.identitySection:
+  en: "Identity template"
+  zh-CN: "身份模板"
+
+hosts.identityName:
+  en: "Name"
+  zh-CN: "名称"
+
+hosts.identityNamePlaceholder:
+  en: "e.g. Deploy"
+  zh-CN: "例如：部署账号"
+
+hosts.identityUsername:
+  en: "Username"
+  zh-CN: "用户名"
+
+hosts.identityPort:
+  en: "Port (optional)"
+  zh-CN: "端口（可选）"
+
+hosts.identityPortDesc:
+  en: "Leave empty to use the host's port"
+  zh-CN: "留空则使用主机端口"
+
+hosts.identityAuth:
+  en: "Credential"
+  zh-CN: "凭据"
+
+hosts.identityAuthKey:
+  en: "Key"
+  zh-CN: "密钥"
+
+hosts.identityAuthAgent:
+  en: "Agent"
+  zh-CN: "agent"
+
+hosts.identityKeyPick:
+  en: "Key"
+  zh-CN: "密钥"
+
+hosts.identityEmptyBody:
+  en: "Combine a key or agent with a username and port to reuse across hosts."
+  zh-CN: "将密钥或 agent 与用户名、端口组合，供多台主机复用。"
+
+hosts.noIdentityResults:
+  en: "No identities match your search"
+  zh-CN: "没有匹配的身份条目"
+
+hosts.identityRefs:
+  en: "%{count} hosts"
+  zh-CN: "%{count} 台主机"
+
+hosts.identityApplied:
+  en: "Fills credential, username and port from this identity"
+  zh-CN: "自动填入该身份的凭据、用户名与端口"
+
+hosts.identitySelect:
+  en: "Identity"
+  zh-CN: "身份模板"
+
+hosts.identitySelectDesc:
+  en: "Optional; pick a saved identity to fill the fields below"
+  zh-CN: "可选；选择已保存的身份以填入下方字段"
+
+hosts.identityNone:
+  en: "No identity"
+  zh-CN: "不使用身份"
+
+hosts.saveIdentity:
+  en: "Save identity"
+  zh-CN: "保存身份"
+
+hosts.deleteIdentity:
+  en: "Delete identity"
+  zh-CN: "删除身份"
+
+hosts.deleteIdentityConfirm:
+  en: "Delete identity \"%{name}\"?"
+  zh-CN: "删除身份“%{name}”？"
+
+hosts.identityInUse:
+  en: "In use by %{names}; remove those references first"
+  zh-CN: "正被 %{names} 引用，请先解除引用"
+
 settings.title:
   en: Settings
   zh-CN: 设置

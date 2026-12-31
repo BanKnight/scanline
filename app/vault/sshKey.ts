@@ -303,6 +303,104 @@ export async function generateSshKey(
   };
 }
 
+export interface ImportedSshKey {
+  algorithm: SshKeyAlgorithm;
+  publicKey: string;
+  fingerprint: string;
+}
+
+/**
+ * Reads metadata from an unencrypted OpenSSH private key (`openssh-key-v1`
+ * with `ciphername = "none"`). Encrypted private keys and unknown algorithms
+ * are rejected instead of being imported in a half-usable state.
+ */
+export async function importSshPrivateKey(
+  text: string,
+): Promise<ImportedSshKey> {
+  const begin = "-----BEGIN OPENSSH PRIVATE KEY-----";
+  const end = "-----END OPENSSH PRIVATE KEY-----";
+  const start = text.indexOf(begin);
+  const finish = text.indexOf(end, start);
+  if (start < 0 || finish < 0) {
+    throw new Error("unsupported private key format");
+  }
+  const body = text
+    .slice(start + begin.length, finish)
+    .replace(/\s+/g, "");
+  let encoded: Uint8Array;
+  try {
+    encoded = fromBase64(body);
+  } catch {
+    throw new Error("invalid private key encoding");
+  }
+  const magic = encoder.encode(OPENSSH_MAGIC);
+  if (encoded.length < magic.length + 8) {
+    throw new Error("invalid private key encoding");
+  }
+  for (let i = 0; i < magic.length; i += 1) {
+    if (encoded[i] !== magic[i]) {
+      throw new Error("unsupported private key format");
+    }
+  }
+  let offset = magic.length;
+  const readString = (): Uint8Array => {
+    if (offset + 4 > encoded.length) {
+      throw new Error("invalid private key encoding");
+    }
+    const length =
+      (encoded[offset]! << 24) |
+      (encoded[offset + 1]! << 16) |
+      (encoded[offset + 2]! << 8) |
+      encoded[offset + 3]!;
+    offset += 4;
+    if (length >>> 0 > encoded.length - offset) {
+      throw new Error("invalid private key encoding");
+    }
+    const value = encoded.slice(offset, offset + length);
+    offset += length;
+    return value;
+  };
+  const decoder = new TextDecoder();
+  const cipher = decoder.decode(readString());
+  const kdf = decoder.decode(readString());
+  readString(); // kdfoptions
+  if (cipher !== "none" || kdf !== "none") {
+    throw new Error("encrypted private key not supported");
+  }
+  if (offset + 4 > encoded.length) {
+    throw new Error("invalid private key encoding");
+  }
+  const nkeys =
+    (encoded[offset]! << 24) |
+    (encoded[offset + 1]! << 16) |
+    (encoded[offset + 2]! << 8) |
+    encoded[offset + 3]!;
+  offset += 4;
+  if (nkeys !== 1) {
+    throw new Error("unsupported private key format");
+  }
+  const blob = readString();
+  if (blob.length < 8) {
+    throw new Error("invalid private key encoding");
+  }
+  const typeLength =
+    (blob[0]! << 24) | (blob[1]! << 16) | (blob[2]! << 8) | blob[3]!;
+  if (typeLength > blob.length - 4) {
+    throw new Error("invalid private key encoding");
+  }
+  const keyType = decoder.decode(blob.slice(4, 4 + typeLength));
+  let algorithm: SshKeyAlgorithm;
+  if (keyType === "ssh-ed25519") algorithm = "ed25519";
+  else if (keyType === "ecdsa-sha2-nistp256") algorithm = "ecdsa-p256";
+  else if (keyType === "ssh-rsa") algorithm = "rsa-4096";
+  else throw new Error("unsupported key type");
+  return {
+    algorithm,
+    publicKey: `${keyType} ${toBase64(blob)}`,
+    fingerprint: await fingerprintForBlob(blob),
+  };
+}
+
 export interface EncryptedSecret {
   /** `v2.vault.<iv>.<ciphertext>` or `v2.passphrase.<salt>.<iv>.<ciphertext>` */
   blob: string;

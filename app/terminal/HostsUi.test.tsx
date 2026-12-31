@@ -19,7 +19,25 @@ interface FixtureHost {
   username: string;
   auth: string;
   keyId: string;
+  identityId: string;
   services: string[];
+}
+
+interface FixtureIdentity {
+  id: string;
+  name: string;
+  auth: string;
+  keyId: string;
+  username: string;
+  port: number | null;
+}
+
+interface FixtureKnownHost {
+  address: string;
+  port: number;
+  algorithm: string;
+  fingerprint: string;
+  previousFingerprint: string;
 }
 
 interface FixtureKey {
@@ -30,6 +48,7 @@ interface FixtureKey {
   fingerprint: string;
   passphraseProtected: boolean;
   encryptedPrivateKey: string;
+  source: string;
 }
 
 interface FixtureState {
@@ -38,6 +57,8 @@ interface FixtureState {
   persisted: boolean;
   hosts: FixtureHost[];
   keys: FixtureKey[];
+  identities: FixtureIdentity[];
+  knownHosts: FixtureKnownHost[];
 }
 
 function vaultState(app: Awaited<ReturnType<typeof open>>): FixtureState {
@@ -359,6 +380,19 @@ test("mobile host library uses FAB and app bar back for pushes", async () => {
   await app.press("id:mobile-appbar-back");
   await app.waitUntil(() => app.shows("id:hosts-library"), { timeout: 5000 });
 
+  // The import preview is reachable from the mobile header and pops back.
+  await app.press("id:hosts-import");
+  await app.waitUntil(() => app.shows("id:host-import-view"), { timeout: 5000 });
+  expect(app.texts("id:mobile-appbar-title").join("")).toBe(
+    "Import connections",
+  );
+  expect(app.texts("id:mobile-appbar-back").join("")).toContain("Hosts");
+  await app.waitUntil(() => app.shows("id:host-import-row-0"), {
+    timeout: 5000,
+  });
+  await app.press("id:mobile-appbar-back");
+  await app.waitUntil(() => app.shows("id:hosts-library"), { timeout: 5000 });
+
   await app.press("id:hosts-tab-keys");
   await app.waitUntil(() => app.shows("id:hosts-keys-empty"), {
     timeout: 5000,
@@ -376,4 +410,223 @@ test("mobile host library uses FAB and app bar back for pushes", async () => {
   await app.waitUntil(() => app.shows("id:keygen-view"), { timeout: 5000 });
   await app.back();
   await app.waitUntil(() => app.shows("id:hosts-library"), { timeout: 5000 });
+});
+
+test("import preview resolves conflicts and imports hosts, keys and known_hosts", async () => {
+  const app = await openHosts("./HostsFixture.tsx", DESKTOP);
+  await app.waitUntil(() => app.shows("id:hosts-empty"), { timeout: 5000 });
+
+  // Seed an existing host that conflicts by name with ~/.ssh/config.
+  await app.press("id:hosts-empty-cta");
+  await app.waitUntil(() => app.shows("id:host-edit-view"), { timeout: 5000 });
+  await app.type("id:host-name", "existing-conflict");
+  await app.type("id:host-address", "198.51.100.7");
+  await app.press("id:host-save");
+  await app.waitUntil(() => app.shows("id:hosts-library"), { timeout: 5000 });
+  await app.waitUntil(() => vaultState(app).hosts.length === 1, {
+    timeout: 5000,
+  });
+
+  await app.press("id:hosts-import");
+  await app.waitUntil(() => app.shows("id:host-import-view"), {
+    timeout: 5000,
+  });
+  expect(app.texts("id:host-import-title").join("")).toBe("Import connections");
+  await app.waitUntil(
+    () =>
+      app
+        .texts("id:host-import-source-summary")
+        .join("")
+        .includes("3 hosts"),
+    { timeout: 5000 },
+  );
+  expect(
+    app.texts("id:host-import-source-summary").join(""),
+  ).toContain("1 key files");
+  expect(
+    app.texts("id:host-import-source-summary").join(""),
+  ).toContain("1 known hosts");
+  expect(app.texts("id:host-import-new-chip").join("")).toBe("2 new");
+  expect(app.texts("id:host-import-conflict-chip").join("")).toBe("1 conflicts");
+  expect(app.texts("id:host-import-name-0").join("")).toBe("web-import");
+  expect(app.texts("id:host-import-address-0").join("")).toBe(
+    "203.0.113.50:2222 · deploy",
+  );
+  expect(app.shows("id:host-import-row-1")).toBe(true);
+  expect(app.shows("id:host-import-key-error-id_locked")).toBe(true);
+  expect(app.texts("id:host-import-known-hosts").join("")).toContain("1 known_hosts");
+
+  // The unresolved conflict keeps the import CTA disabled.
+  expect(app.shows("id:host-import-pending")).toBe(true);
+  expect(app.accessibility("id:host-import-cta")?.disabled).toBe(true);
+
+  // Choosing "keep both" adds a unique suffix; skipping a row drops it.
+  await app.press("id:host-import-keep-both-1");
+  await app.waitUntil(() => !app.shows("id:host-import-pending"), {
+    timeout: 5000,
+  });
+  expect(app.accessibility("id:host-import-cta")?.disabled).toBe(false);
+  await app.press("id:host-import-include-2");
+  await app.waitUntil(
+    () => app.texts("id:host-import-cta").join("").includes("2 hosts"),
+    { timeout: 5000 },
+  );
+  expect(app.texts("id:host-import-cta").join("")).toContain("1 keys");
+  await app.press("id:host-import-cta");
+  await app.waitUntil(() => app.shows("id:hosts-library"), { timeout: 5000 });
+  await app.waitUntil(() => vaultState(app).hosts.length === 3, {
+    timeout: 5000,
+  });
+  const state = vaultState(app);
+  expect(state.hosts.map((host) => host.name)).toEqual([
+    "existing-conflict",
+    "web-import",
+    "existing-conflict copy",
+  ]);
+  expect(state.keys.length).toBe(1);
+  const key = state.keys[0]!;
+  expect(key.name).toBe("id_import");
+  expect(key.source).toBe("imported");
+  expect(key.encryptedPrivateKey.startsWith("v2.vault.")).toBe(true);
+  expect(key.encryptedPrivateKey).not.toContain("OPENSSH");
+  const imported = state.hosts[1]!;
+  expect(imported.auth).toBe("key");
+  expect(imported.keyId).toBe(key.id);
+  expect(imported.username).toBe("deploy");
+  expect(imported.port).toBe(2222);
+  expect(state.knownHosts.length).toBe(1);
+  expect(state.knownHosts[0]!.address).toBe("203.0.113.50");
+  expect(state.knownHosts[0]!.port).toBe(2222);
+  expect(state.knownHosts[0]!.algorithm).toBe("ssh-ed25519");
+
+  // Esc from the import page returns to the library.
+  await app.press("id:hosts-plus-menu");
+  await app.waitUntil(() => app.shows("id:hosts-menu-import-hosts"), {
+    timeout: 5000,
+  });
+  expect(app.accessibility("id:hosts-menu-import-hosts")?.disabled).toBe(false);
+  await app.press("id:hosts-menu-import-hosts");
+  await app.waitUntil(() => app.shows("id:host-import-view"), {
+    timeout: 5000,
+  });
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => app.shows("id:hosts-library"), {
+    timeout: 5000,
+  });
+});
+
+test("identities save in the key library and bind host connection fields", async () => {
+  const app = await openHosts("./HostsFixture.tsx", DESKTOP);
+  await app.press("id:hosts-tab-keys");
+  await app.waitUntil(() => app.shows("id:hosts-keys-empty"), {
+    timeout: 5000,
+  });
+  expect(app.shows("id:hosts-identities-empty")).toBe(true);
+
+  // Generate a key so the identity can reference it.
+  await app.press("id:hosts-keys-empty-cta");
+  await app.waitUntil(() => app.shows("id:keygen-view"), { timeout: 5000 });
+  await app.press("id:keygen-generate");
+  await app.waitUntil(() => app.shows("id:keygen-saved"), { timeout: 20000 });
+  await app.press("id:keygen-done");
+  await app.waitUntil(() => app.shows("id:hosts-library"), { timeout: 5000 });
+  await app.waitUntil(() => vaultState(app).keys.length === 1, {
+    timeout: 5000,
+  });
+  const key = vaultState(app).keys[0]!;
+
+  await app.press("id:hosts-new-identity");
+  await app.waitUntil(() => app.shows("id:identity-view"), { timeout: 5000 });
+  expect(app.texts("id:identity-edit-title").join("")).toBe("New identity");
+  await app.type("id:identity-name", "Deploy");
+  await app.type("id:identity-username", "deploy");
+  await app.type("id:identity-port", "2222");
+  await app.press("id:identity-save");
+  await app.waitUntil(() => app.shows("id:hosts-library"), { timeout: 5000 });
+  await app.waitUntil(() => vaultState(app).identities.length === 1, {
+    timeout: 5000,
+  });
+  const identity = vaultState(app).identities[0]!;
+  expect(identity.name).toBe("Deploy");
+  expect(identity.auth).toBe("key");
+  expect(identity.keyId).toBe(key.id);
+  expect(identity.username).toBe("deploy");
+  expect(identity.port).toBe(2222);
+  expect(app.texts(`id:identity-row-meta-${identity.id}`).join("")).toBe(
+    "Key · deploy · 2222",
+  );
+
+  // A host can pick the identity to fill credential, username and port.
+  await app.press("id:hosts-tab-hosts");
+  await app.waitUntil(() => app.shows("id:hosts-empty-cta"), {
+    timeout: 5000,
+  });
+  await app.press("id:hosts-empty-cta");
+  await app.waitUntil(() => app.shows("id:host-edit-view"), { timeout: 5000 });
+  await app.type("id:host-name", "via-identity");
+  await app.type("id:host-address", "10.44.0.7");
+  await app.press("id:host-identity-select");
+  await app.waitUntil(() => app.shows("label:Deploy"), { timeout: 5000 });
+  await app.press("label:Deploy");
+  await app.press("id:host-save");
+  await app.waitUntil(() => app.shows("id:hosts-library"), { timeout: 5000 });
+  await app.waitUntil(() => vaultState(app).hosts.length === 1, {
+    timeout: 5000,
+  });
+  let host = vaultState(app).hosts[0]!;
+  expect(host.auth).toBe("key");
+  expect(host.keyId).toBe(key.id);
+  expect(host.identityId).toBe(identity.id);
+  expect(host.username).toBe("deploy");
+  expect(host.port).toBe(2222);
+
+  // Referenced identities cannot be deleted; unlinking the host unblocks it.
+  await app.press("id:hosts-tab-keys");
+  await app.waitUntil(() => app.shows(`id:identity-row-${identity.id}`), {
+    timeout: 5000,
+  });
+  expect(
+    app.texts(`id:identity-row-refs-${identity.id}`).join(""),
+  ).toBe("1 hosts");
+  await app.press(`id:identity-row-${identity.id}`);
+  await app.waitUntil(() => app.shows("id:identity-view"), { timeout: 5000 });
+  expect(app.texts("id:identity-reference-names").join("")).toBe(
+    "via-identity",
+  );
+  expect(app.accessibility("id:identity-delete")?.disabled).toBe(true);
+
+  await app.press("id:identity-edit-back");
+  await app.waitUntil(() => app.shows("id:hosts-library"), { timeout: 5000 });
+  await app.press("id:hosts-tab-hosts");
+  await app.waitUntil(() => app.shows(`id:host-open-${host.id}`), {
+    timeout: 5000,
+  });
+  await app.press(`id:host-open-${host.id}`);
+  await app.waitUntil(() => app.shows("id:host-edit-view"), { timeout: 5000 });
+  await app.press("id:host-identity-select");
+  await app.waitUntil(() => app.shows("label:No identity"), { timeout: 5000 });
+  await app.press("label:No identity");
+  await app.press("id:host-save");
+  await app.waitUntil(() => app.shows("id:hosts-library"), { timeout: 5000 });
+  await app.waitUntil(() => vaultState(app).hosts[0]?.identityId === "", {
+    timeout: 5000,
+  });
+  host = vaultState(app).hosts[0]!;
+  expect(host.identityId).toBe("");
+
+  await app.press("id:hosts-tab-keys");
+  await app.press(`id:identity-row-${identity.id}`);
+  await app.waitUntil(() => app.shows("id:identity-view"), { timeout: 5000 });
+  await app.waitUntil(() => app.accessibility("id:identity-delete")?.disabled === false, {
+    timeout: 5000,
+  });
+  await app.press("id:identity-delete");
+  await app.waitUntil(() => app.shows("id:identity-delete-confirm"), {
+    timeout: 5000,
+  });
+  await app.press("id:identity-delete-confirm-button");
+  await app.waitUntil(() => app.shows("id:hosts-library"), { timeout: 5000 });
+  await app.waitUntil(() => vaultState(app).identities.length === 0, {
+    timeout: 5000,
+  });
 });
