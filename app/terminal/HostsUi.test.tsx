@@ -398,16 +398,38 @@ test("mobile host library uses FAB and app bar back for pushes", async () => {
   await app.waitUntil(() => app.shows("id:hosts-keys-empty"), {
     timeout: 5000,
   });
-  expect(app.accessibility("id:hosts-fab")?.label).toBe("New key");
+  expect(app.accessibility("id:hosts-fab")?.label).toBe("Add");
   await app.press("id:hosts-fab");
+  await app.waitUntil(() => app.shows("id:hosts-mobile-menu-generate-key"), {
+    timeout: 5000,
+  });
+  expect(
+    app.accessibility("id:hosts-mobile-menu-agent-key")?.disabled,
+  ).toBe(true);
+  await app.press("id:hosts-mobile-menu-generate-key");
   await app.waitUntil(() => app.shows("id:keygen-view"), { timeout: 5000 });
   expect(app.texts("id:mobile-appbar-title").join("")).toBe("Generate key");
   expect(app.texts("id:mobile-appbar-back").join("")).toContain("Keys");
   await app.press("id:mobile-appbar-back");
   await app.waitUntil(() => app.shows("id:hosts-library"), { timeout: 5000 });
 
+  // The same FAB menu reaches the single-key-file import page.
+  await app.press("id:hosts-fab");
+  await app.waitUntil(() => app.shows("id:hosts-mobile-menu-import-key"), {
+    timeout: 5000,
+  });
+  await app.press("id:hosts-mobile-menu-import-key");
+  await app.waitUntil(() => app.shows("id:import-key-view"), { timeout: 5000 });
+  expect(app.texts("id:mobile-appbar-title").join("")).toBe("Import key");
+  await app.press("id:mobile-appbar-back");
+  await app.waitUntil(() => app.shows("id:hosts-library"), { timeout: 5000 });
+
   // Android system back also pops the generation push page.
   await app.press("id:hosts-fab");
+  await app.waitUntil(() => app.shows("id:hosts-mobile-menu-generate-key"), {
+    timeout: 5000,
+  });
+  await app.press("id:hosts-mobile-menu-generate-key");
   await app.waitUntil(() => app.shows("id:keygen-view"), { timeout: 5000 });
   await app.back();
   await app.waitUntil(() => app.shows("id:hosts-library"), { timeout: 5000 });

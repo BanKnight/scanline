@@ -609,19 +609,57 @@ function HostsLibrary(props: HostsLibraryProps) {
       </Scroll>
 
       <If when={mobile && ready() && loadError().length === 0}>
-        <BaseButton
-          accessibilityLabel={
-            tab() === "hosts" ? t("hosts.newHost") : t("hosts.newKey")
-          }
-          onPress={() => {
-            if (tab() === "hosts") workspace.openHostEdit(null);
-            else workspace.openKeygen();
-          }}
-          testID="hosts-fab"
-          class="absolute right-4 bottom-4 size-(--fab-size) items-center justify-center rounded-(--r-capsule) bg-primary hover:opacity-90 active:scale-95 transition-[opacity,transform] duration-[120ms] focus-visible:ring-2 focus-visible:ring-primary motion-reduce:transition-none motion-reduce:active:scale-100"
-        >
-          <Icon name="plus" size={20} tone="on-accent" />
-        </BaseButton>
+        <If when={tab() === "hosts"}>
+          <BaseButton
+            accessibilityLabel={t("hosts.newHost")}
+            onPress={() => workspace.openHostEdit(null)}
+            testID="hosts-fab"
+            class="absolute right-4 bottom-4 size-(--fab-size) items-center justify-center rounded-(--r-capsule) bg-primary hover:opacity-90 active:scale-95 transition-[opacity,transform] duration-[120ms] focus-visible:ring-2 focus-visible:ring-primary motion-reduce:transition-none motion-reduce:active:scale-100"
+          >
+            <Icon name="plus" size={20} tone="on-accent" />
+          </BaseButton>
+        </If>
+        <If when={tab() === "keys"}>
+          <Menu
+            trigger={
+              <View
+                accessibilityLabel={t("hosts.addMenu")}
+                testID="hosts-fab"
+                class="absolute right-4 bottom-4 size-(--fab-size) items-center justify-center rounded-(--r-capsule) bg-primary hover:opacity-90 active:scale-95 transition-[opacity,transform] duration-[120ms] focus-visible:ring-2 focus-visible:ring-primary motion-reduce:transition-none motion-reduce:active:scale-100"
+              >
+                <Icon name="plus" size={20} tone="on-accent" />
+              </View>
+            }
+            placement="top"
+            align="end"
+          >
+            <MenuItem
+              icon="key"
+              label={t("hosts.generatedKey")}
+              shortcut="Ed25519"
+              testID="hosts-mobile-menu-generate-key"
+              onSelect={() => workspace.openKeygen()}
+            />
+            <MenuItem
+              icon="folder"
+              label={t("hosts.importKey")}
+              testID="hosts-mobile-menu-import-key"
+              onSelect={() => workspace.openImportKey()}
+            />
+            <MenuItem
+              icon="key"
+              label={t("hosts.newIdentity")}
+              testID="hosts-mobile-menu-new-identity"
+              onSelect={() => workspace.openIdentityEdit(null)}
+            />
+            <MenuItem
+              icon="server"
+              label={t("hosts.agentKeySoon")}
+              disabled
+              testID="hosts-mobile-menu-agent-key"
+            />
+          </Menu>
+        </If>
       </If>
     </View>
   );

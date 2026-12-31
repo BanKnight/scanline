@@ -3,6 +3,12 @@
 > 项目变更 / 交付 / 规则进化的**唯一流水账**（倒序追加）。
 > 当前状态快照见 [STATUS.md](STATUS.md)；待办见 [gtd/next-actions.md](gtd/next-actions.md)；会话交接见 [handoff/current.md](handoff/current.md)。
 
+## 2026-12-31 — 📱 特性 26 批 D 次片（移动端密钥库 FAB 三源菜单）
+
+- **移动端密钥库 FAB**：`terminal/HostsView.tsx` 的移动端 FAB 按 tab 分流——Hosts 仍直接打开新建主机 push 页；Keys 打开 `Menu`（`placement="top" align="end"`）：生成新密钥 / 导入密钥文件 / 新建身份 / agent key 禁用占位，镜像桌面 `＋` 密钥菜单（设计规格 §6.2：移动 FAB = 新建主机/导入密钥；`sessions-hosts-keys.html` 三源菜单），使单密钥文件导入在手机端可达。
+- **测试 / 文档**：`terminal/HostsUi.test.tsx` 移动端用例覆盖 FAB 菜单（label `Add`、agent key 禁用）、生成密钥与导入密钥两条 push 路径及 Android 系统返回；`app/DESIGN.md` 更新 `Mobile hosts / keys` motion inventory。
+- **验证**：`nsh check` 通过；`nsh build` 通过（1.0 MB js / 2.9 MB bytecode / 35 assets）；全量 `nsh test` **352 项（351 通过 + 0 失败 + 1 跳过）**。
+
 ## 2026-12-31 — 🔐 特性 26 主机库/密钥库 批 D 首片（删除主机清理 known_hosts + 单密钥文件导入）+ 共享依赖缓存清理
 
 - **删除主机联动清理 known_hosts**：`vault/knownHosts.ts` 新增 `pruneUnusedKnownHosts(hosts, knownHosts)`（按 `normalizeHostAddress` 地址 + 端口保留仍被剩余主机引用的记录）；`vault/store.ts` `deleteHost` 过滤主机后同步裁剪 `knownHosts` 并单次提交；`knownHosts.test.ts` 新增 1 项、`store.test.ts` 新增 1 项（共享保留/独占清理/归一化）。
