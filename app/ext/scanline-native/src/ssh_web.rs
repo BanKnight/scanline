@@ -1,0 +1,89 @@
+//! Web stub for the native SSH client class: keeps the same exported API so
+//! the web target compiles and TSX can degrade with a clear error. Remote
+//! sessions on the web need a WebSocket/SSH bridge that is not wired yet.
+
+use nsh_core::prelude::*;
+
+/// A remote SSH session owned by the native side.
+#[class]
+pub struct SshClient;
+
+#[class]
+impl SshClient {
+    /// Creates an idle SSH client.
+    pub fn new() -> Self {
+        SshClient
+    }
+
+    /// Opens TCP + SSH key exchange to `host:port` and resolves with the
+    /// server host key as JSON `{"algorithm":"...","fingerprint":"SHA256:..."}`.
+    pub async fn connect(this: Instance<Self>, host: String, port: u32) -> Result<String, String> {
+        let _ = (this, host, port);
+        Err("SSH is not available on this platform".to_owned())
+    }
+
+    /// Accepts or rejects the server host key presented by [`SshClient::connect`].
+    pub async fn decide_host_key(this: Instance<Self>, accept: bool) -> Result<bool, String> {
+        let _ = (this, accept);
+        Err("SSH is not available on this platform".to_owned())
+    }
+
+    /// Authenticates with an OpenSSH private key.
+    pub async fn authenticate_key(
+        this: Instance<Self>,
+        user: String,
+        secret: String,
+    ) -> Result<(), String> {
+        let _ = (this, user, secret);
+        Err("SSH is not available on this platform".to_owned())
+    }
+
+    /// Authenticates with a password.
+    pub async fn authenticate_password(
+        this: Instance<Self>,
+        user: String,
+        password: String,
+    ) -> Result<(), String> {
+        let _ = (this, user, password);
+        Err("SSH is not available on this platform".to_owned())
+    }
+
+    /// Opens a session channel with a PTY sized `cols` x `rows` and a login shell.
+    pub async fn open_shell(
+        this: Instance<Self>,
+        cols: u32,
+        rows: u32,
+        term: String,
+    ) -> Result<(), String> {
+        let _ = (this, cols, rows, term);
+        Err("SSH is not available on this platform".to_owned())
+    }
+
+    /// Waits for the next output chunk; an empty array once the stream ended.
+    pub async fn next_output(this: Instance<Self>) -> Result<Vec<u8>, String> {
+        let _ = this;
+        Ok(Vec::new())
+    }
+
+    /// Waits for the remote shell to exit; resolves with its exit status, or
+    /// `null` if the session closed first.
+    pub async fn wait_exit(this: Instance<Self>) -> Result<Option<i32>, String> {
+        let _ = this;
+        Ok(None)
+    }
+
+    /// Queues `data` for the SSH channel writer without blocking.
+    pub fn write(&mut self, data: Vec<u8>) -> Result<(), String> {
+        let _ = data;
+        Err("SSH is not available on this platform".to_owned())
+    }
+
+    /// Resizes the remote PTY to `cols` x `rows`.
+    pub fn resize(&mut self, cols: u32, rows: u32) -> Result<(), String> {
+        let _ = (cols, rows);
+        Err("SSH is not available on this platform".to_owned())
+    }
+
+    /// Closes the SSH session. Safe to call more than once.
+    pub fn close(&mut self) {}
+}

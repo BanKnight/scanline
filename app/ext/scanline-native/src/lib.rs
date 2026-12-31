@@ -10,6 +10,13 @@ mod pty;
 #[path = "pty_web.rs"]
 mod pty;
 mod shell;
+#[cfg(not(target_arch = "wasm32"))]
+mod ssh;
+#[cfg(target_arch = "wasm32")]
+#[path = "ssh_web.rs"]
+mod ssh;
+#[cfg(not(target_arch = "wasm32"))]
+mod stream;
 mod trust;
 mod vault;
 
@@ -17,6 +24,7 @@ use nsh_core::prelude::*;
 
 use crate::pty::Pty;
 use crate::shell::ShellIntegration;
+use crate::ssh::SshClient;
 use crate::trust::TrustStore;
 use crate::vault::VaultStore;
 
@@ -25,6 +33,7 @@ use crate::vault::VaultStore;
 fn native(registry: &mut Registry) {
     registry.class::<Pty>();
     registry.class::<ShellIntegration>();
+    registry.class::<SshClient>();
     registry.class::<TrustStore>();
     registry.class::<VaultStore>();
 }

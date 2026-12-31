@@ -1,6 +1,6 @@
 import { platform } from "nsh";
 import { t } from "nsh/i18n";
-import { Pty } from "scanline-native";
+import { Pty, SshClient } from "scanline-native";
 
 /**
  * The byte/session side of a terminal session. Desktop builds wrap the native
@@ -15,6 +15,13 @@ export interface TerminalTransport {
     cols: number,
     rows: number,
   ): number;
+  /**
+   * Starts an already-connected remote shell sized `cols` x `rows`; returns
+   * the reported pid (0 for remote sessions). Present only on transports
+   * backed by a connected SSH client, which replaces `spawn` in
+   * `TerminalSession.start`.
+   */
+  startRemote?(cols: number, rows: number): Promise<number>;
   nextOutput(): Promise<Uint8Array>;
   waitExit(): Promise<number | null>;
   write(data: Uint8Array): void;
@@ -64,6 +71,60 @@ export class PtyTransport implements TerminalTransport {
 
   shellInForeground(fresh: boolean): boolean {
     return this.pty.shellInForeground(fresh);
+  }
+}
+
+/**
+ * Transport for a connected SSH client (feature 26). The workspace performs
+ * key exchange, host-key approval and authentication through the same
+ * `SshClient`, then hands it to a new terminal session; `startRemote` opens
+ * the shell channel once the pane knows its size.
+ */
+export class SshTransport implements TerminalTransport {
+  constructor(
+    private readonly client: SshClient,
+    private readonly term = "xterm-256color",
+  ) {}
+
+  spawn(
+    _program: string,
+    _args: string[],
+    _env: Record<string, string>,
+    _cols: number,
+    _rows: number,
+  ): number {
+    throw new Error(t("terminal.remoteOnly"));
+  }
+
+  async startRemote(cols: number, rows: number): Promise<number> {
+    await this.client.openShell(cols, rows, this.term);
+    return 0;
+  }
+
+  nextOutput(): Promise<Uint8Array> {
+    return this.client.nextOutput();
+  }
+
+  waitExit(): Promise<number | null> {
+    return this.client.waitExit();
+  }
+
+  write(data: Uint8Array): void {
+    this.client.write(data);
+  }
+
+  resize(cols: number, rows: number): void {
+    this.client.resize(cols, rows);
+  }
+
+  close(): void {
+    this.client.close();
+  }
+
+  invalidateForegroundCache(): void {}
+
+  shellInForeground(_fresh: boolean): boolean {
+    return false;
   }
 }
 

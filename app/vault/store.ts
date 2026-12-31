@@ -8,6 +8,7 @@
 import { platform, signal, Storage } from "nsh";
 import { VaultStore } from "scanline-native";
 
+import { findKnownHost } from "./knownHosts";
 import {
   defaultKeyName,
   emptyVault,
@@ -32,6 +33,7 @@ import {
 } from "./model";
 import {
   decodeVaultKey,
+  decryptSecret,
   encodeVaultKey,
   encryptSecret,
   generateSshKey,
@@ -116,6 +118,38 @@ export type VaultIdentityResult =
 export type VaultImportOpResult =
   | VaultImportResult
   | { ok: false; error: VaultErrorCode };
+
+export type VaultSecretResult =
+  | { ok: true; secret: string }
+  | { ok: false; error: VaultErrorCode };
+
+export interface HostKeyDraft {
+  address: string;
+  port: number;
+  algorithm: string;
+  fingerprint: string;
+}
+
+const HOST_KEY_CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
+
+function validHostKeyDraft(input: HostKeyDraft): boolean {
+  const address = input.address.trim();
+  const algorithm = input.algorithm.trim();
+  return (
+    address.length > 0 &&
+    address.length <= 253 &&
+    !HOST_KEY_CONTROL.test(address) &&
+    Number.isInteger(input.port) &&
+    input.port >= 1 &&
+    input.port <= 65535 &&
+    algorithm.length > 0 &&
+    algorithm.length <= 64 &&
+    !HOST_KEY_CONTROL.test(algorithm) &&
+    input.fingerprint.startsWith("SHA256:") &&
+    input.fingerprint.length <= 128 &&
+    !HOST_KEY_CONTROL.test(input.fingerprint)
+  );
+}
 
 export interface HostDraft {
   name: string;
@@ -490,6 +524,122 @@ export class VaultController {
       return this.commit({
         ...data,
         identities: data.identities.filter((identity) => identity.id !== id),
+      });
+    });
+  }
+
+  /**
+   * Remembers a new server host key ("Accept and remember"). An existing
+   * entry with a different fingerprint is never overwritten here; that
+   * requires the explicit `updateHostKey` path.
+   */
+  rememberHostKey(input: HostKeyDraft): Promise<VaultOpResult> {
+    return this.run(async (data) => {
+      if (!validHostKeyDraft(input)) return { ok: false, error: "invalid" as const };
+      const address = input.address.trim();
+      const existing = findKnownHost(data.knownHosts, address, input.port);
+      if (existing !== undefined) {
+        if (existing.fingerprint === input.fingerprint) return { ok: true as const };
+        return { ok: false, error: "invalid" as const };
+      }
+      const now = this.nowFn();
+      return this.commit({
+        ...data,
+        knownHosts: [
+          ...data.knownHosts,
+          {
+            address,
+            port: input.port,
+            algorithm: input.algorithm.trim(),
+            fingerprint: input.fingerprint,
+            addedAt: now,
+            updatedAt: now,
+            previousFingerprint: "",
+          },
+        ],
+      });
+    });
+  }
+
+  /**
+   * Decrypts a stored private key for one connection attempt. The plaintext
+   * is returned to the caller only and is never stored in a signal or on
+   * disk; a passphrase-protected key needs its passphrase each time.
+   */
+  decryptPrivateKey(
+    keyId: string,
+    passphrase = "",
+  ): Promise<VaultSecretResult> {
+    return this.run(async (data) => {
+      const key = data.keys.find((item) => item.id === keyId);
+      if (key === undefined) return { ok: false, error: "notFound" as const };
+      const vaultKey = this.key;
+      if (vaultKey === null) return { ok: false, error: "storage" as const };
+      try {
+        const secret = await decryptSecret(
+          key.encryptedPrivateKey,
+          vaultKey,
+          passphrase,
+        );
+        return { ok: true as const, secret };
+      } catch {
+        return {
+          ok: false,
+          error: key.passphraseProtected
+            ? ("passphrase" as const)
+            : ("invalid" as const),
+        };
+      }
+    });
+  }
+
+  /** Records a successful connection time without changing host config. */
+  markHostConnected(hostId: string): Promise<VaultOpResult> {
+    return this.run(async (data) => {
+      const existing = data.hosts.find((host) => host.id === hostId);
+      if (existing === undefined) {
+        return { ok: false, error: "notFound" as const };
+      }
+      const host: HostEntry = { ...existing, lastConnectedAt: this.nowFn() };
+      return this.commit({
+        ...data,
+        hosts: data.hosts.map((item) => (item.id === hostId ? host : item)),
+      });
+    });
+  }
+
+  /**
+   * Replaces a changed host key after the user explicitly confirmed the
+   * update; `previousFingerprint` must still match the stored fingerprint,
+   * and the old value is kept in `previousFingerprint` for audit reference.
+   */
+  updateHostKey(
+    input: HostKeyDraft & { previousFingerprint: string },
+  ): Promise<VaultOpResult> {
+    return this.run(async (data) => {
+      if (!validHostKeyDraft(input)) return { ok: false, error: "invalid" as const };
+      const existing = findKnownHost(data.knownHosts, input.address, input.port);
+      if (existing === undefined) return { ok: false, error: "notFound" as const };
+      if (
+        existing.fingerprint !== input.previousFingerprint ||
+        existing.fingerprint === input.fingerprint
+      ) {
+        return { ok: false, error: "invalid" as const };
+      }
+      const now = this.nowFn();
+      return this.commit({
+        ...data,
+        knownHosts: data.knownHosts.map((entry) =>
+          entry === existing
+            ? {
+                ...entry,
+                algorithm: input.algorithm.trim(),
+                fingerprint: input.fingerprint,
+                previousFingerprint: existing.fingerprint,
+                updatedAt: now,
+              }
+            : entry,
+        ),
       });
     });
   }

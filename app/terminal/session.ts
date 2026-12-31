@@ -752,18 +752,25 @@ export class TerminalSession {
   }
 
   private async start() {
-    const shell = await prepareShell(this.shell);
-    if (this.stopped) return;
-    // `prepareShell` rejections reach the caller's `.catch`; everything below
+    // Remote transports already hold a connected session: opening the shell
+    // channel replaces local shell preparation and spawn. Everything here
     // has its own catch and never rejects.
     try {
-      const childPid = this.pty.spawn(
-        shell.program,
-        shell.args,
-        shell.env,
-        this.cols(),
-        this.rows(),
-      );
+      let childPid: number;
+      if (this.pty.startRemote !== undefined) {
+        childPid = await this.pty.startRemote(this.cols(), this.rows());
+        if (this.stopped) return;
+      } else {
+        const shell = await prepareShell(this.shell);
+        if (this.stopped) return;
+        childPid = this.pty.spawn(
+          shell.program,
+          shell.args,
+          shell.env,
+          this.cols(),
+          this.rows(),
+        );
+      }
       this.pid.set(childPid);
       this.status.set("running");
     } catch (cause) {

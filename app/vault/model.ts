@@ -267,6 +267,7 @@ export function serializeVault(data: VaultData): string {
 }
 
 export type VaultErrorCode =
+  | "passphrase"
   | "name"
   | "address"
   | "port"

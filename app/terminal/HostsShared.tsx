@@ -13,6 +13,8 @@ import type { TerminalWorkspace } from "./workspace";
 /** Localized message for every vault operation error code. */
 export function hostErrorKey(error: VaultErrorCode): TranslationKey {
   switch (error) {
+    case "passphrase":
+      return "hosts.errorPassphrase";
     case "name":
       return "hosts.errorName";
     case "address":

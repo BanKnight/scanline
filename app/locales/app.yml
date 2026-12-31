@@ -500,6 +500,58 @@ palette.cmd.agentPane:
   en: Open agent pane
   zh-CN: 打开 agent 窗格
 
+hostKey.titleNew:
+  en: "New host key"
+  zh-CN: "新主机密钥"
+
+hostKey.titleChanged:
+  en: "Host key changed"
+  zh-CN: "主机密钥已变更"
+
+hostKey.source:
+  en: "%{host} · %{address}:%{port}"
+  zh-CN: "%{host} · %{address}:%{port}"
+
+hostKey.algorithm:
+  en: "Server key type: %{algorithm}"
+  zh-CN: "服务器密钥类型：%{algorithm}"
+
+hostKey.previousLabel:
+  en: "Previously stored fingerprint"
+  zh-CN: "此前保存的指纹"
+
+hostKey.newNote:
+  en: "First connection to this server. Compare the fingerprint with the server administrator before accepting."
+  zh-CN: "首次连接此服务器。接受前请与服务器管理员核对该指纹。"
+
+hostKey.changedWarning:
+  en: "The server presented a different key than the one stored for this address. This can mean a man-in-the-middle attack; update only after confirming the server key was legitimately replaced."
+  zh-CN: "服务器返回的密钥与该地址已保存的密钥不同。这可能意味着中间人攻击；仅在确认服务器密钥确属合法更换后才更新。"
+
+hostKey.acceptOnce:
+  en: "Accept once"
+  zh-CN: "仅本次接受"
+
+hostKey.remember:
+  en: "Accept and remember"
+  zh-CN: "接受并记住"
+
+hostKey.update:
+  en: "Update fingerprint"
+  zh-CN: "更新指纹"
+
+hostKey.reject:
+  en: "Reject"
+  zh-CN: "拒绝"
+
+hostKey.noteNew:
+  en: "Remembered keys stay in the local vault and never sync. Every choice is recorded in the audit log."
+  zh-CN: "记住的密钥只保存在本地 vault，不会同步。每次选择都会写入审计日志。"
+
+hostKey.noteChanged:
+  en: "The old fingerprint stays in the audit log after an update. Every choice is recorded."
+  zh-CN: "更新后旧指纹仍保留在审计日志中。每次选择都会记录。"
+
 approval.title:
   en: Execution approval · agent plugin requests to run a command
   zh-CN: 执行审批 · agent 插件请求执行命令
@@ -1253,8 +1305,52 @@ hosts.generatedKey:
   zh-CN: "生成新密钥"
 
 hosts.connectUnavailable:
-  en: "Manage hosts and keys here; SSH sessions arrive with the transport layer."
-  zh-CN: "这里先管理主机与密钥；SSH 会话将在传输层接入后提供。"
+  en: "Connecting to hosts is unavailable on this platform."
+  zh-CN: "当前平台暂不支持连接主机。"
+
+hosts.connectSshOnly:
+  en: "Only SSH hosts can be connected right now."
+  zh-CN: "目前仅支持连接 SSH 主机。"
+
+hosts.connectNoUsername:
+  en: "Set a username for this host or its identity before connecting."
+  zh-CN: "连接前请为主机或其身份设置用户名。"
+
+hosts.connectAgentUnavailable:
+  en: "Agent authentication is not wired yet; use a key file or password."
+  zh-CN: "agent 认证尚未接入；请使用密钥文件或密码。"
+
+hosts.connectBusy:
+  en: "A connection is already in progress or waiting for an answer."
+  zh-CN: "已有连接正在进行或等待确认。"
+
+hosts.connectKeyFailed:
+  en: "The private key could not be decrypted."
+  zh-CN: "无法解密该私钥。"
+
+hosts.connectHostKeyRejected:
+  en: "Host key rejected; the connection was closed."
+  zh-CN: "已拒绝主机密钥，连接已关闭。"
+
+hosts.connectHostKeyRefused:
+  en: "The connection was closed before the host key was accepted."
+  zh-CN: "主机密钥被接受前，连接已关闭。"
+
+hosts.connectTabFailed:
+  en: "Could not open a terminal tab for the session."
+  zh-CN: "无法为会话打开终端标签页。"
+
+hosts.connectFailed:
+  en: "Connection failed: %{error}"
+  zh-CN: "连接失败：%{error}"
+
+hosts.connectErrorDismiss:
+  en: "Dismiss"
+  zh-CN: "关闭"
+
+hosts.errorPassphrase:
+  en: "Wrong passphrase."
+  zh-CN: "口令错误。"
 
 hosts.connect:
   en: "Connect"
@@ -2938,3 +3034,51 @@ settings.summaryTerminal:
 settings.summaryAiUnconfigured:
   en: Local first · BYOK endpoints
   zh-CN: 本地优先 · BYOK 端点
+
+terminal.remoteOnly:
+  en: "This remote session cannot start a local shell."
+  zh-CN: "远程会话不能启动本地 shell。"
+
+hostCredential.titlePassword:
+  en: "Connect with password"
+  zh-CN: "使用密码连接"
+
+hostCredential.titlePassphrase:
+  en: "Unlock private key"
+  zh-CN: "解锁私钥"
+
+hostCredential.source:
+  en: "%{user}@%{host} (%{address}:%{port})"
+  zh-CN: "%{user}@%{host}（%{address}:%{port}）"
+
+hostCredential.passwordLabel:
+  en: "Password"
+  zh-CN: "密码"
+
+hostCredential.passphraseLabel:
+  en: "Passphrase"
+  zh-CN: "口令"
+
+hostCredential.passwordPlaceholder:
+  en: "Enter the login password"
+  zh-CN: "输入登录密码"
+
+hostCredential.passphrasePlaceholder:
+  en: "Enter the key passphrase"
+  zh-CN: "输入密钥口令"
+
+hostCredential.notePassword:
+  en: "Used for this connection only; never saved or logged."
+  zh-CN: "仅用于本次连接，不保存也不记录。"
+
+hostCredential.notePassphrase:
+  en: "Unlocks the key in memory for this connection only; never saved."
+  zh-CN: "仅在内存中为本次连接解锁密钥，不保存。"
+
+hostCredential.connect:
+  en: "Connect"
+  zh-CN: "连接"
+
+hostCredential.cancel:
+  en: "Cancel"
+  zh-CN: "取消"

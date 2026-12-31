@@ -427,7 +427,26 @@ function HostsLibrary(props: HostsLibraryProps) {
               />
             )}
           </Each>
-          <If when={data().hosts.length > 0}>
+          <If when={workspace.hostConnectError().length > 0}>
+            <View
+              class="flex-row items-center gap-2 rounded-(--r-seg) border border-danger/40 bg-danger/10 px-3 py-2"
+              testID="hosts-connect-error"
+            >
+              <Icon name="warning" size={14} tone="danger-text" />
+              <Text class="min-w-0 flex-1 text-(length:--text-caption) text-danger-text">
+                {workspace.hostConnectError()}
+              </Text>
+              <Button
+                label={t("hosts.connectErrorDismiss")}
+                variant="ghost"
+                size="sm"
+                compactTouch={mobile}
+                testID="hosts-connect-error-dismiss"
+                onPress={() => workspace.clearHostConnectError()}
+              />
+            </View>
+          </If>
+          <If when={data().hosts.length > 0 && !workspace.canConnectHosts()}>
             <Text
               class="px-1 text-(length:--text-micro) text-ink-3"
               testID="hosts-connect-note"
@@ -691,8 +710,11 @@ function HostRow(props: HostRowProps) {
           variant="secondary"
           size="sm"
           compactTouch
-          disabled
+          disabled={!props.workspace.canConnectHosts()}
           testID={`host-connect-${host().id}`}
+          onPress={() => {
+            void props.workspace.connectHost(host().id);
+          }}
         />
       </If>
       <If when={props.mobile}>

@@ -24,6 +24,7 @@ export const MAX_RULE_COMMAND_CHARS = 1024;
 export const MAX_AUDIT_COMMAND_CHARS = 512;
 const MAX_RULE_ID_CHARS = 64;
 const MAX_DETAIL_CHARS = 160;
+const MAX_FINGERPRINT_CHARS = 128;
 
 export interface TrustRule {
   id: string;
@@ -42,7 +43,8 @@ export interface TrustRule {
   workspaceId?: string;
 }
 
-export type AuditKind = "approval" | "rule-hit" | "deny" | "ai";
+export type AuditKind = "approval" | "rule-hit" | "deny" | "ai" | "host-key";
+export type HostKeyAuditDecision = "accept" | "remember" | "update" | "reject";
 
 export interface AuditEvent {
   id: string;
@@ -59,6 +61,13 @@ export interface AuditEvent {
   detail?: string;
   /** Set when the request arrived as untrusted in-band terminal output. */
   channel?: "in-band";
+  /** Host-key decision fields (kind `host-key`, feature 26): host label. */
+  host?: string;
+  hostPort?: number;
+  algorithm?: string;
+  fingerprint?: string;
+  previousFingerprint?: string;
+  hostKeyDecision?: HostKeyAuditDecision;
 }
 
 export type RulePatternError = "empty" | "too-long" | "unsafe" | "invalid";
@@ -544,7 +553,8 @@ export function parseAuditEvent(value: unknown): AuditEvent | null {
     kind !== "approval" &&
     kind !== "rule-hit" &&
     kind !== "deny" &&
-    kind !== "ai"
+    kind !== "ai" &&
+    kind !== "host-key"
   ) {
     return null;
   }
@@ -578,6 +588,35 @@ export function parseAuditEvent(value: unknown): AuditEvent | null {
   const detail = boundedString(value.detail, MAX_DETAIL_CHARS);
   if (detail !== undefined) event.detail = detail;
   if (value.channel === "in-band") event.channel = "in-band";
+  const host = boundedString(value.host, MAX_DETAIL_CHARS);
+  if (host !== undefined) event.host = host;
+  if (
+    typeof value.hostPort === "number" &&
+    Number.isInteger(value.hostPort) &&
+    value.hostPort >= 1 &&
+    value.hostPort <= 65535
+  ) {
+    event.hostPort = value.hostPort;
+  }
+  const algorithm = boundedString(value.algorithm, MAX_RULE_ID_CHARS);
+  if (algorithm !== undefined) event.algorithm = algorithm;
+  const fingerprint = boundedString(value.fingerprint, MAX_FINGERPRINT_CHARS);
+  if (fingerprint !== undefined) event.fingerprint = fingerprint;
+  const previousFingerprint = boundedString(
+    value.previousFingerprint,
+    MAX_FINGERPRINT_CHARS,
+  );
+  if (previousFingerprint !== undefined) {
+    event.previousFingerprint = previousFingerprint;
+  }
+  if (
+    value.hostKeyDecision === "accept" ||
+    value.hostKeyDecision === "remember" ||
+    value.hostKeyDecision === "update" ||
+    value.hostKeyDecision === "reject"
+  ) {
+    event.hostKeyDecision = value.hostKeyDecision;
+  }
   return event;
 }
 
@@ -631,6 +670,30 @@ export function boundAuditEvent(event: AuditEvent): AuditEvent {
   const detail = boundedString(event.detail, MAX_DETAIL_CHARS);
   if (detail !== undefined) bounded.detail = detail;
   if (event.channel === "in-band") bounded.channel = "in-band";
+  const host = boundedString(event.host, MAX_DETAIL_CHARS);
+  if (host !== undefined) bounded.host = host;
+  if (
+    event.hostPort !== undefined &&
+    Number.isInteger(event.hostPort) &&
+    event.hostPort >= 1 &&
+    event.hostPort <= 65535
+  ) {
+    bounded.hostPort = event.hostPort;
+  }
+  const algorithm = boundedString(event.algorithm, MAX_RULE_ID_CHARS);
+  if (algorithm !== undefined) bounded.algorithm = algorithm;
+  const fingerprint = boundedString(event.fingerprint, MAX_FINGERPRINT_CHARS);
+  if (fingerprint !== undefined) bounded.fingerprint = fingerprint;
+  const previousFingerprint = boundedString(
+    event.previousFingerprint,
+    MAX_FINGERPRINT_CHARS,
+  );
+  if (previousFingerprint !== undefined) {
+    bounded.previousFingerprint = previousFingerprint;
+  }
+  if (event.hostKeyDecision !== undefined) {
+    bounded.hostKeyDecision = event.hostKeyDecision;
+  }
   return bounded;
 }
 

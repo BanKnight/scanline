@@ -31,6 +31,7 @@ const workspace = new TerminalWorkspace({
   historyPersistence: null,
   vaultPersistence: memory,
   sshSource,
+  hostConnector: null,
 });
 
 function HostsMobileFixture() {

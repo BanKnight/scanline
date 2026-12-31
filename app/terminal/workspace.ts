@@ -1,5 +1,6 @@
 import { Clipboard, platform, signal } from "nsh";
 import type { DockAreaLayout } from "nsh/base";
+import { t } from "nsh/i18n";
 
 import { aiProviderName, chatComplete, isLocalAiConfig, resolveAi } from "../ai/client";
 import {
@@ -62,7 +63,23 @@ import {
   VaultController,
   type VaultPersistence,
 } from "../vault/store";
+import type { AuthMethod } from "../vault/model";
+import {
+  canConnectNative,
+  createNativeHostConnector,
+  type HostConnector,
+  type HostConnectorFactory,
+  type HostCredentialRequest,
+} from "./hostConnect";
+import type { TerminalTransport } from "./transport";
+import { checkKnownHost, isHostKeyFingerprint } from "../vault/knownHosts";
 import { NATIVE_SSH_SOURCE, type SshSource } from "../vault/sshImport";
+import type {
+  HostKeyDecision,
+  HostKeyObservation,
+  HostKeyOutcome,
+  HostKeyRequest,
+} from "./hostKey";
 import { needsPasteConfirmation, pasteSummary } from "./paste";
 import { isRerunAllowed, sanitizeInlineText } from "./safeText";
 import {
@@ -311,6 +328,11 @@ export interface TerminalWorkspaceOptions {
   vaultPersistence?: VaultPersistence | null;
   /** Overrides the local `~/.ssh` scan source (tests). */
   sshSource?: SshSource;
+  /**
+   * Overrides the SSH connection seam (tests); `null` reports Connect as
+   * unavailable (e.g. web) and disables the host Connect buttons.
+   */
+  hostConnector?: HostConnectorFactory | null;
 }
 
 /** The two scopes of the host library destination (design spec §6.2). */
@@ -381,6 +403,14 @@ export class TerminalWorkspace {
 
   /** Pending approval request for a gated command; null when none. */
   readonly approvalRequest = signal<ApprovalRequest | null>(null);
+  /** Pending first-connection / changed host-key prompt; null when none. */
+  readonly hostKeyRequest = signal<HostKeyRequest | null>(null);
+  /** Pending password/passphrase prompt for a host connection; null when none. */
+  readonly hostCredentialRequest = signal<HostCredentialRequest | null>(null);
+  /** Whether a host connection attempt is in progress (incl. prompts). */
+  readonly hostConnectPending = signal(false);
+  /** Localized error from the last host connection attempt; "" when none. */
+  readonly hostConnectError = signal("");
   /** Trust rules (global persisted + terminal-scoped in memory). */
   readonly trustRules = signal<TrustRule[]>([]);
   /** Newest audit events (bounded). */
@@ -446,6 +476,8 @@ export class TerminalWorkspace {
   private readonly historyPersistence: HistoryPersistence | null;
   private readonly keybarSave: (keybar: KeybarConfig) => Promise<ConfigSaveResult>;
   private readonly configSave: (patch: ConfigPatch) => Promise<ConfigSaveResult>;
+  private readonly hostConnectorFactory: HostConnectorFactory | null;
+  private hostCredentialResolver: ((value: string | null) => void) | null = null;
   private readonly sessionHistoryKeys = new Map<string, string>();
   private readonly historyRecords = signal<PersistedHistoryRecord[]>([]);
   private historyPersistTimer: ReturnType<typeof setTimeout> | null = null;
@@ -454,6 +486,7 @@ export class TerminalWorkspace {
   private historyIdSeq = 0;
   private historyKeySeq = 0;
   private auditSeq = 0;
+  private hostKeyResolver: ((outcome: HostKeyOutcome) => void) | null = null;
   private ruleSeq = 0;
   private trustToastTimer: ReturnType<typeof setTimeout> | null = null;
   private trustPersistTimer: ReturnType<typeof setTimeout> | null = null;
@@ -517,6 +550,12 @@ export class TerminalWorkspace {
     this.keybarSave = options.keybarSave ?? saveKeybarConfig;
     this.configSave = options.configSave ?? saveConfigPatch;
     this.sshSource = options.sshSource ?? NATIVE_SSH_SOURCE;
+    this.hostConnectorFactory =
+      options.hostConnector === undefined
+        ? canConnectNative()
+          ? createNativeHostConnector
+          : null
+        : options.hostConnector;
     this.vault =
       options.vault ??
       new VaultController(
@@ -872,6 +911,16 @@ export class TerminalWorkspace {
    */
   handleBack(): boolean {
     if (this.disposed) return false;
+    if (this.hostCredentialRequest() !== null) {
+      // Android back on a credential prompt cancels the connection.
+      this.dismissHostCredential();
+      return true;
+    }
+    if (this.hostKeyRequest() !== null) {
+      // Android back on a host-key prompt rejects it (never connects).
+      this.dismissHostKey();
+      return true;
+    }
     if (this.hasGlobalApproval()) {
       // Android back on a pending approval denies it (never executes).
       this.dismissApproval();
@@ -1297,7 +1346,11 @@ export class TerminalWorkspace {
    */
   hasGlobalApproval(): boolean {
     const request = this.approvalRequest();
-    return request !== null && request.surface === "global";
+    return (
+      (request !== null && request.surface === "global") ||
+      this.hostKeyRequest() !== null ||
+      this.hostCredentialRequest() !== null
+    );
   }
 
   /** Pending approval tied to `sessionId`'s agent, if any. */
@@ -1985,6 +2038,419 @@ export class TerminalWorkspace {
       .filter((event) => event.blockId === blockId)
       .slice()
       .reverse();
+  }
+
+  /**
+   * Checks a transport-reported server host key against the local vault's
+   * known_hosts (design spec §6.2). A matching fingerprint resolves
+   * `"matched"` immediately; a new or changed key opens the global approval
+   * overlay and resolves once the user decides. A changed key never resolves
+   * without the explicit `"update"` choice; reject/Esc/back resolves
+   * `"rejected"`; busy overlays or an unknown host resolve `"refused"`.
+   */
+  async verifyHostKey(
+    hostId: string,
+    observed: HostKeyObservation,
+  ): Promise<HostKeyOutcome> {
+    if (this.disposed) return "refused";
+    await this.vault.start();
+    if (this.disposed) return "refused";
+    const data = this.vault.data();
+    const host = data.hosts.find((item) => item.id === hostId);
+    if (host === undefined) return "refused";
+    const algorithm = observed.algorithm.trim();
+    const fingerprint = observed.fingerprint.trim();
+    if (
+      algorithm.length === 0 ||
+      algorithm.length > 64 ||
+      /[\u0000-\u001f\u007f-\u009f]/.test(algorithm) ||
+      !isHostKeyFingerprint(fingerprint)
+    ) {
+      return "refused";
+    }
+    const check = checkKnownHost(
+      data.knownHosts,
+      host.address,
+      host.port,
+      fingerprint,
+    );
+    if (check.kind === "match") return "matched";
+    if (
+      this.hostKeyRequest() !== null ||
+      this.hostCredentialRequest() !== null ||
+      this.approvalRequest() !== null ||
+      this.pasteConfirmPanel() !== "" ||
+      this.paletteOpen() ||
+      this.trustRulesOpen() ||
+      this.blockDetail() !== null
+    ) {
+      return "refused";
+    }
+    if (this.agentRadarOpen()) this.agentRadarOpen.set(false);
+    this.resetGhost();
+    const request: HostKeyRequest = {
+      hostId,
+      hostName: host.name,
+      address: host.address,
+      port: host.port,
+      algorithm,
+      fingerprint,
+      previousFingerprint:
+        check.kind === "changed" ? check.entry.fingerprint : "",
+      status: check.kind,
+      requestedAt: Date.now(),
+    };
+    return new Promise<HostKeyOutcome>((resolve) => {
+      this.hostKeyResolver = resolve;
+      this.hostKeyRequest.set(request);
+    });
+  }
+
+  /**
+   * Records the user's choice for the pending host-key prompt. `accept` and
+   * `remember` apply only to a new key; `update` only to a changed key (the
+   * stored old fingerprint must still match). Returns false when the choice
+   * does not apply to the current prompt.
+   */
+  resolveHostKey(decision: HostKeyDecision): boolean {
+    const request = this.hostKeyRequest();
+    if (request === null || this.disposed) return false;
+    const changed = request.status === "changed";
+    if (changed && (decision === "accept" || decision === "remember")) {
+      return false;
+    }
+    if (!changed && decision === "update") return false;
+    const resolver = this.hostKeyResolver;
+    this.hostKeyResolver = null;
+    this.hostKeyRequest.set(null);
+    const now = Date.now();
+    const base = {
+      kind: "host-key" as const,
+      blockId: null,
+      host: request.hostName,
+      hostPort: request.port,
+      algorithm: request.algorithm,
+      fingerprint: request.fingerprint,
+      ...(request.previousFingerprint.length > 0
+        ? { previousFingerprint: request.previousFingerprint }
+        : {}),
+      detail: request.address,
+    };
+    if (decision === "reject") {
+      this.recordAudit({ ...base, hostKeyDecision: "reject", at: now });
+      resolver?.("rejected");
+      return true;
+    }
+    const persist = (): Promise<{ ok: boolean }> => {
+      const input = {
+        address: request.address,
+        port: request.port,
+        algorithm: request.algorithm,
+        fingerprint: request.fingerprint,
+      };
+      if (decision === "remember") return this.vault.rememberHostKey(input);
+      if (decision === "update") {
+        return this.vault.updateHostKey({
+          ...input,
+          previousFingerprint: request.previousFingerprint,
+        });
+      }
+      return Promise.resolve({ ok: true });
+    };
+    void persist().then((result) => {
+      if (this.disposed) {
+        resolver?.("refused");
+        return;
+      }
+      if (!result.ok) {
+        // Nothing was stored and the connection must not proceed.
+        this.recordAudit({ ...base, hostKeyDecision: "reject", at: Date.now() });
+        resolver?.("refused");
+        return;
+      }
+      this.recordAudit({
+        ...base,
+        hostKeyDecision: decision,
+        at: Date.now(),
+      });
+      resolver?.(
+        decision === "remember"
+          ? "remembered"
+          : decision === "update"
+            ? "updated"
+            : "accepted",
+      );
+    });
+    return true;
+  }
+
+  /** Esc / dismiss of the host-key prompt rejects the connection. */
+  dismissHostKey() {
+    this.resolveHostKey("reject");
+  }
+
+  private clearHostKeyRequest() {
+    const request = this.hostKeyRequest();
+    if (request === null) return;
+    this.hostKeyRequest.set(null);
+    const resolver = this.hostKeyResolver;
+    this.hostKeyResolver = null;
+    resolver?.("refused");
+  }
+
+  /** Whether host Connect is available in this build/platform. */
+  canConnectHosts(): boolean {
+    return this.hostConnectorFactory !== null;
+  }
+
+  /** Clears the last host connection error (dismiss / new attempt). */
+  clearHostConnectError() {
+    if (this.hostConnectError() !== "") this.hostConnectError.set("");
+  }
+
+  /** Submits the pending password/passphrase prompt to the waiting attempt. */
+  resolveHostCredential(secret: string): boolean {
+    const request = this.hostCredentialRequest();
+    if (request === null || this.disposed) return false;
+    const resolver = this.hostCredentialResolver;
+    this.hostCredentialResolver = null;
+    this.hostCredentialRequest.set(null);
+    resolver?.(secret);
+    return true;
+  }
+
+  /** Esc / Cancel / Android back on the credential prompt cancels connecting. */
+  dismissHostCredential(): boolean {
+    const request = this.hostCredentialRequest();
+    if (request === null) return false;
+    const resolver = this.hostCredentialResolver;
+    this.hostCredentialResolver = null;
+    this.hostCredentialRequest.set(null);
+    resolver?.(null);
+    return true;
+  }
+
+  private promptHostCredential(
+    request: HostCredentialRequest,
+  ): Promise<string | null> {
+    return new Promise((resolve) => {
+      if (this.disposed) {
+        resolve(null);
+        return;
+      }
+      this.hostCredentialResolver = resolve;
+      this.hostCredentialRequest.set(request);
+    });
+  }
+
+  /**
+   * Connects to a stored host (feature 26): resolves credentials (login
+   * password or a decrypted private key, asking for a password/passphrase
+   * when needed), runs the host-key trust check against known_hosts, then
+   * authenticates over SSH and opens the remote shell in a new terminal tab.
+   * Credentials stay in memory for this attempt only. Failures close the
+   * connection and surface a localized message in the host library.
+   */
+  async connectHost(hostId: string): Promise<void> {
+    if (this.disposed || this.hostConnectPending()) return;
+    this.hostConnectError.set("");
+    const factory = this.hostConnectorFactory;
+    if (factory === null) {
+      this.hostConnectError.set(t("hosts.connectUnavailable"));
+      return;
+    }
+    await this.vault.start();
+    if (this.disposed) return;
+    const data = this.vault.data();
+    const host = data.hosts.find((item) => item.id === hostId);
+    if (host === undefined) {
+      this.hostConnectError.set(t("hosts.errorNotFound"));
+      return;
+    }
+    if (host.protocol !== "ssh") {
+      this.hostConnectError.set(t("hosts.connectSshOnly"));
+      return;
+    }
+    const identity =
+      host.identityId.length > 0
+        ? data.identities.find((item) => item.id === host.identityId)
+        : undefined;
+    const method: AuthMethod =
+      identity !== undefined ? identity.auth : host.auth;
+    const hostUser = host.username.trim();
+    const username =
+      hostUser.length > 0 ? hostUser : (identity?.username ?? "").trim();
+    if (username.length === 0) {
+      this.hostConnectError.set(t("hosts.connectNoUsername"));
+      return;
+    }
+    if (method === "agent") {
+      this.hostConnectError.set(t("hosts.connectAgentUnavailable"));
+      return;
+    }
+    if (this.hasGlobalApproval() || this.pasteConfirmPanel() !== "") {
+      this.hostConnectError.set(t("hosts.connectBusy"));
+      return;
+    }
+    this.hostConnectPending.set(true);
+    let connector: HostConnector | null = null;
+    try {
+      let password = "";
+      let privateKey = "";
+      if (method === "password") {
+        const secret = await this.promptHostCredential({
+          hostId: host.id,
+          hostName: host.name,
+          username,
+          address: host.address,
+          port: host.port,
+          kind: "password",
+          error: "",
+        });
+        if (secret === null) return;
+        password = secret;
+      } else {
+        const keyId = identity !== undefined ? identity.keyId : host.keyId;
+        const key = data.keys.find((item) => item.id === keyId);
+        if (key === undefined) {
+          this.hostConnectError.set(t("hosts.errorKeyMissing"));
+          return;
+        }
+        let passphrase = "";
+        let attemptError = "";
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          if (key.passphraseProtected || attemptError.length > 0) {
+            const secret = await this.promptHostCredential({
+              hostId: host.id,
+              hostName: host.name,
+              username,
+              address: host.address,
+              port: host.port,
+              kind: "passphrase",
+              error: attemptError,
+            });
+            if (secret === null) return;
+            passphrase = secret;
+          }
+          const decrypted = await this.vault.decryptPrivateKey(
+            key.id,
+            passphrase,
+          );
+          if (decrypted.ok) {
+            privateKey = decrypted.secret;
+            break;
+          }
+          if (decrypted.error === "passphrase") {
+            attemptError = t("hosts.errorPassphrase");
+            passphrase = "";
+            continue;
+          }
+          this.hostConnectError.set(
+            decrypted.error === "notFound"
+              ? t("hosts.errorKeyMissing")
+              : t("hosts.connectKeyFailed"),
+          );
+          return;
+        }
+        if (privateKey.length === 0) {
+          this.hostConnectError.set(t("hosts.errorPassphrase"));
+          return;
+        }
+      }
+
+      connector = factory();
+      if (connector === null) {
+        this.hostConnectError.set(t("hosts.connectUnavailable"));
+        return;
+      }
+      const info = await connector.connect(host.address, host.port);
+      const outcome = await this.verifyHostKey(host.id, info);
+      if (outcome === "rejected" || outcome === "refused") {
+        connector.close();
+        connector = null;
+        this.hostConnectError.set(
+          outcome === "rejected"
+            ? t("hosts.connectHostKeyRejected")
+            : t("hosts.connectHostKeyRefused"),
+        );
+        return;
+      }
+      const decided = await connector.decideHostKey(true);
+      if (!decided) {
+        connector.close();
+        connector = null;
+        this.hostConnectError.set(t("hosts.connectHostKeyRejected"));
+        return;
+      }
+      if (method === "password") {
+        await connector.authenticatePassword(username, password);
+      } else {
+        await connector.authenticateKey(username, privateKey);
+      }
+      const transport = connector.transport();
+      const opened = this.openRemoteTab(transport);
+      connector = null; // the session's transport owns the client now
+      if (!opened) {
+        transport.close();
+        this.hostConnectError.set(t("hosts.connectTabFailed"));
+        return;
+      }
+      await this.vault.markHostConnected(host.id);
+    } catch (cause) {
+      connector?.close();
+      const detail = sanitizeInlineText(
+        cause instanceof Error ? cause.message : String(cause),
+      );
+      this.hostConnectError.set(
+        t("hosts.connectFailed", {
+          error: detail.length > 0 ? detail : t("hosts.errorInvalid"),
+        }),
+      );
+    } finally {
+      if (!this.disposed) this.hostConnectPending.set(false);
+    }
+  }
+
+  /**
+   * Adds a tab for an already-authenticated remote transport, follows it
+   * with focus and returns to the terminal view. Returns false when the
+   * layout edit failed (nothing leaks).
+   */
+  private openRemoteTab(transport: TerminalTransport): boolean {
+    if (this.disposed || this.hasGlobalApproval()) return false;
+    const layout = this.layout();
+    if (layout === null) return false;
+    const focused = this.focusedPanel();
+    const target =
+      findGroup(layout.center, focused) !== null
+        ? focused
+        : firstPanel(layout);
+    if (target === null) return false;
+    const sessionId = this.createSession(transport);
+    const panelId = this.mintPanelId();
+    this.panelSessions.set(panelId, sessionId);
+    const next = insertTab(layout, target, panelId);
+    if (next === layout) {
+      this.forgetPanel(panelId);
+      return false;
+    }
+    this.layout.set(next);
+    if (this.searchPanel() !== "" && this.searchPanel() !== panelId) {
+      this.closeSearch(false);
+    }
+    if (this.blocksPanel() !== "" && this.blocksPanel() !== panelId) {
+      this.closeBlocksPanel(false);
+    }
+    if (this.pasteConfirmPanel() !== "" && this.pasteConfirmPanel() !== panelId) {
+      this.cancelPaste(false);
+    }
+    if (this.paletteOpen()) this.closePalette(false);
+    this.closePushViews();
+    this.resetGhost();
+    this.focusedPanel.set(panelId);
+    this.view.set("terminal");
+    this.scheduleRefocus(panelId);
+    return true;
   }
 
   /**
@@ -2978,6 +3444,9 @@ export class TerminalWorkspace {
     this.blocksPanel.set("");
     this.paletteOpen.set(false);
     this.clearApproval();
+    this.clearHostKeyRequest();
+    this.dismissHostCredential();
+    this.hostConnectError.set("");
     this.trustRulesOpen.set(false);
     this.blockDetail.set(null);
     this.agentRadarOpen.set(false);
@@ -3274,19 +3743,23 @@ export class TerminalWorkspace {
     }
   }
 
-  private createSession(): string {
+  private createSession(transport?: TerminalTransport): string {
     this.sessionSeq += 1;
     const id = `s${this.sessionSeq}`;
     this.sessionHistoryKeys.set(id, this.mintHistoryKey());
-    const session = new TerminalSession(id, {
-      onAgentAsk: (sessionId, command, inBand) =>
-        this.handleAgentAsk(sessionId, command, inBand),
-      onTokens: (count) => this.addAgentTokens(count),
-      onBlocksChanged: (sessionId) => {
-        this.scheduleHistoryPersist();
-        this.emitTerminalBlock(sessionId);
+    const session = new TerminalSession(
+      id,
+      {
+        onAgentAsk: (sessionId, command, inBand) =>
+          this.handleAgentAsk(sessionId, command, inBand),
+        onTokens: (count) => this.addAgentTokens(count),
+        onBlocksChanged: (sessionId) => {
+          this.scheduleHistoryPersist();
+          this.emitTerminalBlock(sessionId);
+        },
       },
-    });
+      transport,
+    );
     session.setCopyOnSelect(this.config.copyOnSelect);
     session.setShell(this.config.shell);
     this.sessions.set(id, session);

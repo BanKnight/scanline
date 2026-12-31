@@ -79,6 +79,12 @@ export interface HostAuditEvent {
   rulePattern?: string;
   detail?: string;
   channel?: string;
+  host?: string;
+  hostPort?: number;
+  algorithm?: string;
+  fingerprint?: string;
+  previousFingerprint?: string;
+  hostKeyDecision?: string;
 }
 
 /** AI configuration state visible to extensions; never includes endpoints or keys. */
@@ -192,9 +198,10 @@ const BLOCK_STATES = new Set(["prompt", "command", "running", "done"]);
 const SESSION_STATES = new Set(["starting", "running", "exited", "failed"]);
 const RULE_SCOPES = new Set(["global", "terminal"]);
 const RULE_ORIGINS = new Set(["approval", "manual"]);
-const AUDIT_KINDS = new Set(["approval", "rule-hit", "deny", "ai"]);
+const AUDIT_KINDS = new Set(["approval", "rule-hit", "deny", "ai", "host-key"]);
 const AUDIT_DECISIONS = new Set(["allow", "allowlist", "deny"]);
 const AUDIT_SOURCES = new Set(["agent", "plugin", "ai"]);
+const HOST_KEY_DECISIONS = new Set(["accept", "remember", "update", "reject"]);
 const AI_PROVIDERS = new Set(["ollama", "openai", "anthropic"]);
 const TRANSPORT_KINDS = new Set(["pty", "web"]);
 const TRANSPORT_PLATFORMS = new Set([
@@ -449,6 +456,32 @@ export class NamespaceHost {
         next.detail = cleanLine(entry.detail, NAMESPACE_LIMITS.detailChars);
       }
       if (entry.channel === "in-band") next.channel = "in-band";
+      if (typeof entry.host === "string") {
+        next.host = cleanLine(entry.host, NAMESPACE_LIMITS.detailChars);
+      }
+      if (
+        typeof entry.hostPort === "number" &&
+        Number.isInteger(entry.hostPort) &&
+        entry.hostPort >= 1 &&
+        entry.hostPort <= 65535
+      ) {
+        next.hostPort = entry.hostPort;
+      }
+      if (typeof entry.algorithm === "string") {
+        next.algorithm = cleanLine(entry.algorithm, NAMESPACE_LIMITS.idChars);
+      }
+      if (typeof entry.fingerprint === "string") {
+        next.fingerprint = cleanLine(entry.fingerprint, 128);
+      }
+      if (typeof entry.previousFingerprint === "string") {
+        next.previousFingerprint = cleanLine(entry.previousFingerprint, 128);
+      }
+      if (
+        typeof entry.hostKeyDecision === "string" &&
+        HOST_KEY_DECISIONS.has(entry.hostKeyDecision)
+      ) {
+        next.hostKeyDecision = entry.hostKeyDecision;
+      }
       result.push(next);
     }
     return result;

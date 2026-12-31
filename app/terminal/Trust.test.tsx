@@ -301,3 +301,33 @@ test("relative hit labels and clock times format locally", () => {
   });
   expect(clockTime(new Date(2026, 11, 29, 14, 2, 11).getTime())).toBe("14:02:11");
 });
+
+test("host-key audit events round-trip through serialize/parse with bounds", () => {
+  const event: AuditEvent = {
+    id: "a-host-1",
+    at: 1_700_000_000_000,
+    kind: "host-key",
+    blockId: null,
+    host: "web-prod-01",
+    hostPort: 2222,
+    algorithm: "ssh-ed25519",
+    fingerprint: "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    previousFingerprint: "SHA256:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+    hostKeyDecision: "update",
+    detail: "203.0.113.10",
+  };
+  const parsed = parseAudit(serializeAudit([event]));
+  expect(parsed).toEqual([event]);
+
+  // Malformed host-key field values are dropped, never trusted.
+  const raw = JSON.parse(
+    serializeAudit([event]),
+  ) as { events: Record<string, unknown>[] };
+  raw.events[0]!.hostPort = 99999;
+  raw.events[0]!.hostKeyDecision = "allow-everything";
+  const scrubbed = parseAudit(JSON.stringify(raw));
+  expect(scrubbed.length).toBe(1);
+  expect(scrubbed[0]!.hostPort).toBeUndefined();
+  expect(scrubbed[0]!.hostKeyDecision).toBeUndefined();
+  expect(scrubbed[0]!.fingerprint).toBe(event.fingerprint);
+});

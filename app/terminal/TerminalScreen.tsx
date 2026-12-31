@@ -57,6 +57,8 @@ import { AgentPane } from "./AgentPane";
 import { AgentRadar } from "./AgentRadar";
 import type { PaneDirection } from "./layout";
 import { ApprovalOverlay } from "./ApprovalOverlay";
+import { HostKeyOverlay } from "./HostKeyOverlay";
+import { HostCredentialOverlay } from "./HostCredentialOverlay";
 import { BlockDetail } from "./BlockDetail";
 import { BlocksPanel } from "./BlocksPanel";
 import { HistoryView } from "./HistoryView";
@@ -672,8 +674,14 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
       <If when={workspace.agentRadarOpen()}>
         <AgentRadar workspace={workspace} onFocusChanged={revealFocusedSoon} />
       </If>
-      <If when={workspace.hasGlobalApproval()}>
+      <If when={workspace.hasGlobalApproval() && workspace.approvalRequest() !== null}>
         <ApprovalOverlay workspace={workspace} />
+      </If>
+      <If when={workspace.hostKeyRequest() !== null}>
+        <HostKeyOverlay workspace={workspace} />
+      </If>
+      <If when={workspace.hostCredentialRequest() !== null}>
+        <HostCredentialOverlay workspace={workspace} />
       </If>
       <If when={workspace.trustRulesOpen()}>
         <TrustRules workspace={workspace} />

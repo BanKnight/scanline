@@ -416,3 +416,66 @@ test("applyImport encrypts keys, links hosts and merges known_hosts atomically",
   expect(missingKey).toEqual({ ok: false, error: "keyMissing" });
   expect(vault.data().hosts.length).toBe(2);
 });
+
+test("rememberHostKey adds and never overwrites; updateHostKey replaces with audit history", async () => {
+  const memory = memoryPersistence();
+  const vault = controller(memory.persistence);
+  await vault.start();
+  const key = {
+    address: "203.0.113.10",
+    port: 22,
+    algorithm: "ssh-ed25519",
+    fingerprint: "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  };
+  expect(await vault.rememberHostKey(key)).toEqual({ ok: true });
+  expect(vault.data().knownHosts).toEqual([
+    {
+      address: "203.0.113.10",
+      port: 22,
+      algorithm: "ssh-ed25519",
+      fingerprint: key.fingerprint,
+      addedAt: 1_700_000_000_000,
+      updatedAt: 1_700_000_000_000,
+      previousFingerprint: "",
+    },
+  ]);
+  // Re-remembering the same key is idempotent and writes nothing.
+  const writesBefore = memory.writes.length;
+  expect(await vault.rememberHostKey(key)).toEqual({ ok: true });
+  expect(memory.writes.length).toBe(writesBefore);
+
+  // Remembering a different key for the same address+port is refused, not
+  // silently overwritten; the explicit update path is required.
+  const next = {
+    ...key,
+    fingerprint: "SHA256:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+  };
+  expect(await vault.rememberHostKey(next)).toEqual({
+    ok: false,
+    error: "invalid",
+  });
+  expect(await vault.updateHostKey({ ...next, previousFingerprint: "SHA256:stale" })).toEqual({
+    ok: false,
+    error: "invalid",
+  });
+  expect(await vault.updateHostKey({ ...next, previousFingerprint: key.fingerprint })).toEqual({
+    ok: true,
+  });
+  expect(vault.data().knownHosts[0]!.fingerprint).toBe(next.fingerprint);
+  expect(vault.data().knownHosts[0]!.previousFingerprint).toBe(key.fingerprint);
+
+  // Invalid drafts are rejected before touching the vault.
+  expect(
+    await vault.rememberHostKey({ ...key, port: 70000 }),
+  ).toEqual({ ok: false, error: "invalid" });
+  expect(
+    await vault.rememberHostKey({ ...key, fingerprint: "MD5:bad" }),
+  ).toEqual({ ok: false, error: "invalid" });
+  expect(
+    await vault.updateHostKey({
+      ...key,
+      address: "198.51.100.1",
+      previousFingerprint: key.fingerprint,
+    }),
+  ).toEqual({ ok: false, error: "notFound" });
+});
