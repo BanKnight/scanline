@@ -60,6 +60,32 @@ impl SshClient {
         Err("SSH is not available on this platform".to_owned())
     }
 
+    /// Starts one port-forwarding rule (unavailable on the web).
+    pub async fn start_forward(
+        this: Instance<Self>,
+        id: String,
+        kind: String,
+        bind_host: String,
+        bind_port: u32,
+        target_host: String,
+        target_port: u32,
+    ) -> Result<String, String> {
+        let _ = (this, id, kind, bind_host, bind_port, target_host, target_port);
+        Err("SSH is not available on this platform".to_owned())
+    }
+
+    /// Stops one forwarding rule by id (unavailable on the web).
+    pub async fn stop_forward(this: Instance<Self>, id: String) -> Result<(), String> {
+        let _ = (this, id);
+        Err("SSH is not available on this platform".to_owned())
+    }
+
+    /// Lists active forwarding rules (unavailable on the web).
+    pub fn forward_stats(this: Instance<Self>) -> Result<String, String> {
+        let _ = this;
+        Ok("[]".to_owned())
+    }
+
     /// Opens a session channel with a PTY sized `cols` x `rows` and a login shell.
     pub async fn open_shell(
         this: Instance<Self>,

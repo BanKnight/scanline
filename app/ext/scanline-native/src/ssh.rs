@@ -21,7 +21,7 @@
 //! thread only touches shared state. Private key text and passwords are
 //! consumed in memory, never logged or persisted.
 
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -33,7 +33,8 @@ use russh::keys::agent::client::{AgentClient, AgentStream};
 use russh::keys::{
     HashAlg, PrivateKeyWithHashAlg, PublicKeyOrCertificate, decode_secret_key,
 };
-use tokio::net::TcpStream;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Notify, mpsc, oneshot, Mutex as AsyncMutex};
 
 use crate::stream::Shared;
@@ -122,10 +123,73 @@ impl HandshakeGate {
 
 struct ClientHandler {
     gate: Arc<HandshakeGate>,
+    forwards: Arc<Mutex<std::collections::HashMap<String, ForwardHandle>>>,
 }
 
 impl client::Handler for ClientHandler {
     type Error = russh::Error;
+
+    /// Remote port forward (R): the server opens a channel for an incoming
+    /// connection on a forwarded port. We only accept it when the matching
+    /// rule is active, then relay the channel to the configured local target
+    /// and account the bytes. Any other request is rejected.
+    async fn server_channel_open_forwarded_tcpip(
+        &mut self,
+        channel: russh::Channel<client::Msg>,
+        connected_address: &str,
+        connected_port: u32,
+        _originator_address: &str,
+        _originator_port: u32,
+        reply: client::ChannelOpenHandle,
+        _session: &mut client::Session,
+    ) -> Result<(), Self::Error> {
+        let matched = {
+            let forwards = self.forwards.lock().unwrap();
+            forwards
+                .values()
+                .find(|forward| {
+                    forward.kind == ForwardKind::Remote
+                        && forward.bind_host == connected_address
+                        && forward.bind_port as u32 == connected_port
+                })
+                .map(|forward| {
+                    (
+                        forward.target.clone(),
+                        Arc::clone(&forward.bytes_up),
+                        Arc::clone(&forward.bytes_down),
+                    )
+                })
+        };
+        let Some((target, bytes_up, bytes_down)) = matched else {
+            let _ = reply
+                .reject(russh::ChannelOpenFailure::AdministrativelyProhibited)
+                .await;
+            return Ok(());
+        };
+        let (host, port) = match split_target(&target) {
+            Ok(value) => value,
+            Err(_) => {
+                let _ = reply
+                    .reject(russh::ChannelOpenFailure::ConnectFailed)
+                    .await;
+                return Ok(());
+            }
+        };
+        match tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect((host.as_str(), port))).await
+        {
+            Ok(Ok(stream)) => {
+                let _ = stream.set_nodelay(true);
+                reply.accept().await;
+                tokio::spawn(relay_forward(channel, stream, bytes_up, bytes_down));
+            }
+            _ => {
+                let _ = reply
+                    .reject(russh::ChannelOpenFailure::ConnectFailed)
+                    .await;
+            }
+        }
+        Ok(())
+    }
 
     async fn check_server_key(
         &mut self,
@@ -167,9 +231,47 @@ enum IoCommand {
 }
 
 struct SessionState {
-    handle: Option<Handle<ClientHandler>>,
+    handle: Option<Arc<Handle<ClientHandler>>>,
     authenticated: bool,
     shell_open: bool,
+}
+
+/// A live port-forwarding rule. Downstream bytes (server -> client) travel on
+/// the channel; `bytes_down` counts data received from the remote side and
+/// `bytes_up` counts data sent toward the remote side (the convention shown
+/// in the tunnel status, e.g. "↑ 120 MB · ↓ 340 MB").
+#[derive(Clone)]
+struct ForwardHandle {
+    kind: ForwardKind,
+    /// For Local/Remote: `host:port` bound on the near side. For Dynamic:
+    /// `127.0.0.1:port` the SOCKS5 listener listens on.
+    bind: String,
+    bind_host: String,
+    bind_port: u16,
+    /// For Local: `host:port` dialed on the remote side. For Remote: local
+    /// `host:port` the forwarded channel connects to. Empty for Dynamic.
+    target: String,
+    bytes_up: Arc<AtomicU64>,
+    bytes_down: Arc<AtomicU64>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ForwardKind {
+    Local,
+    Remote,
+    Dynamic,
+}
+
+impl ForwardKind {
+    fn parse(value: &str) -> Result<Self, String> {
+        match value {
+            "local" => Ok(ForwardKind::Local),
+            "remote" => Ok(ForwardKind::Remote),
+            "dynamic" => Ok(ForwardKind::Dynamic),
+            _ => Err("forward kind is invalid".to_owned()),
+        }
+    }
+
 }
 
 struct SshInner {
@@ -179,6 +281,8 @@ struct SshInner {
     io_tx: Mutex<Option<mpsc::UnboundedSender<IoCommand>>>,
     pending_input: AtomicUsize,
     closed: AtomicBool,
+    forwards: Arc<Mutex<std::collections::HashMap<String, ForwardHandle>>>,
+    forward_tasks: Mutex<std::collections::HashMap<String, tokio::task::AbortHandle>>,
 }
 
 fn validate_host(host: &str) -> Result<String, String> {
@@ -269,6 +373,235 @@ impl HostKeyObservation {
     }
 }
 
+/// Splits a validated `host:port` target into a host string and port number.
+fn split_target(target: &str) -> Result<(String, u16), String> {
+    let (host, port) = target
+        .rsplit_once(':')
+        .ok_or_else(|| "forward target must be host:port".to_owned())?;
+    let host = validate_host(host)?;
+    let port = validate_port(
+        port.parse::<u32>()
+            .map_err(|_| "forward target port is invalid".to_owned())?,
+    )?;
+    Ok((host, port))
+}
+
+/// Relays one SSH forwarding channel to a local TCP stream, counting bytes in
+/// both directions until either side closes. Dropped when the listener or
+/// channel ends.
+async fn relay_forward(
+    channel: russh::Channel<client::Msg>,
+    stream: TcpStream,
+    bytes_up: Arc<AtomicU64>,
+    bytes_down: Arc<AtomicU64>,
+) {
+    let (mut read_half, write_half) = channel.split();
+    let (mut local_read, mut local_write) = stream.into_split();
+    let up = Arc::clone(&bytes_up);
+    let down = Arc::clone(&bytes_down);
+
+    let upload = async move {
+        let mut buf = vec![0u8; 16 * 1024];
+        loop {
+            let read = match local_read.read(&mut buf).await {
+                Ok(0) | Err(_) => break,
+                Ok(n) => n,
+            };
+            if write_half.data_bytes(buf[..read].to_vec()).await.is_err() {
+                break;
+            }
+            up.fetch_add(read as u64, Ordering::Relaxed);
+        }
+        let _ = write_half.eof().await;
+        let _ = write_half.close().await;
+    };
+
+    let download = async move {
+        loop {
+            match read_half.wait().await {
+                Some(ChannelMsg::Data { data }) => {
+                    if local_write.write_all(&data).await.is_err() {
+                        break;
+                    }
+                    down.fetch_add(data.len() as u64, Ordering::Relaxed);
+                }
+                Some(ChannelMsg::ExtendedData { data, .. }) => {
+                    if local_write.write_all(&data).await.is_err() {
+                        break;
+                    }
+                    down.fetch_add(data.len() as u64, Ordering::Relaxed);
+                }
+                Some(ChannelMsg::Eof) | Some(ChannelMsg::Close) | None => break,
+                Some(_) => {}
+            }
+        }
+        let _ = local_write.shutdown().await;
+    };
+
+    // Whichever direction ends first tears the relay down. When the local
+    // side finishes (0) the channel close lets the remote side drain, so it
+    // is given a short grace period; a remote close (1) ends the local write.
+    let (done_tx, mut done_rx) = mpsc::channel::<u8>(2);
+    let upload_tx = done_tx.clone();
+    let upload_task = tokio::spawn(async move {
+        upload.await;
+        let _ = upload_tx.send(0).await;
+    });
+    let mut download_task = tokio::spawn(async move {
+        download.await;
+        let _ = done_tx.send(1).await;
+    });
+    match done_rx.recv().await {
+        Some(0) => {
+            let _ = tokio::time::timeout(Duration::from_secs(5), &mut download_task).await;
+            download_task.abort();
+        }
+        _ => {
+            upload_task.abort();
+        }
+    }
+}
+
+/// Pipes one accepted local TCP connection through an SSH direct-tcpip channel
+/// (used by both Local and Dynamic/SOCKS5 forwards).
+async fn relay_direct_tcpip(
+    mut stream: TcpStream,
+    handle: Arc<Handle<ClientHandler>>,
+    target_host: String,
+    target_port: u16,
+    bytes_up: Arc<AtomicU64>,
+    bytes_down: Arc<AtomicU64>,
+    socks5: bool,
+) {
+    match handle
+        .channel_open_direct_tcpip(target_host, target_port as u32, "127.0.0.1", 0)
+        .await
+    {
+        Ok(channel) => {
+            if socks5 {
+                // CONNECT succeeded: reply with an unused bound address.
+                let reply = [5u8, 0, 0, 1, 0, 0, 0, 0, 0, 0];
+                if stream.write_all(&reply).await.is_err() {
+                    return;
+                }
+            }
+            relay_forward(channel, stream, bytes_up, bytes_down).await;
+        }
+        Err(_) => {
+            if socks5 {
+                let reply = [5u8, 1, 0, 1, 0, 0, 0, 0, 0, 0];
+                let _ = stream.write_all(&reply).await;
+            }
+        }
+    }
+}
+
+/// Validates a forwarding rule id (`[A-Za-z0-9_-]`, 1..=64 chars).
+fn validate_forward_id(id: &str) -> Result<String, String> {
+    if id.is_empty() || id.len() > 64 {
+        return Err("forward id is invalid".to_owned());
+    }
+    if !id
+        .chars()
+        .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
+    {
+        return Err("forward id is invalid".to_owned());
+    }
+    Ok(id.to_owned())
+}
+
+/// Validates a listen address for a forwarding rule; an empty value means
+/// loopback only.
+fn validate_bind_host(host: &str) -> Result<String, String> {
+    let trimmed = host.trim();
+    if trimmed.is_empty() {
+        return Ok("127.0.0.1".to_owned());
+    }
+    validate_host(trimmed)
+}
+
+/// Minimal SOCKS5 (RFC 1928) no-auth handshake + CONNECT for dynamic forwards.
+/// Only connect requests are supported; anything else is rejected.
+async fn socks5_handshake(stream: &mut TcpStream) -> Result<(String, u16), String> {
+    let mut greeting = [0u8; 2];
+    stream
+        .read_exact(&mut greeting)
+        .await
+        .map_err(|_| "socks5: greeting read failed".to_owned())?;
+    if greeting[0] != 5 {
+        return Err("socks5: unsupported version".to_owned());
+    }
+    let methods_len = greeting[1] as usize;
+    let mut methods = vec![0u8; methods_len];
+    if methods_len > 0 {
+        stream
+            .read_exact(&mut methods)
+            .await
+            .map_err(|_| "socks5: methods read failed".to_owned())?;
+    }
+    // No authentication offered.
+    stream
+        .write_all(&[5, 0])
+        .await
+        .map_err(|_| "socks5: method reply failed".to_owned())?;
+    let mut request = [0u8; 4];
+    stream
+        .read_exact(&mut request)
+        .await
+        .map_err(|_| "socks5: request read failed".to_owned())?;
+    if request[0] != 5 || request[1] != 1 {
+        let _ = stream.write_all(&[5, 7, 0, 1, 0, 0, 0, 0, 0, 0]).await;
+        return Err("socks5: only CONNECT is supported".to_owned());
+    }
+    let host = match request[3] {
+        1 => {
+            let mut octets = [0u8; 4];
+            stream
+                .read_exact(&mut octets)
+                .await
+                .map_err(|_| "socks5: ipv4 read failed".to_owned())?;
+            std::net::Ipv4Addr::from(octets).to_string()
+        }
+        3 => {
+            let mut len = [0u8; 1];
+            stream
+                .read_exact(&mut len)
+                .await
+                .map_err(|_| "socks5: domain length read failed".to_owned())?;
+            let mut name = vec![0u8; len[0] as usize];
+            stream
+                .read_exact(&mut name)
+                .await
+                .map_err(|_| "socks5: domain read failed".to_owned())?;
+            validate_host(
+                &String::from_utf8(name).map_err(|_| "socks5: domain is not utf-8".to_owned())?,
+            )?
+        }
+        4 => {
+            let mut octets = [0u8; 16];
+            stream
+                .read_exact(&mut octets)
+                .await
+                .map_err(|_| "socks5: ipv6 read failed".to_owned())?;
+            std::net::Ipv6Addr::from(octets).to_string()
+        }
+        _ => {
+            let _ = stream.write_all(&[5, 8, 0, 1, 0, 0, 0, 0, 0, 0]).await;
+            return Err("socks5: unsupported address type".to_owned());
+        }
+    };
+    let mut port_bytes = [0u8; 2];
+    stream
+        .read_exact(&mut port_bytes)
+        .await
+        .map_err(|_| "socks5: port read failed".to_owned())?;
+    let port = u16::from_be_bytes(port_bytes);
+    if port == 0 {
+        return Err("socks5: port out of range".to_owned());
+    }
+    Ok((host, port))
+}
+
 impl SshInner {
     fn new() -> Self {
         SshInner {
@@ -282,6 +615,8 @@ impl SshInner {
             io_tx: Mutex::new(None),
             pending_input: AtomicUsize::new(0),
             closed: AtomicBool::new(false),
+            forwards: Arc::new(Mutex::new(std::collections::HashMap::new())),
+            forward_tasks: Mutex::new(std::collections::HashMap::new()),
         }
     }
 
@@ -329,13 +664,14 @@ impl SshInner {
         let config = Arc::new(config);
         let handler = ClientHandler {
             gate: Arc::clone(&gate),
+            forwards: Arc::clone(&self.forwards),
         };
         let connect_inner = Arc::clone(self);
         let connect_gate = Arc::clone(&gate);
         tokio::spawn(async move {
             match client::connect_stream(config, stream, handler).await {
                 Ok(handle) => {
-                    connect_inner.state.lock().await.handle = Some(handle);
+                    connect_inner.state.lock().await.handle = Some(Arc::new(handle));
                     connect_gate.finish(Ok(()));
                 }
                 Err(error) => {
@@ -407,6 +743,7 @@ impl SshInner {
             .map_err(|error| format!("ssh key: {error}"))?;
         let mut state = self.state.lock().await;
         let handle = state.handle.as_mut().ok_or("SSH is not connected")?;
+        let handle = Arc::get_mut(handle).ok_or("SSH session is busy")?;
         let hash = handle
             .best_supported_rsa_hash()
             .await
@@ -430,6 +767,7 @@ impl SshInner {
     async fn do_authenticate_password(&self, user: String, password: String) -> Result<(), String> {
         let mut state = self.state.lock().await;
         let handle = state.handle.as_mut().ok_or("SSH is not connected")?;
+        let handle = Arc::get_mut(handle).ok_or("SSH session is busy")?;
         let result = handle
             .authenticate_password(user, password)
             .await
@@ -608,6 +946,7 @@ impl SshInner {
         }
         let mut state = self.state.lock().await;
         let handle = state.handle.as_mut().ok_or("SSH is not connected")?;
+        let handle = Arc::get_mut(handle).ok_or("SSH session is busy")?;
         let hash = handle
             .best_supported_rsa_hash()
             .await
@@ -664,6 +1003,215 @@ impl SshInner {
         }
     }
 
+    /// Starts one port-forwarding rule. `kind` is `local` (bind locally, dial
+    /// `target` through the SSH server), `remote` (ask the server to listen on
+    /// `bind` and relay back to `target` locally), or `dynamic` (local SOCKS5
+    /// proxy; the server picks the destination per connection). Requires an
+    /// authenticated session. Resolves with JSON `{"id","bind","port"}`.
+    async fn do_start_forward(
+        self: &Arc<Self>,
+        id: String,
+        kind: String,
+        bind_host: String,
+        bind_port: u32,
+        target_host: String,
+        target_port: u32,
+    ) -> Result<String, String> {
+        if self.closed.load(Ordering::SeqCst) {
+            return Err("SSH session is closed".to_owned());
+        }
+        let id = validate_forward_id(&id)?;
+        let kind = ForwardKind::parse(&kind)?;
+        let bind_host = validate_bind_host(&bind_host)?;
+        let handle = {
+            let state = self.state.lock().await;
+            if !state.authenticated {
+                return Err("SSH is not authenticated".to_owned());
+            }
+            state.handle.as_ref().ok_or("SSH is not connected")?.clone()
+        };
+        if self.forwards.lock().unwrap().contains_key(&id) {
+            return Err("forward id is already active".to_owned());
+        }
+        let bytes_up = Arc::new(AtomicU64::new(0));
+        let bytes_down = Arc::new(AtomicU64::new(0));
+        match kind {
+            ForwardKind::Local | ForwardKind::Dynamic => {
+                let port = u16::try_from(bind_port).map_err(|_| "port out of range".to_owned())?;
+                let listener = TcpListener::bind((bind_host.as_str(), port))
+                    .await
+                    .map_err(|error| format!("forward bind: {error}"))?;
+                let actual_port = listener
+                    .local_addr()
+                    .map_err(|error| format!("forward bind: {error}"))?
+                    .port();
+                let bind = format!("{bind_host}:{actual_port}");
+                let target = match kind {
+                    ForwardKind::Local => {
+                        if target_host.trim().is_empty() {
+                            return Err("forward target is invalid".to_owned());
+                        }
+                        let (host, port) =
+                            split_target(&format!("{}:{}", target_host.trim(), target_port))?;
+                        format!("{host}:{port}")
+                    }
+                    _ => String::new(),
+                };
+                let entry = ForwardHandle {
+                    kind,
+                    bind: bind.clone(),
+                    bind_host: bind_host.clone(),
+                    bind_port: actual_port,
+                    target: target.clone(),
+                    bytes_up: Arc::clone(&bytes_up),
+                    bytes_down: Arc::clone(&bytes_down),
+                };
+                self.forwards.lock().unwrap().insert(id.clone(), entry);
+                let forward_handle = Arc::clone(&handle);
+                let task = tokio::spawn(async move {
+                    let mut connections = tokio::task::JoinSet::new();
+                    loop {
+                        let (mut stream, _) = match listener.accept().await {
+                            Ok(pair) => pair,
+                            Err(_) => break,
+                        };
+                        let _ = stream.set_nodelay(true);
+                        while connections.try_join_next().is_some() {}
+                        let handle = Arc::clone(&forward_handle);
+                        let up = Arc::clone(&bytes_up);
+                        let down = Arc::clone(&bytes_down);
+                        let target = target.clone();
+                        connections.spawn(async move {
+                            match kind {
+                                ForwardKind::Local => {
+                                    let Ok((host, port)) = split_target(&target) else {
+                                        return;
+                                    };
+                                    relay_direct_tcpip(stream, handle, host, port, up, down, false)
+                                        .await;
+                                }
+                                ForwardKind::Dynamic => {
+                                    if let Ok((host, port)) = socks5_handshake(&mut stream).await {
+                                        relay_direct_tcpip(
+                                            stream, handle, host, port, up, down, true,
+                                        )
+                                        .await;
+                                    }
+                                }
+                                ForwardKind::Remote => {}
+                            }
+                        });
+                    }
+                    // Listener ended: abort any active relays for this rule.
+                    connections.abort_all();
+                });
+                let abort = task.abort_handle();
+                self.forward_tasks.lock().unwrap().insert(id.clone(), abort);
+                Ok(format!(
+                    "{{\"id\":{},\"bind\":{},\"port\":{}}}",
+                    json_escape(&id),
+                    json_escape(&bind),
+                    actual_port
+                ))
+            }
+            ForwardKind::Remote => {
+                // `0` lets the server assign the port.
+                let port = u16::try_from(bind_port).map_err(|_| "port out of range".to_owned())?;
+                if target_host.trim().is_empty() {
+                    return Err("forward target is invalid".to_owned());
+                }
+                let (target_host, target_port) =
+                    split_target(&format!("{}:{}", target_host.trim(), target_port))?;
+                let target = format!("{target_host}:{target_port}");
+                // Register before asking the server: it may open a forwarded
+                // channel as soon as it accepts the request.
+                let entry = ForwardHandle {
+                    kind,
+                    bind: format!("{bind_host}:{port}"),
+                    bind_host: bind_host.clone(),
+                    bind_port: port,
+                    target: target.clone(),
+                    bytes_up: Arc::clone(&bytes_up),
+                    bytes_down: Arc::clone(&bytes_down),
+                };
+                self.forwards.lock().unwrap().insert(id.clone(), entry);
+                let assigned = match handle.tcpip_forward(bind_host.clone(), port as u32).await {
+                    Ok(value) => value,
+                    Err(error) => {
+                        self.forwards.lock().unwrap().remove(&id);
+                        return Err(format!("ssh forward: {error}"));
+                    }
+                };
+                let actual_port = if port == 0 {
+                    if assigned == 0 || assigned > 65_535 {
+                        self.forwards.lock().unwrap().remove(&id);
+                        return Err("ssh forward: server did not assign a port".to_owned());
+                    }
+                    assigned as u16
+                } else if assigned == 0 {
+                    port
+                } else {
+                    assigned as u16
+                };
+                let bind = format!("{bind_host}:{actual_port}");
+                if let Some(entry) = self.forwards.lock().unwrap().get_mut(&id) {
+                    entry.bind = bind.clone();
+                    entry.bind_port = actual_port;
+                }
+                Ok(format!(
+                    "{{\"id\":{},\"bind\":{},\"port\":{}}}",
+                    json_escape(&id),
+                    json_escape(&bind),
+                    actual_port
+                ))
+            }
+        }
+    }
+
+    /// Stops one forwarding rule: aborts a local listener (and its active
+    /// relays) or cancels a server-side remote forward.
+    async fn do_stop_forward(&self, id: String) -> Result<(), String> {
+        let entry = self
+            .forwards
+            .lock()
+            .unwrap()
+            .remove(&id)
+            .ok_or("forward is not active")?;
+        if let Some(abort) = self.forward_tasks.lock().unwrap().remove(&id) {
+            abort.abort();
+        }
+        if entry.kind == ForwardKind::Remote {
+            let handle = self.state.lock().await.handle.clone();
+            if let Some(handle) = handle {
+                let _ = handle
+                    .cancel_tcpip_forward(entry.bind_host, entry.bind_port as u32)
+                    .await;
+            }
+        }
+        Ok(())
+    }
+
+    /// Snapshot of every active forwarding rule as JSON
+    /// `[{"id","up","down"}]`; `up` counts bytes toward the SSH side and
+    /// `down` bytes from it.
+    fn do_forward_stats(&self) -> Result<String, String> {
+        let forwards = self.forwards.lock().unwrap();
+        let mut out = String::from("[");
+        for (index, (id, forward)) in forwards.iter().enumerate() {
+            if index > 0 {
+                out.push(',');
+            }
+            out.push_str(&format!(
+                "{{\"id\":{},\"up\":{},\"down\":{}}}",
+                json_escape(id),
+                forward.bytes_up.load(Ordering::Relaxed),
+                forward.bytes_down.load(Ordering::Relaxed)
+            ));
+        }
+        out.push(']');
+        Ok(out)
+    }
+
     async fn do_open_shell(
         self: &Arc<Self>,
         cols: u32,
@@ -679,7 +1227,11 @@ impl SshInner {
         if !state.authenticated {
             return Err("SSH is not authenticated".to_owned());
         }
-        let handle = state.handle.take().ok_or("SSH is not connected")?;
+        let handle = state
+            .handle
+            .as_ref()
+            .ok_or("SSH is not connected")?
+            .clone();
         let channel = handle
             .channel_open_session()
             .await
@@ -810,7 +1362,17 @@ impl SshInner {
             .map_err(|_| "SSH session is closed".to_owned())
     }
 
-    fn close(&self) {
+    async fn shutdown(&self) {
+        self.forwards.lock().unwrap().clear();
+        let handle = self.state.lock().await.handle.take();
+        if let Some(handle) = handle {
+            let _ = handle
+                .disconnect(russh::Disconnect::ByApplication, "", "en")
+                .await;
+        }
+    }
+
+    fn close(self: &Arc<Self>) {
         if self.closed.swap(true, Ordering::SeqCst) {
             self.shared.set_closed();
             return;
@@ -824,6 +1386,31 @@ impl SshInner {
         }
         if let Some(sender) = self.io_tx.lock().unwrap().take() {
             let _ = sender.send(IoCommand::Close);
+        }
+        // Stop every forwarding rule; aborting a listener task drops its
+        // listener and JoinSet, which aborts active relays too.
+        let mut tasks = self.forward_tasks.lock().unwrap();
+        for (_, abort) in tasks.drain() {
+            abort.abort();
+        }
+        drop(tasks);
+        let inner = Arc::clone(self);
+        match tokio::runtime::Handle::try_current() {
+            Ok(runtime) => {
+                runtime.spawn(async move {
+                    inner.shutdown().await;
+                });
+            }
+            Err(_) => {
+                std::thread::spawn(move || {
+                    if let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build()
+                    {
+                        runtime.block_on(inner.shutdown());
+                    }
+                });
+            }
         }
     }
 }
@@ -911,6 +1498,44 @@ impl SshClient {
             .map_err(|error| format!("ssh auth task: {error}"))?
     }
 
+    /// Starts one port-forwarding rule on an authenticated connection.
+    /// `kind` is `local`, `remote`, or `dynamic`; resolves with JSON
+    /// `{"id":"...","bind":"host:port","port":N}` (an ephemeral port when 0
+    /// was requested).
+    pub async fn start_forward(
+        this: Instance<Self>,
+        id: String,
+        kind: String,
+        bind_host: String,
+        bind_port: u32,
+        target_host: String,
+        target_port: u32,
+    ) -> Result<String, String> {
+        let inner = this.with(|client| Arc::clone(&client.inner));
+        background(async move {
+            inner
+                .do_start_forward(id, kind, bind_host, bind_port, target_host, target_port)
+                .await
+        })
+        .await
+        .map_err(|error| format!("ssh forward task: {error}"))?
+    }
+
+    /// Stops one forwarding rule by id.
+    pub async fn stop_forward(this: Instance<Self>, id: String) -> Result<(), String> {
+        let inner = this.with(|client| Arc::clone(&client.inner));
+        background(async move { inner.do_stop_forward(id).await })
+            .await
+            .map_err(|error| format!("ssh forward task: {error}"))?
+    }
+
+    /// Returns active forwarding rules and byte counters as JSON
+    /// `[{"id":"...","up":N,"down":N}]`.
+    pub fn forward_stats(this: Instance<Self>) -> Result<String, String> {
+        let inner = this.with(|client| Arc::clone(&client.inner));
+        inner.do_forward_stats()
+    }
+
     /// Opens a session channel with a PTY sized `cols` x `rows` and a login
     /// shell. Requires a successful authentication first.
     pub async fn open_shell(
@@ -972,6 +1597,13 @@ mod tests {
     use russh::{Channel, ChannelId, Pty};
     use tokio::net::TcpListener;
 
+    /// Lets a test drive the server side of a remote forward: the handler
+    /// hands over the session handle when `tcpip_forward` succeeds.
+    static FORWARD_HANDLE: std::sync::Mutex<Option<mpsc::UnboundedSender<(u32, russh::server::Handle)>>> =
+        std::sync::Mutex::new(None);
+    static FORWARD_PORTS: std::sync::Mutex<Vec<(String, u32)>> =
+        std::sync::Mutex::new(Vec::new());
+
     /// Test-only ed25519 keys (generated with ssh-keygen, used nowhere else).
     const HOST_KEY: &str = "-----BEGIN OPENSSH PRIVATE KEY-----
 b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW
@@ -991,12 +1623,14 @@ qOnGpoSygkYrQItZKAGrAAAAEnNjYW5saW5lLXRlc3QtaG9zdAECAw==
         fn new_client(&mut self, _: Option<SocketAddr>) -> TestHandler {
             TestHandler {
                 accept_keys: self.accept_keys,
+                shell_channel: None,
             }
         }
     }
 
     struct TestHandler {
         accept_keys: bool,
+        shell_channel: Option<ChannelId>,
     }
 
     impl russh::server::Handler for TestHandler {
@@ -1056,6 +1690,7 @@ qOnGpoSygkYrQItZKAGrAAAAEnNjYW5saW5lLXRlc3QtaG9zdAECAw==
             channel: ChannelId,
             session: &mut ServerSession,
         ) -> Result<(), Self::Error> {
+            self.shell_channel = Some(channel);
             session.channel_success(channel)?;
             session.data(channel, b"welcome\r\n".to_vec())?;
             Ok(())
@@ -1067,6 +1702,11 @@ qOnGpoSygkYrQItZKAGrAAAAEnNjYW5saW5lLXRlc3QtaG9zdAECAw==
             data: &[u8],
             session: &mut ServerSession,
         ) -> Result<(), Self::Error> {
+            // Only the shell channel echoes here; forwarded channels are
+            // served by their own relay task.
+            if self.shell_channel != Some(channel) {
+                return Ok(());
+            }
             if data == b"exit\r\n" {
                 session.exit_status_request(channel, 7)?;
                 session.eof(channel)?;
@@ -1075,6 +1715,63 @@ qOnGpoSygkYrQItZKAGrAAAAEnNjYW5saW5lLXRlc3QtaG9zdAECAw==
             }
             session.data(channel, data.to_vec())?;
             Ok(())
+        }
+
+        async fn channel_open_direct_tcpip(
+            &mut self,
+            channel: Channel<ServerMsg>,
+            _host_to_connect: &str,
+            _port_to_connect: u32,
+            _originator_address: &str,
+            _originator_port: u32,
+            reply: ChannelOpenHandle,
+            _session: &mut ServerSession,
+        ) -> Result<(), Self::Error> {
+            reply.accept().await;
+            // Echo whatever the client sends on a direct-tcpip channel.
+            let mut stream = channel.into_stream();
+            tokio::spawn(async move {
+                let mut buf = [0u8; 4096];
+                loop {
+                    match stream.read(&mut buf).await {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => {
+                            if stream.write_all(&buf[..n]).await.is_err() {
+                                break;
+                            }
+                        }
+                    }
+                }
+            });
+            Ok(())
+        }
+
+        async fn tcpip_forward(
+            &mut self,
+            address: &str,
+            port: &mut u32,
+            session: &mut ServerSession,
+        ) -> Result<bool, Self::Error> {
+            if *port == 0 {
+                *port = 43210;
+            }
+            FORWARD_PORTS
+                .lock()
+                .unwrap()
+                .push((address.to_owned(), *port));
+            if let Some(sender) = FORWARD_HANDLE.lock().unwrap().as_ref() {
+                let _ = sender.send((*port, session.handle()));
+            }
+            Ok(true)
+        }
+
+        async fn cancel_tcpip_forward(
+            &mut self,
+            _address: &str,
+            _port: u32,
+            _session: &mut ServerSession,
+        ) -> Result<bool, Self::Error> {
+            Ok(true)
         }
     }
 
@@ -1201,6 +1898,207 @@ qOnGpoSygkYrQItZKAGrAAAAEnNjYW5saW5lLXRlc3QtaG9zdAECAw==
                 .await
                 .unwrap();
             assert_eq!(code, Some(7));
+            inner.close();
+        });
+    }
+
+    fn spawn_echo_server() -> u16 {
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        listener.set_nonblocking(true).unwrap();
+        std::thread::spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            runtime.block_on(async move {
+                let listener = TcpListener::from_std(listener).unwrap();
+                loop {
+                    let Ok((mut stream, _)) = listener.accept().await else {
+                        break;
+                    };
+                    tokio::spawn(async move {
+                        let mut buf = [0u8; 4096];
+                        loop {
+                            match stream.read(&mut buf).await {
+                                Ok(0) | Err(_) => break,
+                                Ok(n) => {
+                                    if stream.write_all(&buf[..n]).await.is_err() {
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    });
+                }
+            });
+        });
+        port
+    }
+
+    fn parse_forward_stats(json: &str) -> Vec<(String, u64, u64)> {
+        // Minimal parser for [{"id":"...","up":N,"down":N}].
+        let mut out = Vec::new();
+        let mut rest = json;
+        while let Some(start) = rest.find("{\"id\":\"") {
+            rest = &rest[start + 7..];
+            let Some(end) = rest.find('"') else { break };
+            let id = rest[..end].to_owned();
+            rest = &rest[end..];
+            let up_start = rest.find("\"up\":").unwrap() + 5;
+            rest = &rest[up_start..];
+            let up_end = rest.find(',').unwrap();
+            let up: u64 = rest[..up_end].parse().unwrap();
+            rest = &rest[up_end..];
+            let down_start = rest.find("\"down\":").unwrap() + 7;
+            rest = &rest[down_start..];
+            let down_end = rest.find('}').unwrap();
+            let down: u64 = rest[..down_end].parse().unwrap();
+            rest = &rest[down_end..];
+            out.push((id, up, down));
+        }
+        out
+    }
+
+    #[test]
+    fn local_dynamic_and_remote_forwards_relay_and_account_bytes() {
+        let port = start_server();
+        let echo_port = spawn_echo_server();
+        let rt = runtime();
+        rt.block_on(async {
+            let inner = Arc::new(SshInner::new());
+            inner.do_connect("127.0.0.1".into(), port as u32).await.unwrap();
+            assert!(inner.do_decide_host_key(true).await.unwrap());
+            inner
+                .do_authenticate_password("deploy".into(), "s3cret".into())
+                .await
+                .unwrap();
+
+            // Local forward: 127.0.0.1:0 -> echo through the SSH server.
+            let started = inner
+                .do_start_forward(
+                    "local-1".into(),
+                    "local".into(),
+                    "127.0.0.1".into(),
+                    0,
+                    "127.0.0.1".into(),
+                    echo_port as u32,
+                )
+                .await
+                .unwrap();
+            let local_port: u16 = started
+                .split("\"port\":")
+                .nth(1)
+                .unwrap()
+                .trim_end_matches('}')
+                .parse()
+                .unwrap();
+            let mut conn = TcpStream::connect(("127.0.0.1", local_port)).await.unwrap();
+            conn.write_all(b"ping-local").await.unwrap();
+            let mut buf = [0u8; 10];
+            conn.read_exact(&mut buf).await.unwrap();
+            assert_eq!(&buf, b"ping-local");
+            // Give the relay a moment to finish accounting.
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            let stats = parse_forward_stats(&inner.do_forward_stats().unwrap());
+            let local = stats.iter().find(|(id, _, _)| id == "local-1").unwrap();
+            assert_eq!(local.1, 10);
+            assert_eq!(local.2, 10);
+            drop(conn);
+            inner.do_stop_forward("local-1".into()).await.unwrap();
+            assert!(parse_forward_stats(&inner.do_forward_stats().unwrap()).is_empty());
+
+            // Dynamic forward (SOCKS5): CONNECT echo target through the server.
+            let started = inner
+                .do_start_forward(
+                    "socks-1".into(),
+                    "dynamic".into(),
+                    "127.0.0.1".into(),
+                    0,
+                    String::new(),
+                    0,
+                )
+                .await
+                .unwrap();
+            let socks_port: u16 = started
+                .split("\"port\":")
+                .nth(1)
+                .unwrap()
+                .trim_end_matches('}')
+                .parse()
+                .unwrap();
+            let mut proxy = TcpStream::connect(("127.0.0.1", socks_port)).await.unwrap();
+            proxy.write_all(&[5, 1, 0]).await.unwrap();
+            let mut method = [0u8; 2];
+            proxy.read_exact(&mut method).await.unwrap();
+            assert_eq!(method, [5, 0]);
+            proxy
+                .write_all(&[5, 1, 0, 1, 127, 0, 0, 1, 0, 80])
+                .await
+                .unwrap();
+            let mut reply_head = [0u8; 4];
+            proxy.read_exact(&mut reply_head).await.unwrap();
+            assert_eq!(reply_head[0..2], [5, 0]);
+            let mut rest = [0u8; 6];
+            proxy.read_exact(&mut rest).await.unwrap();
+            proxy.write_all(b"ping-socks").await.unwrap();
+            let mut echo = [0u8; 10];
+            proxy.read_exact(&mut echo).await.unwrap();
+            assert_eq!(&echo, b"ping-socks");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            let stats = parse_forward_stats(&inner.do_forward_stats().unwrap());
+            let socks = stats.iter().find(|(id, _, _)| id == "socks-1").unwrap();
+            assert_eq!(socks.1, 10);
+            assert_eq!(socks.2, 10);
+            drop(proxy);
+            inner.do_stop_forward("socks-1".into()).await.unwrap();
+
+            // Remote forward: server assigns a port and opens a channel back to
+            // our local echo target.
+            let (tx, mut rx) = mpsc::unbounded_channel();
+            *FORWARD_HANDLE.lock().unwrap() = Some(tx);
+            let started = inner
+                .do_start_forward(
+                    "remote-1".into(),
+                    "remote".into(),
+                    "127.0.0.1".into(),
+                    0,
+                    "127.0.0.1".into(),
+                    echo_port as u32,
+                )
+                .await
+                .unwrap();
+            assert!(started.contains("43210"), "unexpected: {started}");
+            let (assigned_port, server_handle) = rx.recv().await.unwrap();
+            assert_eq!(assigned_port, 43210);
+            let mut channel = server_handle
+                .channel_open_forwarded_tcpip("127.0.0.1", assigned_port, "127.0.0.1", 0)
+                .await
+                .unwrap();
+            channel.data_bytes(b"ping-remote".to_vec()).await.unwrap();
+            let mut echo = Vec::new();
+            while echo.len() < 11 {
+                match channel.wait().await {
+                    Some(ChannelMsg::Data { data }) => echo.extend_from_slice(&data),
+                    Some(ChannelMsg::Eof) | Some(ChannelMsg::Close) | None => break,
+                    Some(_) => {}
+                }
+            }
+            assert_eq!(&echo, b"ping-remote");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            let stats = parse_forward_stats(&inner.do_forward_stats().unwrap());
+            let remote = stats.iter().find(|(id, _, _)| id == "remote-1").unwrap();
+            assert_eq!(remote.1, 11);
+            assert_eq!(remote.2, 11);
+            inner.do_stop_forward("remote-1".into()).await.unwrap();
+            *FORWARD_HANDLE.lock().unwrap() = None;
+            assert!(inner.do_start_forward(
+                "bad id!".into(), "local".into(), "127.0.0.1".into(), 0, "127.0.0.1".into(), 1
+            ).await.is_err());
+            assert!(inner.do_start_forward(
+                "x".into(), "bogus".into(), "127.0.0.1".into(), 0, "127.0.0.1".into(), 1
+            ).await.is_err());
+            inner.do_stop_forward("remote-1".into()).await.unwrap_err();
             inner.close();
         });
     }
