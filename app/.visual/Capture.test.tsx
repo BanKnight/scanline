@@ -693,6 +693,35 @@ test(
 );
 
 test(
+  "refreshes docs/screenshots/current-host-credential.png and current-host-key.png",
+  async () => {
+    const app = await open("./HostOverlayApp.tsx", {
+      width: 1240,
+      height: 710,
+      colorScheme: "light",
+      locale: "en-US",
+      localeSettings: { languages: ["en-US"] },
+    });
+    await app.waitUntil(() => app.texts().includes("Running"), { timeout: 15000 });
+    await cleanPrompt(app);
+    await app.press("id:rail-hosts");
+    await app.waitUntil(() => app.shows("id:host-row-h-shell"), { timeout: 5000 });
+    await app.press("id:host-connect-h-shell");
+    await app.waitUntil(() => app.shows("id:host-credential-card"), {
+      timeout: 5000,
+    });
+    await app.wait(200);
+    await app.screenshot("../docs/screenshots/current-host-credential.png");
+    await app.type("id:host-credential-input", "s3cret");
+    await app.press("id:host-credential-submit");
+    await app.waitUntil(() => app.shows("id:host-key-card"), { timeout: 5000 });
+    await app.wait(200);
+    await app.screenshot("../docs/screenshots/current-host-key.png");
+  },
+  120_000,
+);
+
+test(
   "refreshes docs/screenshots/current-host-import.png and current-identity.png",
   async () => {
     const app = await open("./HostsApp.tsx", {

@@ -1,10 +1,10 @@
 # 当前状态（current.md — 滚动更新）
 
-> 最后更新：2026-12-31（特性 26 批 D 第六片：PuTTY/MobaXterm/SecureCRT 检测，365 项门禁通过；待提交推送 `main`）
+> 最后更新：2026-12-31（特性 26 批 D 第七片已提交；准备下一片）
 
 ## 一句话状态
 
-HEAD 为 `2da1119`（特性 26 批 D 第五片：主机编辑跳转密钥库保留草稿）。本段落地批 D 第六片：**PuTTY / MobaXterm / SecureCRT 检测**（Rust `VaultStore.scan_other_sources`、`sshImport.ts` 三解析器与预览合并、`HostImportPage` 来源摘要与 Detected chip、测试/截图/文档）；全量门禁 365 项通过。当前改动待提交推送 `main`。
+HEAD 为批 D 第七片（主机密钥/凭据浮层截图纳入采集；`current-host-credential.png` / `current-host-key.png`）。全量门禁 365 项通过。下一步做批 D 剩余的隧道/SFTP/RDP/快速连接。
 
 ## 本 session 焦点
 
@@ -21,9 +21,9 @@ HEAD 为 `2da1119`（特性 26 批 D 第五片：主机编辑跳转密钥库保�
 
 ## 进度
 
-- **已完成**：批 D 首片（`31d0e75`）、次片（`339c8ae`）、第三片（`471cada`）、第四片（`73e962a`）、第五片（`2da1119`）、第六片（本段，待提交）；`nsh check` 无 warning、`nsh build`（1.0 MB js / 3.0 MB bytecode / 35 assets）、全量 `nsh test` **365 项（364 通过 + 0 失败 + 1 跳过）**；GTK `current-host-import` 截图通过。
-- **进行中**：提交并推送批 D 第六片到 `main`。
-- **待办**：见 `docs/gtd/next-actions.md`（批 D 剩余：隧道/SFTP/RDP/快速连接、主机密钥/凭据浮层截图；特性 29 后续；平台铺开收尾；发布前再议）。
+- **已完成**：批 D 首片（`31d0e75`）、次片（`339c8ae`）、第三片（`471cada`）、第四片（`73e962a`）、第五片（`2da1119`）、第六片（`7ea8885`）；`nsh check` 无 warning、`nsh build`（1.0 MB js / 3.0 MB bytecode / 35 assets）、全量 `nsh test` **365 项（364 通过 + 0 失败 + 1 跳过）**；GTK `current-host-import` 截图通过。
+- **进行中**：调研批 D 剩余（隧道/SFTP/RDP/快速连接）。
+- **待办**：见 `docs/gtd/next-actions.md`（批 D 剩余：隧道/SFTP/RDP/快速连接；特性 29 后续；平台铺开收尾；发布前再议）。
 
 ## 阻塞 / 风险 / 环境坑
 
@@ -38,15 +38,14 @@ HEAD 为 `2da1119`（特性 26 批 D 第五片：主机编辑跳转密钥库保�
 
 ## 易丢的关键上下文
 
-- **未提交改动**（HEAD `2da1119`）：`app/ext/scanline-native/src/vault.rs`、`app/vault/{sshImport.ts,sshImport.test.ts}`、`app/terminal/{HostImportPage.tsx,HostsFixture.tsx,HostsUi.test.tsx}`、`app/locales/app.yml`、`app/.visual/HostsApp.tsx`、`app/DESIGN.md`、`docs/{STATUS,changelog,gtd/next-actions,handoff/current}.md`、`docs/screenshots/current-host-import.png`、`docs/handoff/snapshots/20261231-2310.md`。
+- 待提交/推送批 D 第七片（`.visual/HostOverlayApp.tsx`、`Capture.test.tsx`、2 张截图与文档）。
 - 提交 trailer：`Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`；开发期直接提交/推送 `main` 已授权。
 
 ## 下一步
 
-1. 提交并推送批 D 第六片到 `main`。
-2. 批 D 剩余：隧道/SFTP/RDP/快速连接（诚实不可用或实现）、主机密钥/凭据浮层截图。
+1. 批 D 剩余：隧道/SFTP/RDP/快速连接（诚实不可用或实现）。
 3. 特性 29 后续：NSH `Extensions` 磁盘加载、`nshpkg` 签名安装/升级回滚、插件管理 UI（§3.4 需先定案）、settings 贡献接入、第一方迁移、其他敏感写审批 kind。
 4. 平台铺开收尾：上滑输入行全屏草稿、Web 远程会话、macOS/zsh 复核、Android APK/真机、iOS §7.0。
 5. 发布前再议：Windows 真机验收/打包、app id 定案（占位 `com.example.scanline`）。
 
-_最后更新：2026-12-31 23:10 · 触发原因：特性 26 批 D 第六片 PuTTY/MobaXterm/SecureCRT 检测收尾（/handoff save）_
+_最后更新：2026-12-31 23:20 · 触发原因：批 D 第六片已推送，纠正 handoff 状态（/handoff save）_

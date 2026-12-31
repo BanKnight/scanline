@@ -3,6 +3,13 @@
 > 项目变更 / 交付 / 规则进化的**唯一流水账**（倒序追加）。
 > 当前状态快照见 [STATUS.md](STATUS.md)；待办见 [gtd/next-actions.md](gtd/next-actions.md)；会话交接见 [handoff/current.md](handoff/current.md)。
 
+## 2026-12-31 — 特性 26 批 D 第七片：主机密钥/凭据浮层截图纳入采集
+
+- **采集 fixture**：新增 `app/.visual/HostOverlayApp.tsx`——种子 1 台 SSH 主机 + 确定性 `HostConnector`（伪 `SHA256:BBBB…` 指纹、空认证），经真实 `TerminalScreen` 连接流程触发 `hostCredentialRequest` 与 `hostKeyRequest`。
+- **用例/截图**：`app/.visual/Capture.test.tsx` 新增 `refreshes docs/screenshots/current-host-credential.png and current-host-key.png`（点击 Connect → 凭据浮层 → 输入测试口令提交 → 主机密钥浮层）；GTK 采集通过，生成 2 张新图并打开查看（现 30 GTK + 1 Web 共 31 张）；`docs/screenshots/README.md` 更新计数、加入两行说明并移除「尚未纳入」。
+- **文档**：`docs/gtd/next-actions.md` 批 D 条目标记浮层截图已完成；`docs/handoff/current.md` 同步。
+- **未做**：批 D 剩余隧道/SFTP/RDP/快速连接仍待后续片。
+
 ## 2026-12-31 — 🔑 特性 26 批 D 第六片（PuTTY / MobaXterm / SecureCRT 检测）
 
 - **Rust（`ext/scanline-native/src/vault.rs`）**：新增 `VaultStore.scan_other_sources()`（async + `blocking` 移出引擎线程；wasm32 返回三项 `supported:false` 数组）；`scan_other_sources_at` 在 HOME/APPDATA 下检测 PuTTY sessions（`~/.putty/sessions`、`%APPDATA%/PuTTY/sessions`）、MobaXterm（`MobaXterm.ini` 常见位置）、SecureCRT（`~/.securecrt/Sessions`、macOS Application Support、`%APPDATA%/VanDyke/SecureCRT/Config/Sessions`）；目录与文件经 `check_ssh_dir`/`open_ssh_file`（拒绝符号链接/异主/非普通文件、512 KiB 上限、严格 UTF-8），只读 `.ini`/`session.ini`，每源返回 `{ id, supported, available, config, error }` JSON；Rust 测试 `scans_other_terminal_session_sources` 覆盖三源解析与空目录不可用。
