@@ -618,7 +618,13 @@ request still passes the feature-20 trust gate. The surfaces follow the design a
 | Mobile history chips / card actions | Compact filter chips and card Copy/Details use 44px touch targets; results update in place | instant bindings; `transition-colors duration-[120ms]`; `motion-reduce:transition-none` |
 | Block history search / filters | Query text, result cards, counts and empty/no-results states swap in place; filter chips and session menu selection update in place | instant bindings; chip hover `transition-colors duration-[120ms]`, `motion-reduce:transition-none`; `Menu` popup transition |
 | Block history card hover / press | Card body background wash on hover and active press | `transition-colors duration-[120ms]`; `motion-reduce:transition-none` |
-| Hosts / Settings views | Destinations mount in place; settings values update live on config reload; buttons share `Button` transitions | instant (`If`); no enter transition; reduced motion unaffected |
+| Settings view | Destination mounts in place; settings values update live on config reload; buttons share `Button` transitions | instant (`If`); no enter transition; reduced motion unaffected |
+| Hosts / Keys library (feature 26) | Destination mounts in place; `Hosts` / `Keys` tab selection crossfades (`bg-tint`/`primary`); search filters groups and key rows in place; the `＋` object menu opens as a `Menu` popup (new host / import hosts; generate key / import key / agent key disabled); row cards update in place after saves | tab/row/chip `transition-colors duration-[120ms]`, row hover/active wash (`hover:bg-tint active:bg-fill-search`), `motion-reduce:transition-none`; `Menu` popup transition; instant (`If`/`Each`) list bindings |
+| Host / key push pages | `HostEditPage`, `KeygenPage` and `KeyDetailPage` cover the content area in place; desktop mounts a 44px push header (Back + title + ⋯) while mobile uses the app bar title/back; status bar swaps to the view title | instant (`If` mount/unmount); Back/row/menu item hover/active `transition-colors duration-[120ms]`, `motion-reduce:transition-none`; buttons share `Button` transitions |
+| Key generation states | Algorithm rows crossfade selected (`border-brand bg-brand-tint`) ↔ unselected; passphrase switch mounts/unmounts the passphrase field; Generate swaps idle → busy (`keygen-busy`) → result card (`keygen-saved`, fingerprint, public key) or inline error in place | `transition-[background-color,border-color] duration-[120ms]` on algorithm rows; instant `If` bindings; copy button uses `Button` transitions |
+| Key detail actions | Public key copy swaps the button label to `Copied` for 1.6s; referenced keys keep Delete disabled with the referencing hosts/identities listed; inline rename and delete confirmation update in place | instant bindings; `copied` timer clears on unmount; confirm buttons share `Button` transitions |
+| Host edit object menu / delete confirm | ⋯ menu opens as a `Menu` popup (Connect disabled, Duplicate, Delete); Delete mounts the inline confirmation card above the form | `Menu` popup transition; instant (`If` mount/unmount); confirm buttons share `Button` transitions |
+| Mobile hosts / keys | Library uses the 52px FAB (new host / new key by tab); push pages take over the app bar title and back button (Back pops to the library, Android system back does the same); desktop push headers are hidden | instant (`If` bindings); FAB hover/active wash and press scale as other FABs; `motion-reduce:transition-none` |
 | Desktop settings group nav | 200px left nav rows crossfade inactive (`text-ink-2`/`hover:bg-tint`) ↔ selected (`bg-tint`/`text-primary`/semibold); the right pane swaps group cards in place with the heading binding | `transition-colors duration-[120ms]` on nav rows; instant (`If`) group content; `motion-reduce:transition-none` |
 | Settings field editing (all nine groups) | Theme rows, switches, segmented controls, selects, text fields and shortcut recorder update the live app in place after `saveConfig` (`theme`/`colorScheme`/terminal/AI/`[keys]` write back to `scanline.toml`); the inline `Saving…`/`Saved` status swaps in place and clears after 1.8s; validation errors (AI, shortcut invalid/reserved/conflict, save failure) appear/disappear in place | theme row and nav-row hover/active washes `transition-colors duration-[120ms]`, theme preview block uses the theme palette; `Switch`/`Segmented`/`Select`/`ShortcutInput` share `Button` transitions (`duration-[120ms]`, `motion-reduce:transition-none`); status/error text instant (`If`) |
 
@@ -801,8 +807,20 @@ native `ShellIntegration` (no TSX `fs.write` capability).
   prototype expects the row); plugin rows are read-only owner summaries from the kernel snapshot
   (no trusted chip yet — the plugin manager UI awaits the §3.4 prototype decision); about uses
   `appInfo`, `checkForUpdate`, `openUrl` and `openPath`; cursor-style overrides map onto NSH's native
-  cursor box (`cursorStyleOverrides`). `HostsView` is the v1.0 guidance state (the SSH
-  host/key vault is feature 26).
+  cursor box (`cursorStyleOverrides`). `HostsView` now implements feature 26 batch A: a local
+  encrypted host/key vault (`vault/model.ts`, `vault/store.ts`, `vault/sshKey.ts`, native
+  `ext/scanline-native/src/vault.rs`), `Hosts` / `Keys` segmented tabs with search, grouped
+  host cards, key rows, a `＋` object menu, host edit push page, key generation push page and
+  key detail page (copy public key, inline rename, reference-protected delete). Native storage is
+  `<dataDir>/vault/{vault.json,vault.key}` (0700 dir, 0600 files, atomic writes); web falls back to
+  NSH Storage (`scanline.vault.*`, same-origin plaintext labeled as web preview storage). Private
+  keys are stored only as `v2.vault.*` (AES-GCM with the machine vault key) or
+  `v2.passphrase.*` (PBKDF2-SHA256 210k + AES-GCM outer layer) blobs and are never shown; RSA-4096
+  generation runs in Rust off the engine thread, ed25519/ECDSA P-256 use WebCrypto. Deferred in
+  feature 26: import from `~/.ssh`/PuTTY, identities tab, real SSH transport/connect, first-connect
+  fingerprint approval (`known_hosts`), tunnel and SFTP sessions, RDP session, quick connect, and
+  the host `Connect` action (honestly disabled in the library row and edit menu until transport
+  exists); the agent-key row is an honest disabled placeholder.
 - Block drawer chrome: no prototype token exists for a translucent drawer over the terminal or a scrim;
   the drawer uses `bg-elevated` + `sep-strong` (same elevation language as `Menu`/search), and the paste
   confirm scrim uses `token("term")` at 0.45 (the prototype's `.dim` is raw `#000` at 0.45) with no

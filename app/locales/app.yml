@@ -1201,29 +1201,604 @@ history.cancelSelection:
   zh-CN: 取消
 
 hosts.title:
-  en: Hosts
-  zh-CN: 主机库
+  en: "Hosts"
+  zh-CN: "主机库"
 
 hosts.subtitle:
-  en: Connection address book
-  zh-CN: 连接资产地址簿
-
-hosts.emptyTitle:
-  en: Host library coming in v1.0
-  zh-CN: 主机库将在 v1.0 提供
-
-hosts.emptyBody:
-  en: Saved SSH hosts, keys and quick connect will live here. Terminal sessions are local only for now.
-  zh-CN: 保存的 SSH 主机、密钥与快速连接将在这里管理；当前终端会话仅为本机会话。
-
-hosts.openTerminal:
-  en: Open terminal
-  zh-CN: 打开终端
+  en: "Connection address book"
+  zh-CN: "连接资产地址簿"
 
 hosts.statusView:
-  en: Hosts
-  zh-CN: 主机库
+  en: "Hosts"
+  zh-CN: "主机库"
 
+hosts.tabHosts:
+  en: "Hosts"
+  zh-CN: "主机"
+
+hosts.tabKeys:
+  en: "Keys"
+  zh-CN: "密钥"
+
+hosts.searchHosts:
+  en: "Search name / address / tag…"
+  zh-CN: "检索主机名 / 地址 / 标签…"
+
+hosts.searchKeys:
+  en: "Search key name / fingerprint…"
+  zh-CN: "检索密钥名 / 指纹…"
+
+hosts.newHost:
+  en: "New host"
+  zh-CN: "新建主机"
+
+hosts.newKey:
+  en: "New key"
+  zh-CN: "新建密钥"
+
+hosts.hostImportSoon:
+  en: "Import hosts (soon)"
+  zh-CN: "导入主机（即将提供）"
+
+hosts.importKeySoon:
+  en: "Import key file (soon)"
+  zh-CN: "导入密钥文件（即将提供）"
+
+hosts.agentKeySoon:
+  en: "Reference agent key (soon)"
+  zh-CN: "引用 agent 密钥（即将提供）"
+
+hosts.generatedKey:
+  en: "Generate new key"
+  zh-CN: "生成新密钥"
+
+hosts.connectUnavailable:
+  en: "Manage hosts and keys here; SSH sessions arrive with the transport layer."
+  zh-CN: "这里先管理主机与密钥；SSH 会话将在传输层接入后提供。"
+
+hosts.connect:
+  en: "Connect"
+  zh-CN: "连接"
+
+hosts.addMenu:
+  en: "Add"
+  zh-CN: "添加"
+
+hosts.done:
+  en: "Done"
+  zh-CN: "完成"
+
+hosts.chipSsh:
+  en: "SSH"
+  zh-CN: "SSH"
+
+hosts.chipSftp:
+  en: "SFTP"
+  zh-CN: "SFTP"
+
+hosts.chipTunnel:
+  en: "Tunnel"
+  zh-CN: "隧道"
+
+hosts.chipRdp:
+  en: "RDP"
+  zh-CN: "RDP"
+
+hosts.keyUnreferenced:
+  en: "Unreferenced"
+  zh-CN: "未被引用"
+
+hosts.hostEditTitle:
+  en: "Host · %{name}"
+  zh-CN: "主机 · %{name}"
+
+hosts.keygenSaved:
+  en: "Generated and saved to vault"
+  zh-CN: "已生成并保存到 vault"
+
+hosts.copyFingerprint:
+  en: "Copy fingerprint"
+  zh-CN: "复制指纹"
+
+hosts.keyPrivateNote:
+  en: "Private key is encrypted in the local vault and never displayed"
+  zh-CN: "私钥加密存放于本地 vault，不会展示"
+
+hosts.referencesTitle:
+  en: "Referenced by"
+  zh-CN: "被以下主机引用"
+
+hosts.localEncrypted:
+  en: "Local encrypted · never leaves this device"
+  zh-CN: "本地加密 · 不出机器"
+
+hosts.webStorage:
+  en: "Web preview · vault stored in browser storage"
+  zh-CN: "Web 预览 · vault 存于浏览器本地存储"
+
+hosts.never:
+  en: "Never connected"
+  zh-CN: "从未连接"
+
+hosts.today:
+  en: "Today %{time}"
+  zh-CN: "今天 %{time}"
+
+hosts.yesterday:
+  en: "Yesterday %{time}"
+  zh-CN: "昨天 %{time}"
+
+hosts.daysAgo:
+  en: "%{n} days ago"
+  zh-CN: "%{n} 天前"
+
+hosts.ungrouped:
+  en: "Ungrouped"
+  zh-CN: "未分组"
+
+hosts.hostCount:
+  en: "%{hosts} hosts · %{groups} groups"
+  zh-CN: "%{hosts} 台主机 · %{groups} 组"
+
+hosts.keyCount:
+  en: "%{keys} keys · local encrypted"
+  zh-CN: "%{keys} 把密钥 · 本地加密"
+
+hosts.emptyHostsTitle:
+  en: "No hosts yet"
+  zh-CN: "还没有主机"
+
+hosts.emptyHostsBody:
+  en: "Add a host to keep its address, authentication and session types in one place."
+  zh-CN: "添加主机，集中保存地址、认证方式与会话类型。"
+
+hosts.emptyHostsCta:
+  en: "New host"
+  zh-CN: "新建主机"
+
+hosts.noHostResultsTitle:
+  en: "No hosts match your search"
+  zh-CN: "没有匹配的主机"
+
+hosts.noHostResultsBody:
+  en: "Try a different name, address or service."
+  zh-CN: "换个名称、地址或服务试试。"
+
+hosts.clearSearch:
+  en: "Clear search"
+  zh-CN: "清除检索"
+
+hosts.emptyKeysTitle:
+  en: "No keys yet"
+  zh-CN: "还没有密钥"
+
+hosts.emptyKeysBody:
+  en: "Generate an Ed25519 key locally; the private key never leaves this machine."
+  zh-CN: "在本机生成 Ed25519 密钥；私钥不出本机。"
+
+hosts.emptyKeysCta:
+  en: "Generate key"
+  zh-CN: "生成密钥"
+
+hosts.noKeyResultsTitle:
+  en: "No keys match your search"
+  zh-CN: "没有匹配的密钥"
+
+hosts.noKeyResultsBody:
+  en: "Try a different key name or fingerprint."
+  zh-CN: "换个密钥名或指纹试试。"
+
+hosts.agentGroup:
+  en: "Agent forwarding"
+  zh-CN: "agent 转发"
+
+hosts.agentGroupDesc:
+  en: "Keys from the local ssh-agent, never written to disk"
+  zh-CN: "引用本机 ssh-agent 的密钥，不落盘"
+
+hosts.agentKeysCount:
+  en: "%{count} registered"
+  zh-CN: "%{count} 把在册"
+
+hosts.agentSoon:
+  en: "ssh-agent bridge arrives with the transport layer"
+  zh-CN: "ssh-agent 桥接将在传输层接入后提供"
+
+hosts.keyReferenced:
+  en: "%{count} references"
+  zh-CN: "引用 %{count} 处"
+
+hosts.keyImportedOn:
+  en: "Imported %{date}"
+  zh-CN: "导入 %{date}"
+
+hosts.keyCreatedOn:
+  en: "Created %{date}"
+  zh-CN: "创建 %{date}"
+
+hosts.keygenTitle:
+  en: "Generate key"
+  zh-CN: "生成密钥"
+
+hosts.keyDetailTitle:
+  en: "Key · %{name}"
+  zh-CN: "密钥 · %{name}"
+
+hosts.editTitle:
+  en: "Host · %{name}"
+  zh-CN: "主机 · %{name}"
+
+hosts.newHostTitle:
+  en: "New host"
+  zh-CN: "新建主机"
+
+hosts.back:
+  en: "Hosts"
+  zh-CN: "主机库"
+
+hosts.backKeys:
+  en: "Keys"
+  zh-CN: "密钥"
+
+hosts.algoEd25519:
+  en: "Ed25519"
+  zh-CN: "Ed25519"
+
+hosts.algoRsa:
+  en: "RSA-4096"
+  zh-CN: "RSA-4096"
+
+hosts.algoEcdsa:
+  en: "ECDSA"
+  zh-CN: "ECDSA"
+
+hosts.algoEd25519Desc:
+  en: "Recommended · fast and secure, the default for modern servers"
+  zh-CN: "推荐 · 快速且安全，现代服务器默认选它"
+
+hosts.algoRsaDesc:
+  en: "Compatibility for older servers and appliances"
+  zh-CN: "兼容老服务器与老旧 appliance"
+
+hosts.algoEcdsaDesc:
+  en: "NIST P-256; use only when a device requires it"
+  zh-CN: "NIST P-256；仅在设备明确要求时使用"
+
+hosts.current:
+  en: "Current"
+  zh-CN: "当前"
+
+hosts.nameSection:
+  en: "Name and passphrase"
+  zh-CN: "名称与口令"
+
+hosts.keyName:
+  en: "Name"
+  zh-CN: "名称"
+
+hosts.keyNameDesc:
+  en: "Display name in the vault, editable"
+  zh-CN: "vault 内的显示名，可改"
+
+hosts.keyNamePlaceholder:
+  en: "Key name"
+  zh-CN: "密钥名称"
+
+hosts.passphrase:
+  en: "Passphrase-protect private key"
+  zh-CN: "口令加密私钥"
+
+hosts.passphraseDesc:
+  en: "Optional: encrypt the private key again before it is saved"
+  zh-CN: "可选：私钥落盘前用口令再加密一层"
+
+hosts.passphrasePlaceholder:
+  en: "Passphrase (optional)"
+  zh-CN: "口令（可选）"
+
+hosts.afterSection:
+  en: "After generating"
+  zh-CN: "生成后"
+
+hosts.afterBody:
+  en: "Verify the fingerprint inline, then the key is saved to the vault and selectable in host authentication; copy the public key for authorized_keys."
+  zh-CN: "指纹就地核对 → 直接入 vault，即可被主机编辑「认证方式 = 密钥」引用；公钥一键复制去 authorized_keys。"
+
+hosts.generateCta:
+  en: "Generate and save to vault"
+  zh-CN: "生成并保存到 vault"
+
+hosts.generating:
+  en: "Generating key… RSA-4096 may take a few seconds"
+  zh-CN: "正在生成密钥… RSA-4096 可能需要几秒"
+
+hosts.generateFailed:
+  en: "Key generation failed"
+  zh-CN: "密钥生成失败"
+
+hosts.keyGenerated:
+  en: "Saved to vault"
+  zh-CN: "已保存到 vault"
+
+hosts.copyPublic:
+  en: "Copy public key"
+  zh-CN: "复制公钥"
+
+hosts.copied:
+  en: "Copied"
+  zh-CN: "已复制"
+
+hosts.publicKey:
+  en: "Public key"
+  zh-CN: "公钥"
+
+hosts.fingerprint:
+  en: "Fingerprint"
+  zh-CN: "指纹"
+
+hosts.algorithm:
+  en: "Algorithm"
+  zh-CN: "算法"
+
+hosts.deleteKey:
+  en: "Delete key"
+  zh-CN: "删除密钥"
+
+hosts.keyInUse:
+  en: "In use by %{names}; remove those references first"
+  zh-CN: "正被 %{names} 引用，请先解除引用"
+
+hosts.deleteKeyConfirm:
+  en: "Delete this key from the vault?"
+  zh-CN: "从 vault 删除这把密钥？"
+
+hosts.deleteHost:
+  en: "Delete host"
+  zh-CN: "删除主机"
+
+hosts.deleteHostConfirm:
+  en: "Delete \"%{name}\"? Sessions using it keep their history."
+  zh-CN: "删除“%{name}”？已引用它的会话保留历史块。"
+
+hosts.confirmDelete:
+  en: "Delete"
+  zh-CN: "删除"
+
+hosts.cancel:
+  en: "Cancel"
+  zh-CN: "取消"
+
+hosts.duplicate:
+  en: "Duplicate"
+  zh-CN: "复制"
+
+hosts.rename:
+  en: "Rename"
+  zh-CN: "重命名"
+
+hosts.renameSave:
+  en: "Save name"
+  zh-CN: "保存名称"
+
+hosts.saved:
+  en: "Saved"
+  zh-CN: "已保存"
+
+hosts.hostActions:
+  en: "Host actions"
+  zh-CN: "主机操作"
+
+hosts.keyActions:
+  en: "Key actions"
+  zh-CN: "密钥操作"
+
+hosts.connectionSection:
+  en: "Connection"
+  zh-CN: "连接"
+
+hosts.authSection:
+  en: "Authentication"
+  zh-CN: "认证"
+
+hosts.sessionTypesSection:
+  en: "Session types"
+  zh-CN: "会话类型"
+
+hosts.hostName:
+  en: "Name"
+  zh-CN: "名称"
+
+hosts.group:
+  en: "Group"
+  zh-CN: "分组"
+
+hosts.groupPlaceholder:
+  en: "e.g. Production"
+  zh-CN: "例如：生产环境"
+
+hosts.protocol:
+  en: "Protocol"
+  zh-CN: "协议"
+
+hosts.protocolSsh:
+  en: "SSH"
+  zh-CN: "SSH"
+
+hosts.protocolRdp:
+  en: "RDP"
+  zh-CN: "RDP"
+
+hosts.address:
+  en: "Address"
+  zh-CN: "地址"
+
+hosts.addressPlaceholder:
+  en: "host or IP"
+  zh-CN: "主机名或 IP"
+
+hosts.port:
+  en: "Port"
+  zh-CN: "端口"
+
+hosts.username:
+  en: "Username"
+  zh-CN: "用户名"
+
+hosts.usernameDesc:
+  en: "Optional; leave empty to use the server default"
+  zh-CN: "可选；留空使用服务器默认"
+
+hosts.authMethod:
+  en: "Method"
+  zh-CN: "方式"
+
+hosts.authPassword:
+  en: "Password"
+  zh-CN: "密码"
+
+hosts.authKey:
+  en: "Key"
+  zh-CN: "密钥"
+
+hosts.authAgent:
+  en: "Agent"
+  zh-CN: "agent"
+
+hosts.authPasswordNote:
+  en: "Passwords are never stored; you will be prompted when connecting."
+  zh-CN: "密码不保存，连接时再询问。"
+
+hosts.authAgentNote:
+  en: "Uses keys from the local ssh-agent (bridge pending)."
+  zh-CN: "使用本机 ssh-agent 中的密钥（桥接待接入）。"
+
+hosts.authKeyPick:
+  en: "Key"
+  zh-CN: "密钥"
+
+hosts.authKeyNone:
+  en: "Select a key"
+  zh-CN: "选择密钥"
+
+hosts.authKeyNoneAvailable:
+  en: "No keys yet — generate one in the Keys tab first."
+  zh-CN: "还没有密钥 — 先在密钥段生成一把。"
+
+hosts.serviceTerminal:
+  en: "Terminal (SSH)"
+  zh-CN: "终端（SSH）"
+
+hosts.serviceTerminalDesc:
+  en: "Block stream + approval gate"
+  zh-CN: "块流 + 审批闸"
+
+hosts.serviceSftp:
+  en: "Files (SFTP)"
+  zh-CN: "文件（SFTP）"
+
+hosts.serviceSftpDesc:
+  en: "Transfer queue + drag and drop"
+  zh-CN: "传输队列 + 拖拽"
+
+hosts.serviceTunnel:
+  en: "Tunnel"
+  zh-CN: "隧道"
+
+hosts.serviceTunnelDesc:
+  en: "Port forwarding rules"
+  zh-CN: "端口映射规则"
+
+hosts.serviceRdp:
+  en: "Remote desktop"
+  zh-CN: "远程桌面"
+
+hosts.serviceRdpDesc:
+  en: "RDP full-window session"
+  zh-CN: "RDP 整窗会话"
+
+hosts.saveHost:
+  en: "Save host"
+  zh-CN: "保存主机"
+
+hosts.keyDetailRefs:
+  en: "Referenced hosts"
+  zh-CN: "引用主机"
+
+hosts.keyDetailNoRefs:
+  en: "Not referenced by any host yet"
+  zh-CN: "尚未被主机引用"
+
+hosts.keyDetailEncryption:
+  en: "Private key stored encrypted in the local vault"
+  zh-CN: "私钥已加密保存于本地 vault"
+
+hosts.keyDetailPassphrase:
+  en: "Passphrase protected (second layer)"
+  zh-CN: "已加口令保护（第二层）"
+
+hosts.keyDetailMachineOnly:
+  en: "Protected by the machine vault key"
+  zh-CN: "受本机 vault 密钥保护"
+
+hosts.keyPublicNote:
+  en: "Add this public key to the server's authorized_keys"
+  zh-CN: "把公钥加入服务器的 authorized_keys"
+
+hosts.errorName:
+  en: "Enter a host name (1–64 characters)."
+  zh-CN: "请输入主机名（1–64 字符）。"
+
+hosts.errorAddress:
+  en: "Enter a valid address without spaces or slashes."
+  zh-CN: "请输入有效地址（不能含空格或斜杠）。"
+
+hosts.errorPort:
+  en: "Port must be between 1 and 65535."
+  zh-CN: "端口必须在 1–65535 之间。"
+
+hosts.errorGroup:
+  en: "Group is too long or has control characters."
+  zh-CN: "分组过长或含控制字符。"
+
+hosts.errorUsername:
+  en: "Username cannot contain spaces."
+  zh-CN: "用户名不能含空格。"
+
+hosts.errorServices:
+  en: "Enable at least one session type."
+  zh-CN: "至少启用一种会话类型。"
+
+hosts.errorKeyMissing:
+  en: "Select a key for key authentication."
+  zh-CN: "密钥认证需要选择一把密钥。"
+
+hosts.errorNameTaken:
+  en: "A key with this name already exists."
+  zh-CN: "已存在同名密钥。"
+
+hosts.errorReferenced:
+  en: "This key is still referenced by hosts."
+  zh-CN: "这把密钥仍被主机引用。"
+
+hosts.errorStorage:
+  en: "Could not write the vault file."
+  zh-CN: "无法写入 vault 文件。"
+
+hosts.errorInvalid:
+  en: "The vault file could not be loaded; fix or remove it before editing."
+  zh-CN: "vault 文件无法读取；修复或移除后才能编辑。"
+
+hosts.errorNotFound:
+  en: "Entry not found."
+  zh-CN: "未找到条目。"
+
+hosts.vaultLoading:
+  en: "Loading vault…"
+  zh-CN: "正在读取 vault…"
+
+hosts.vaultFailed:
+  en: "Vault unavailable"
+  zh-CN: "vault 不可用"
 settings.title:
   en: Settings
   zh-CN: 设置

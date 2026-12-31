@@ -582,3 +582,37 @@ test(
   },
   120_000,
 );
+
+test(
+  "refreshes docs/screenshots/current-hosts.png, current-host-edit.png, current-keys.png, current-key-detail.png",
+  async () => {
+    const app = await open("./HostsApp.tsx", {
+      width: 1240,
+      height: 710,
+      colorScheme: "light",
+      locale: "en-US",
+      localeSettings: { languages: ["en-US"] },
+    });
+    await app.waitUntil(() => app.texts().includes("Running"), { timeout: 15000 });
+    await cleanPrompt(app);
+    await app.press("id:rail-hosts");
+    await app.waitUntil(() => app.shows("id:host-row-h-web"), { timeout: 5000 });
+    await app.wait(200);
+    await app.screenshot("../docs/screenshots/current-hosts.png");
+    await app.press("id:host-open-h-web");
+    await app.waitUntil(() => app.shows("id:host-edit-view"), { timeout: 5000 });
+    await app.wait(200);
+    await app.screenshot("../docs/screenshots/current-host-edit.png");
+    await app.press("id:host-edit-back");
+    await app.waitUntil(() => app.shows("id:hosts-library"), { timeout: 5000 });
+    await app.press("id:hosts-tab-keys");
+    await app.waitUntil(() => app.shows("id:key-row-k-deploy"), { timeout: 5000 });
+    await app.wait(200);
+    await app.screenshot("../docs/screenshots/current-keys.png");
+    await app.press("id:key-row-k-deploy");
+    await app.waitUntil(() => app.shows("id:key-detail-view"), { timeout: 5000 });
+    await app.wait(200);
+    await app.screenshot("../docs/screenshots/current-key-detail.png");
+  },
+  300_000,
+);

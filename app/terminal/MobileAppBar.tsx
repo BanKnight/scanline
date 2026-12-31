@@ -23,12 +23,41 @@ export interface MobileAppBarProps {
  */
 export function MobileAppBar(props: MobileAppBarProps) {
   const workspace = props.workspace;
+  const hostsPush = computed(
+    () =>
+      workspace.view() === "hosts" &&
+      (workspace.hostEdit() !== null ||
+        workspace.keygenOpen() ||
+        workspace.keyDetail() !== ""),
+  );
   const title = computed(() => {
     if (workspace.keybarEditorOpen()) return t("keybar.editorTitle");
     const group = workspace.settingsGroup();
     if (group !== "") return t(SETTINGS_GROUP_TITLE[group]);
     const view = workspace.view();
-    if (view === "hosts") return t("hosts.title");
+    if (view === "hosts") {
+      if (workspace.keygenOpen()) return t("hosts.keygenTitle");
+      const keyDetail = workspace.keyDetail();
+      if (keyDetail !== "") {
+        const key = workspace
+          .vault.data()
+          .keys.find((item) => item.id === keyDetail);
+        return t("hosts.keyDetailTitle", { name: key?.name ?? "" });
+      }
+      const edit = workspace.hostEdit();
+      if (edit !== null) {
+        const host =
+          edit.hostId === null
+            ? undefined
+            : workspace
+                .vault.data()
+                .hosts.find((item) => item.id === edit.hostId);
+        return host === undefined
+          ? t("hosts.newHostTitle")
+          : t("hosts.editTitle", { name: host.name });
+      }
+      return t("hosts.title");
+    }
     if (view === "history") return t("history.title");
     if (view === "settings") return t("settings.title");
     const current = workspace.activeSession();
@@ -41,13 +70,22 @@ export function MobileAppBar(props: MobileAppBarProps) {
     () => workspace.view() === "terminal" && !workspace.keybarEditorOpen(),
   );
   const back = computed(
-    () => workspace.keybarEditorOpen() || workspace.settingsGroup() !== "",
+    () =>
+      workspace.keybarEditorOpen() ||
+      workspace.settingsGroup() !== "" ||
+      hostsPush(),
   );
-  const backLabel = computed(() =>
-    workspace.keybarEditorOpen() && workspace.keybarEditorOrigin() === "terminal"
+  const backLabel = computed(() => {
+    if (hostsPush()) {
+      return workspace.keygenOpen() || workspace.keyDetail() !== ""
+        ? t("hosts.backKeys")
+        : t("hosts.back");
+    }
+    return workspace.keybarEditorOpen() &&
+      workspace.keybarEditorOrigin() === "terminal"
       ? t("terminal.label")
-      : t("settings.title"),
-  );
+      : t("settings.title");
+  });
 
   return (
     <View
@@ -61,7 +99,11 @@ export function MobileAppBar(props: MobileAppBarProps) {
           accessibilityLabel={t("appbar.back")}
           onPress={() => {
             if (workspace.keybarEditorOpen()) workspace.closeKeybarEditor();
-            else workspace.closeSettingsGroup();
+            else if (workspace.settingsGroup() !== "") {
+              workspace.closeSettingsGroup();
+            } else {
+              workspace.closeHostsPush();
+            }
           }}
           testID="mobile-appbar-back"
           class="min-h-[44px] shrink-0 flex-row items-center gap-0.5 rounded-(--r-seg) pl-1 pr-2 hover:bg-tint active:bg-fill-search transition-colors duration-[120ms] focus-visible:ring-2 focus-visible:ring-primary motion-reduce:transition-none"

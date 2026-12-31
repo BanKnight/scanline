@@ -408,7 +408,10 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
       workspace.blockDetail() !== null ||
       workspace.trustRulesOpen() ||
       workspace.hasGlobalApproval() ||
-      workspace.pasteConfirmPanel() !== ""
+      workspace.pasteConfirmPanel() !== "" ||
+      workspace.hostEdit() !== null ||
+      workspace.keygenOpen() ||
+      workspace.keyDetail() !== ""
     ) {
       return;
     }

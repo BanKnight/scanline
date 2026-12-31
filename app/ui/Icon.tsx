@@ -15,8 +15,10 @@ import docIcon from "../assets/icons/doc.svg";
 import ellipsisIcon from "../assets/icons/ellipsis.svg";
 import exportIcon from "../assets/icons/export.svg";
 import folderIcon from "../assets/icons/folder.svg";
+import importIcon from "../assets/icons/import.svg";
 import infoIcon from "../assets/icons/info.svg";
 import keyIcon from "../assets/icons/key.svg";
+import monitorIcon from "../assets/icons/monitor.svg";
 import keyboardIcon from "../assets/icons/keyboard.svg";
 import paletteIcon from "../assets/icons/palette.svg";
 import playIcon from "../assets/icons/play.svg";
@@ -31,6 +33,7 @@ import splitIcon from "../assets/icons/split.svg";
 import starIcon from "../assets/icons/star.svg";
 import syncIcon from "../assets/icons/sync.svg";
 import terminalIcon from "../assets/icons/terminal.svg";
+import tunnelIcon from "../assets/icons/tunnel.svg";
 import warningIcon from "../assets/icons/warning.svg";
 
 export type IconName =
@@ -65,7 +68,10 @@ export type IconName =
   | "sync"
   | "key"
   | "info"
-  | "folder";
+  | "folder"
+  | "import"
+  | "tunnel"
+  | "monitor";
 
 export type IconTone =
   | "brand"
@@ -120,6 +126,9 @@ const ICONS: Record<IconName, typeof terminalIcon> = {
   key: keyIcon,
   info: infoIcon,
   folder: folderIcon,
+  import: importIcon,
+  tunnel: tunnelIcon,
+  monitor: monitorIcon,
 };
 
 const TONES: Record<IconTone, () => string> = {

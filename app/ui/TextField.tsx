@@ -11,6 +11,8 @@ export interface TextFieldProps {
   accessibilityLabel: string;
   /** Takes focus when it appears. */
   autoFocus?: boolean;
+  /** Hides the text (passwords/passphrases). */
+  masked?: boolean;
   /** Maximum characters (Unicode code points). */
   maxLength?: number;
   /** Optional leading icon (decorative). */
@@ -44,6 +46,7 @@ export function TextField(props: TextFieldProps) {
         placeholder={props.placeholder}
         accessibilityLabel={props.accessibilityLabel}
         autoFocus={props.autoFocus}
+        masked={props.masked}
         maxLength={props.maxLength}
         autoCorrect={false}
         autoCapitalize="none"

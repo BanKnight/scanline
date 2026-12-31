@@ -11,12 +11,14 @@ mod pty;
 mod pty;
 mod shell;
 mod trust;
+mod vault;
 
 use nsh_core::prelude::*;
 
 use crate::pty::Pty;
 use crate::shell::ShellIntegration;
 use crate::trust::TrustStore;
+use crate::vault::VaultStore;
 
 /// What the nshm exports to TSX, imported from `scanline-native`.
 #[native_module("scanline-native")]
@@ -24,4 +26,5 @@ fn native(registry: &mut Registry) {
     registry.class::<Pty>();
     registry.class::<ShellIntegration>();
     registry.class::<TrustStore>();
+    registry.class::<VaultStore>();
 }

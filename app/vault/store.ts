@@ -1,0 +1,386 @@
+/**
+ * Reactive host/key vault store (feature 26). Native builds persist under
+ * `<dataDir>/vault/` through `VaultStore` (0700 directory, 0600 files, atomic
+ * writes); private keys are AES-GCM blobs and the per-machine key lives in
+ * `vault.key`. Web builds fall back to NSH Storage with the same shape.
+ */
+
+import { platform, signal, Storage } from "nsh";
+import { VaultStore } from "scanline-native";
+
+import {
+  defaultKeyName,
+  emptyVault,
+  keyReferences,
+  parseVault,
+  serializeVault,
+  uniqueCopyName,
+  validateHostDraft,
+  validateKeyName,
+  type AuthMethod,
+  type HostEntry,
+  type HostProtocol,
+  type HostService,
+  type KeyEntry,
+  type VaultData,
+  type VaultErrorCode,
+} from "./model";
+import {
+  decodeVaultKey,
+  encodeVaultKey,
+  encryptSecret,
+  generateSshKey,
+  randomVaultKey,
+  type SshKeyAlgorithm,
+} from "./sshKey";
+
+export interface VaultPersistence {
+  read(name: "vault.json" | "vault.key"): Promise<string | null>;
+  write(
+    name: "vault.json" | "vault.key",
+    content: string,
+  ): Promise<string | null>;
+}
+
+/** Native platforms: private 0600 files via the Rust VaultStore. */
+export const NATIVE_VAULT_PERSISTENCE: VaultPersistence = {
+  read: async (name) => VaultStore.read(name),
+  write: async (name, content) => VaultStore.write(name, content),
+};
+
+const VAULT_STORAGE_PREFIX = "scanline.vault.";
+const MAX_VAULT_STORAGE_BYTES = 4 * 1024 * 1024;
+
+function vaultStorageKey(name: "vault.json" | "vault.key"): string {
+  return VAULT_STORAGE_PREFIX + name;
+}
+
+/**
+ * Web build: the native VaultStore has no filesystem, so the vault lives in
+ * NSH Storage (localStorage on web, plain text, readable by same-origin
+ * scripts). Private keys are still stored only as encrypted blobs, but the
+ * vault key sits beside them in the same origin; the UI labels this as web
+ * preview storage rather than local encrypted vault.
+ */
+export const STORAGE_VAULT_PERSISTENCE: VaultPersistence = {
+  read: async (name) => {
+    const value = await Storage.getItem(vaultStorageKey(name));
+    if (value !== null && value.length > MAX_VAULT_STORAGE_BYTES) {
+      throw new Error("vault file too large");
+    }
+    return value;
+  },
+  write: async (name, content) => {
+    if (content.length > MAX_VAULT_STORAGE_BYTES) {
+      throw new Error("vault file too large");
+    }
+    await Storage.setItem(vaultStorageKey(name), content);
+    return null;
+  },
+};
+
+export function defaultVaultPersistence(): VaultPersistence {
+  return platform.os === "web"
+    ? STORAGE_VAULT_PERSISTENCE
+    : NATIVE_VAULT_PERSISTENCE;
+}
+
+export interface VaultOptions {
+  /** Defaults to the platform persistence; `null` keeps the vault in memory. */
+  persistence?: VaultPersistence | null;
+  now?: () => number;
+  id?: () => string;
+}
+
+export type VaultOpResult =
+  | { ok: true }
+  | { ok: false; error: VaultErrorCode };
+
+export type VaultHostResult =
+  | { ok: true; host: HostEntry }
+  | { ok: false; error: VaultErrorCode };
+
+export type VaultKeyResult =
+  | { ok: true; key: KeyEntry }
+  | { ok: false; error: VaultErrorCode };
+
+export interface HostDraft {
+  name: string;
+  group: string;
+  protocol: HostProtocol;
+  address: string;
+  port: string | number;
+  username: string;
+  auth: AuthMethod;
+  keyId: string;
+  services: readonly HostService[];
+}
+
+function errorMessage(cause: unknown): string {
+  const text = cause instanceof Error ? cause.message : String(cause);
+  return text.replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ").slice(0, 512);
+}
+
+let idCounter = 0;
+
+function fallbackId(): string {
+  idCounter += 1;
+  return `v${Date.now().toString(36)}-${idCounter.toString(36)}`;
+}
+
+function newId(idFn: () => string): string {
+  try {
+    return idFn();
+  } catch {
+    return fallbackId();
+  }
+}
+
+/**
+ * Owns the live vault data and serializes every read-modify-write so two
+ * quick edits never interleave. Hosts and keys are small, so whole-file
+ * writes are simple and atomic.
+ */
+export class VaultController {
+  readonly data = signal<VaultData>(emptyVault());
+  readonly ready = signal(false);
+  readonly loadError = signal("");
+  readonly storageFailed = signal(false);
+
+  private readonly persistence: VaultPersistence | null;
+  private readonly nowFn: () => number;
+  private readonly idFn: () => string;
+  private key: Uint8Array | null = null;
+  private startPromise: Promise<void> | null = null;
+  private queue: Promise<unknown> = Promise.resolve();
+
+  constructor(options: VaultOptions = {}) {
+    this.persistence =
+      options.persistence === undefined
+        ? defaultVaultPersistence()
+        : options.persistence;
+    this.nowFn = options.now ?? (() => Date.now());
+    this.idFn = options.id ?? (() => crypto.randomUUID());
+  }
+
+  /** Loads the vault once and creates the machine key on first run. */
+  start(): Promise<void> {
+    if (this.startPromise === null) this.startPromise = this.load();
+    return this.startPromise;
+  }
+
+  private async load(): Promise<void> {
+    try {
+      let rawKey: string | null = null;
+      let rawVault: string | null = null;
+      if (this.persistence !== null) {
+        rawKey = await this.persistence.read("vault.key");
+        rawVault = await this.persistence.read("vault.json");
+      }
+      if (rawKey === null) {
+        this.key = randomVaultKey();
+        if (this.persistence !== null) {
+          await this.persistence.write("vault.key", encodeVaultKey(this.key));
+        }
+      } else {
+        this.key = decodeVaultKey(rawKey);
+      }
+      if (rawVault !== null) this.data.set(parseVault(rawVault));
+    } catch (cause) {
+      this.loadError.set(errorMessage(cause));
+      this.storageFailed.set(true);
+    } finally {
+      this.ready.set(true);
+    }
+  }
+
+  private enqueue<T>(task: () => Promise<T>): Promise<T> {
+    const next = this.queue.then(task, task);
+    this.queue = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
+  }
+
+  private async commit(next: VaultData): Promise<VaultOpResult> {
+    if (this.persistence !== null) {
+      try {
+        await this.persistence.write("vault.json", serializeVault(next));
+      } catch (cause) {
+        this.storageFailed.set(true);
+        console.warn(`vault save failed: ${errorMessage(cause)}`);
+        return { ok: false, error: "storage" };
+      }
+    }
+    this.storageFailed.set(false);
+    this.data.set(next);
+    return { ok: true };
+  }
+
+  private async run<T>(
+    task: (data: VaultData) => Promise<T>,
+  ): Promise<T | { ok: false; error: VaultErrorCode }> {
+    await this.start();
+    if (this.loadError().length > 0) return { ok: false, error: "invalid" };
+    return this.enqueue(() => task(this.data()));
+  }
+
+  /** Creates or updates a host from the edit form draft. */
+  saveHost(id: string | null, draft: HostDraft): Promise<VaultHostResult> {
+    return this.run(async (data) => {
+      const validated = validateHostDraft(draft, data);
+      if (!validated.ok) return validated;
+      const now = this.nowFn();
+      if (id === null) {
+        const host: HostEntry = {
+          id: newId(this.idFn),
+          ...validated.value,
+          identityId: "",
+          lastConnectedAt: null,
+          createdAt: now,
+          updatedAt: now,
+        };
+        const saved = await this.commit({
+          ...data,
+          hosts: [...data.hosts, host],
+        });
+        return saved.ok ? { ok: true as const, host } : saved;
+      }
+      const existing = data.hosts.find((host) => host.id === id);
+      if (existing === undefined) return { ok: false, error: "notFound" as const };
+      const host: HostEntry = {
+        ...existing,
+        ...validated.value,
+        updatedAt: now,
+      };
+      const saved = await this.commit({
+        ...data,
+        hosts: data.hosts.map((item) => (item.id === id ? host : item)),
+      });
+      return saved.ok ? { ok: true as const, host } : saved;
+    });
+  }
+
+  deleteHost(id: string): Promise<VaultOpResult> {
+    return this.run(async (data) => {
+      if (!data.hosts.some((host) => host.id === id)) {
+        return { ok: false, error: "notFound" as const };
+      }
+      return this.commit({
+        ...data,
+        hosts: data.hosts.filter((host) => host.id !== id),
+      });
+    });
+  }
+
+  /** Copies a host with a unique "<name> copy" name, right after the original. */
+  duplicateHost(id: string): Promise<VaultHostResult> {
+    return this.run(async (data) => {
+      const index = data.hosts.findIndex((host) => host.id === id);
+      if (index < 0) return { ok: false, error: "notFound" as const };
+      const source = data.hosts[index]!;
+      const now = this.nowFn();
+      const copy: HostEntry = {
+        ...source,
+        id: newId(this.idFn),
+        name: uniqueCopyName(
+          source.name,
+          data.hosts.map((host) => host.name),
+        ),
+        lastConnectedAt: null,
+        createdAt: now,
+        updatedAt: now,
+      };
+      const hosts = [...data.hosts];
+      hosts.splice(index + 1, 0, copy);
+      const saved = await this.commit({ ...data, hosts });
+      return saved.ok ? { ok: true as const, host: copy } : saved;
+    });
+  }
+
+  /**
+   * Generates a key with WebCrypto (RSA-4096 natively), encrypts its private
+   * key into the vault, and stores only the encrypted blob plus public data.
+   */
+  generateKey(input: {
+    name?: string;
+    algorithm: SshKeyAlgorithm;
+    passphrase: string;
+  }): Promise<VaultKeyResult> {
+    return this.run(async (data) => {
+      const requested = input.name === undefined ? "" : input.name.trim();
+      const name =
+        requested.length > 0 ? requested : defaultKeyName(input.algorithm, data.keys);
+      if (!validateKeyName(name)) return { ok: false, error: "name" as const };
+      if (data.keys.some((key) => key.name === name)) {
+        return { ok: false, error: "nameTaken" as const };
+      }
+      const vaultKey = this.key;
+      if (vaultKey === null) return { ok: false, error: "storage" as const };
+      try {
+        const generated = await generateSshKey(input.algorithm);
+        const secret = await encryptSecret(
+          generated.privateKey,
+          vaultKey,
+          input.passphrase,
+        );
+        const entry: KeyEntry = {
+          id: newId(this.idFn),
+          name,
+          algorithm: input.algorithm,
+          publicKey: generated.publicKey,
+          fingerprint: generated.fingerprint,
+          encryptedPrivateKey: secret.blob,
+          passphraseProtected: input.passphrase.length > 0,
+          source: "generated",
+          createdAt: this.nowFn(),
+        };
+        const saved = await this.commit({
+          ...data,
+          keys: [...data.keys, entry],
+        });
+        return saved.ok ? { ok: true as const, key: entry } : saved;
+      } catch (cause) {
+        console.warn(`vault key generation failed: ${errorMessage(cause)}`);
+        return { ok: false, error: "invalid" as const };
+      }
+    });
+  }
+
+  renameKey(id: string, name: string): Promise<VaultOpResult> {
+    return this.run(async (data) => {
+      const trimmed = name.trim();
+      if (!validateKeyName(trimmed)) return { ok: false, error: "name" as const };
+      if (data.keys.some((key) => key.id !== id && key.name === trimmed)) {
+        return { ok: false, error: "nameTaken" as const };
+      }
+      if (!data.keys.some((key) => key.id === id)) {
+        return { ok: false, error: "notFound" as const };
+      }
+      return this.commit({
+        ...data,
+        keys: data.keys.map((key) =>
+          key.id === id ? { ...key, name: trimmed } : key,
+        ),
+      });
+    });
+  }
+
+  /** Deletes a key only when no host or identity references it. */
+  deleteKey(id: string): Promise<VaultOpResult> {
+    return this.run(async (data) => {
+      if (!data.keys.some((key) => key.id === id)) {
+        return { ok: false, error: "notFound" as const };
+      }
+      const refs = keyReferences(data, id);
+      if (refs.hosts.length > 0 || refs.identities.length > 0) {
+        return { ok: false, error: "referenced" as const };
+      }
+      return this.commit({
+        ...data,
+        keys: data.keys.filter((key) => key.id !== id),
+      });
+    });
+  }
+}

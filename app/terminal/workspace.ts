@@ -58,6 +58,10 @@ import {
   type PersistedHistoryRecord,
 } from "./historyStore";
 import { historyCompletion, type InputUpdate } from "./inputLine";
+import {
+  VaultController,
+  type VaultPersistence,
+} from "../vault/store";
 import { needsPasteConfirmation, pasteSummary } from "./paste";
 import { isRerunAllowed, sanitizeInlineText } from "./safeText";
 import {
@@ -300,6 +304,18 @@ export interface TerminalWorkspaceOptions {
   keybarSave?: (keybar: KeybarConfig) => Promise<ConfigSaveResult>;
   /** Overrides the settings writer for field edits (tests). */
   configSave?: (patch: ConfigPatch) => Promise<ConfigSaveResult>;
+  /** Overrides the host/key vault controller (tests). */
+  vault?: VaultController;
+  /** Overrides the vault persistence (tests); `null` keeps it in memory. */
+  vaultPersistence?: VaultPersistence | null;
+}
+
+/** The two scopes of the host library destination (design spec §6.2). */
+export type HostsTab = "hosts" | "keys";
+
+/** Host edit push target: `hostId: null` opens an empty new-host form. */
+export interface HostEditTarget {
+  hostId: string | null;
 }
 
 /** The workspace holds at most this many panes (design spec §4.4). */
@@ -367,6 +383,16 @@ export class TerminalWorkspace {
   readonly blockDetail = signal<BlockDetailTarget | null>(null);
   /** Settings group pushed inside the mobile settings view; "" at the list. */
   readonly settingsGroup = signal<SettingsGroupId | "">("");
+  /** Host library scope tab: hosts or keys (design spec §6.2). */
+  readonly hostsTab = signal<HostsTab>("hosts");
+  /** Host edit push page inside the host library; null when closed. */
+  readonly hostEdit = signal<HostEditTarget | null>(null);
+  /** Key generation push page inside the key library. */
+  readonly keygenOpen = signal(false);
+  /** Key detail push page id; "" when closed. */
+  readonly keyDetail = signal("");
+  /** Local host/key vault (feature 26). */
+  readonly vault: VaultController;
   /** Font size offset from the configured size (mobile pinch zoom). */
   readonly terminalFontStep = signal(0);
   /** Key set editor push page (design spec §7.6); false when closed. */
@@ -476,6 +502,14 @@ export class TerminalWorkspace {
         : options.historyPersistence;
     this.keybarSave = options.keybarSave ?? saveKeybarConfig;
     this.configSave = options.configSave ?? saveConfigPatch;
+    this.vault =
+      options.vault ??
+      new VaultController(
+        options.vaultPersistence === undefined
+          ? {}
+          : { persistence: options.vaultPersistence },
+      );
+    void this.vault.start();
     const sessionId = this.createSession();
     const panelId = this.mintPanelId();
     this.panelSessions.set(panelId, sessionId);
@@ -508,7 +542,10 @@ export class TerminalWorkspace {
         this.trustRulesOpen() ||
         this.blockDetail() !== null ||
         this.settingsGroup() !== "" ||
-        this.keybarEditorOpen();
+        this.keybarEditorOpen() ||
+        this.hostEdit() !== null ||
+        this.keygenOpen() ||
+        this.keyDetail() !== "";
       this.closePushViews();
       if (view === "terminal" && hadPush) {
         this.scheduleRefocus(this.focusedPanel());
@@ -636,6 +673,75 @@ export class TerminalWorkspace {
     this.settingsGroup.set("");
   }
 
+  /** Switches the host library between its host and key scopes. */
+  setHostsTab(tab: HostsTab) {
+    if (this.disposed || this.view() !== "hosts") return;
+    if (this.hostsTab() === tab) return;
+    this.closeHostsPush();
+    this.hostsTab.set(tab);
+  }
+
+  /** Pushes the host edit page (null = new host) inside the host library. */
+  openHostEdit(hostId: string | null) {
+    if (this.disposed || this.view() !== "hosts") return;
+    this.keygenOpen.set(false);
+    this.keyDetail.set("");
+    if (this.hostEdit()?.hostId === hostId) return;
+    this.hostEdit.set({ hostId });
+  }
+
+  /** Pops the host edit page. */
+  closeHostEdit() {
+    if (this.hostEdit() === null) return;
+    this.hostEdit.set(null);
+  }
+
+  /** Pushes the key generation page inside the key library. */
+  openKeygen() {
+    if (this.disposed || this.view() !== "hosts") return;
+    this.keyDetail.set("");
+    this.hostEdit.set(null);
+    if (!this.keygenOpen()) this.keygenOpen.set(true);
+  }
+
+  /** Pops the key generation page. */
+  closeKeygen() {
+    if (!this.keygenOpen()) return;
+    this.keygenOpen.set(false);
+  }
+
+  /** Pushes the key detail page for `keyId`. */
+  openKeyDetail(keyId: string) {
+    if (this.disposed || this.view() !== "hosts") return;
+    this.keygenOpen.set(false);
+    this.hostEdit.set(null);
+    if (this.keyDetail() === keyId) return;
+    this.keyDetail.set(keyId);
+  }
+
+  /** Pops the key detail page. */
+  closeKeyDetail() {
+    if (this.keyDetail() === "") return;
+    this.keyDetail.set("");
+  }
+
+  /** Pops the topmost host library push page; false at the library root. */
+  closeHostsPush(): boolean {
+    if (this.keygenOpen()) {
+      this.keygenOpen.set(false);
+      return true;
+    }
+    if (this.keyDetail() !== "") {
+      this.keyDetail.set("");
+      return true;
+    }
+    if (this.hostEdit() !== null) {
+      this.hostEdit.set(null);
+      return true;
+    }
+    return false;
+  }
+
   /**
    * Pushes the mobile key set editor (design spec §7.6): from the touch key
    * bar's long press (`terminal`) or the settings › terminal › key set row.
@@ -691,6 +797,7 @@ export class TerminalWorkspace {
       this.settingsGroup.set("");
       return true;
     }
+    if (this.closeHostsPush()) return true;
     return false;
   }
 
@@ -2231,6 +2338,7 @@ export class TerminalWorkspace {
     if (this.blockDetail() !== null) this.blockDetail.set(null);
     if (this.settingsGroup() !== "") this.settingsGroup.set("");
     if (this.keybarEditorOpen()) this.keybarEditorOpen.set(false);
+    this.closeHostsPush();
   }
 
   /**

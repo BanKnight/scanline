@@ -8,6 +8,10 @@ publish = false
 
 [dependencies]
 nsh-core = "0.12.0"
+base64 = "0.22"
+getrandom = "0.4"
+rsa = { version = "0.10", default-features = false, features = ["std"] }
+sha2 = "0.11"
 
 # portable-pty has no wasm32 implementation (filedescriptor needs syscalls);
 # the web target builds `pty_web.rs` with the same class API instead.

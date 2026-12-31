@@ -123,12 +123,12 @@ test("activity rail switches views while keeping the terminal session alive", as
   await app.type("id:history-search", "echo");
   expect(texts(app)).toContain("echo RAIL_OK");
 
-  // Hosts: honest v1.0 guidance state with a one-step CTA to the terminal.
+  // Hosts: local vault library with hosts/keys segments.
   await app.press("id:rail-hosts");
   await app.waitUntil(() => app.shows("id:hosts-view"), { timeout: 5000 });
   expect(app.texts("id:hosts-title").join("")).toBe("Hosts");
-  expect(app.shows("id:hosts-empty")).toBe(true);
-  expect(texts(app)).toContain("Host library coming in v1.0");
+  await app.waitUntil(() => app.shows("id:hosts-empty"), { timeout: 5000 });
+  expect(texts(app)).toContain("No hosts yet");
   expect(app.texts("id:status-view").join("")).toBe("Hosts");
 
   // Settings: dual-column layout (200px group nav + live group content).
@@ -178,12 +178,21 @@ test("activity rail switches views while keeping the terminal session alive", as
     timeout: 5000,
   });
 
-  // Empty-state CTAs also return to the terminal in one step.
+  // The empty-state CTA pushes the new-host editor; its back returns to the
+  // library, and the rail still returns to the terminal in one step.
   await app.press("id:rail-hosts");
-  await app.waitUntil(() => app.shows("id:hosts-open-terminal"), {
+  await app.waitUntil(() => app.shows("id:hosts-empty-cta"), {
     timeout: 5000,
   });
-  await app.press("id:hosts-open-terminal");
+  await app.press("id:hosts-empty-cta");
+  await app.waitUntil(() => app.shows("id:host-edit-view"), {
+    timeout: 5000,
+  });
+  await app.press("id:host-edit-back");
+  await app.waitUntil(() => app.shows("id:hosts-library"), {
+    timeout: 5000,
+  });
+  await app.press("id:rail-terminal");
   await app.waitUntil(() => app.shows("id:terminal"), { timeout: 5000 });
 });
 
@@ -275,7 +284,8 @@ test("rail and destinations are localized in zh-CN", async () => {
   await app.press("id:rail-hosts");
   await app.waitUntil(() => app.shows("id:hosts-view"), { timeout: 5000 });
   expect(app.texts("id:hosts-title").join("")).toBe("主机库");
-  expect(texts(app)).toContain("主机库将在 v1.0 提供");
+  await app.waitUntil(() => app.shows("id:hosts-empty"), { timeout: 5000 });
+  expect(texts(app)).toContain("还没有主机");
 
   await app.press("id:rail-settings");
   await app.waitUntil(() => app.shows("id:settings-view"), { timeout: 5000 });
