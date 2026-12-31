@@ -766,6 +766,47 @@ test("import preview resolves conflicts and imports hosts, keys and known_hosts"
   });
 });
 
+test("host edit jumps to the key library and returns with its draft intact", async () => {
+  const app = await openHosts("./HostsFixture.tsx", DESKTOP);
+  await app.press("id:hosts-tab-hosts");
+  await app.waitUntil(() => app.shows("id:hosts-empty-cta"), { timeout: 5000 });
+  await app.press("id:hosts-empty-cta");
+  await app.waitUntil(() => app.shows("id:host-edit-view"), { timeout: 5000 });
+  await app.type("id:host-name", "draft-host");
+  await app.type("id:host-address", "10.44.0.9");
+  await app.type("id:host-username", "deploy");
+  await app.press("id:host-auth-key");
+  await app.waitUntil(() => app.shows("id:host-key-select"), { timeout: 5000 });
+
+  // Jump to the key library: the library shows the draft banner and Keys tab.
+  await app.press("id:host-edit-jump-keys");
+  await app.waitUntil(() => app.shows("id:hosts-return-host-banner"), {
+    timeout: 5000,
+  });
+  expect(app.shows("id:host-edit-scroll")).toBe(false);
+  expect(app.shows("id:hosts-keys-empty")).toBe(true);
+
+  // Return restores the untouched draft.
+  await app.press("id:hosts-return-host");
+  await app.waitUntil(() => app.shows("id:host-edit-view"), { timeout: 5000 });
+  expect(app.texts("id:host-edit-title").join("")).toBe("Host · draft-host");
+
+  // Agent auth row jumps to Agent keys and returns to the host form.
+  await app.press("id:host-auth-agent");
+  await app.waitUntil(() => app.shows("id:host-edit-jump-agent-keys"), {
+    timeout: 5000,
+  });
+  await app.press("id:host-edit-jump-agent-keys");
+  await app.waitUntil(() => app.shows("id:agent-keys-view"), { timeout: 5000 });
+  await app.waitUntil(() => app.shows("id:agent-key-row-0"), { timeout: 5000 });
+  expect(app.shows("id:agent-keys-return-banner")).toBe(true);
+  await app.press("id:agent-keys-return-host");
+  await app.waitUntil(() => app.shows("id:host-edit-view"), { timeout: 5000 });
+  expect(app.texts("id:host-edit-title").join("")).toBe("Host · draft-host");
+  await app.press("id:host-edit-back");
+  await app.waitUntil(() => app.shows("id:hosts-library"), { timeout: 5000 });
+});
+
 test("identities save in the key library and bind host connection fields", async () => {
   const app = await openHosts("./HostsFixture.tsx", DESKTOP);
   await app.press("id:hosts-tab-keys");

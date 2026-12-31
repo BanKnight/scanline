@@ -82,17 +82,28 @@ export function HostEditPage(props: HostsPushProps) {
     hostId === null
       ? undefined
       : workspace.vault.data().hosts.find((host) => host.id === hostId);
+  const draft = target?.draft ?? null;
 
-  const name = signal(existing?.name ?? "");
-  const group = signal(existing?.group ?? "");
-  const protocol = signal<HostProtocol>(existing?.protocol ?? "ssh");
-  const address = signal(existing?.address ?? "");
-  const port = signal(String(existing?.port ?? defaultPort("ssh")));
-  const username = signal(existing?.username ?? "");
-  const auth = signal<AuthMethod>(existing?.auth ?? "password");
-  const keyId = signal(existing?.keyId ?? "");
-  const identityId = signal(existing?.identityId ?? "");
-  const services = signal<HostService[]>(existing?.services ?? ["terminal"]);
+  const name = signal(draft?.name ?? existing?.name ?? "");
+  const group = signal(draft?.group ?? existing?.group ?? "");
+  const protocol = signal<HostProtocol>(
+    draft?.protocol ?? existing?.protocol ?? "ssh",
+  );
+  const address = signal(draft?.address ?? existing?.address ?? "");
+  const port = signal(
+    draft?.port ?? String(existing?.port ?? defaultPort("ssh")),
+  );
+  const username = signal(draft?.username ?? existing?.username ?? "");
+  const auth = signal<AuthMethod>(
+    draft?.auth ?? existing?.auth ?? "password",
+  );
+  const keyId = signal(draft?.keyId ?? existing?.keyId ?? "");
+  const identityId = signal(
+    draft?.identityId ?? existing?.identityId ?? "",
+  );
+  const services = signal<HostService[]>(
+    draft?.services ?? existing?.services ?? ["terminal"],
+  );
   const error = signal("");
   const saving = signal(false);
   const confirmDelete = signal(false);
@@ -142,23 +153,29 @@ export function HostEditPage(props: HostsPushProps) {
     });
   };
 
+  const currentDraft = () => ({
+    name: name(),
+    group: group(),
+    protocol: protocol(),
+    address: address(),
+    port: port(),
+    username: username(),
+    auth: auth(),
+    keyId: keyId(),
+    identityId: identityId(),
+    services: services(),
+  });
+
+  const jumpToLibrary = (target: "keys" | "agents") => {
+    workspace.openKeyLibraryFromHostEdit(hostId, currentDraft(), target);
+  };
+
   const save = () => {
     if (saving()) return;
     error.set("");
     saving.set(true);
     void workspace.vault
-      .saveHost(hostId, {
-        name: name(),
-        group: group(),
-        protocol: protocol(),
-        address: address(),
-        port: port(),
-        username: username(),
-        auth: auth(),
-        keyId: keyId(),
-        identityId: identityId(),
-        services: services(),
-      })
+      .saveHost(hostId, currentDraft())
       .then((result) => {
         saving.set(false);
         if (result.ok) {
@@ -399,7 +416,9 @@ export function HostEditPage(props: HostsPushProps) {
           <EditField
             label={t("hosts.authMethod")}
             hint={authNote()}
-            last={auth() !== "key" || identityId() !== ""}
+            last={
+              (auth() !== "key" && auth() !== "agent") || identityId() !== ""
+            }
             testID="host-edit-auth-row"
           >
             <Segmented<AuthMethod>
@@ -415,6 +434,25 @@ export function HostEditPage(props: HostsPushProps) {
               onChange={(value) => auth.set(value)}
             />
           </EditField>
+          <If when={auth() === "agent" && identityId() === ""}>
+            <EditField
+              label={t("hosts.agentKeysTitle")}
+              hint={t("hosts.agentAuthJumpDesc")}
+              last
+              testID="host-edit-agent-row"
+            >
+              <View class="flex-row flex-wrap items-center gap-2">
+                <Button
+                  label={t("hosts.agentKey")}
+                  variant="secondary"
+                  size="sm"
+                  compactTouch={mobile}
+                  testID="host-edit-jump-agent-keys"
+                  onPress={() => jumpToLibrary("agents")}
+                />
+              </View>
+            </EditField>
+          </If>
           <If when={auth() === "key" && identityId() === ""}>
             <EditField
               label={t("hosts.authKeyPick")}
@@ -444,6 +482,16 @@ export function HostEditPage(props: HostsPushProps) {
                 ]}
                 onChange={(value) => keyId.set(value)}
               />
+              <View class="flex-row flex-wrap items-center gap-2 pt-1">
+                <Button
+                  label={t("hosts.jumpKeyLibrary")}
+                  variant="ghost"
+                  size="sm"
+                  compactTouch={mobile}
+                  testID="host-edit-jump-keys"
+                  onPress={() => jumpToLibrary("keys")}
+                />
+              </View>
             </EditField>
           </If>
         </HostsCard>

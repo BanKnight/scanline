@@ -1348,6 +1348,30 @@ hosts.agentKey:
   en: "Reference agent key"
   zh-CN: "引用 agent 密钥"
 
+hosts.keyLibraryBanner:
+  en: "Your host edit draft is kept. Pick or add a key, then return to finish."
+  zh-CN: "主机编辑草稿已保留。选择或添加密钥后返回继续。"
+
+hosts.keyLibraryReturn:
+  en: "Return to host"
+  zh-CN: "返回主机"
+
+hosts.jumpKeyLibrary:
+  en: "Open key library"
+  zh-CN: "打开密钥库"
+
+hosts.agentAuthJumpDesc:
+  en: "Register or inspect the keys the local ssh-agent offers."
+  zh-CN: "登记或查看本机 ssh-agent 提供的密钥。"
+
+hosts.agentAuthReturnNote:
+  en: "Return to the host form when the keys you need are registered."
+  zh-CN: "所需密钥登记完成后，返回主机表单保存。"
+
+hosts.agentAuthReturn:
+  en: "Return to host"
+  zh-CN: "返回主机"
+
 hosts.agentKeysTitle:
   en: "Agent keys"
   zh-CN: "Agent 密钥"

@@ -56,6 +56,10 @@ export function AgentKeysPage(props: HostsPushProps) {
   const unreferencedCount = computed(
     () => liveKeys().filter((key) => !key.referenced).length,
   );
+  const hostReturn = computed(() => {
+    const saved = workspace.keyLibraryReturn();
+    return saved !== null && saved.target === "agents";
+  });
 
   const load = () => {
     loading.set(true);
@@ -129,7 +133,11 @@ export function AgentKeysPage(props: HostsPushProps) {
           backLabel={t("hosts.backKeys")}
           title={t("hosts.agentKeysTitle")}
           testID="agent-keys"
-          onBack={() => workspace.closeAgentKeys()}
+          onBack={() =>
+            hostReturn()
+              ? workspace.returnToHostEdit()
+              : workspace.closeAgentKeys()
+          }
         >
           <Button
             label={t("hosts.agentKeysRescan")}
@@ -147,6 +155,25 @@ export function AgentKeysPage(props: HostsPushProps) {
         contentClass="flex-col gap-3 px-4 py-4"
         testID="agent-keys-scroll"
       >
+        <If when={hostReturn()}>
+          <View
+            class="flex-row items-center gap-2 rounded-(--r-input) border border-primary/40 bg-tint px-3 py-2"
+            testID="agent-keys-return-banner"
+          >
+            <Icon name="key" size={14} tone="primary" />
+            <Text class="min-w-0 flex-1 text-(length:--text-caption) text-ink-2">
+              {t("hosts.agentAuthReturnNote")}
+            </Text>
+            <Button
+              label={t("hosts.agentAuthReturn")}
+              variant="secondary"
+              size="sm"
+              compactTouch={mobile}
+              testID="agent-keys-return-host"
+              onPress={() => workspace.returnToHostEdit()}
+            />
+          </View>
+        </If>
         <HostsCard testID="agent-keys-note-card">
           <View class="flex-row items-start gap-2.5 px-3 py-2.5">
             <Icon name="shield" size={16} tone="ink-3" />

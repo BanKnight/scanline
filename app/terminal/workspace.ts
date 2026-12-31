@@ -63,7 +63,7 @@ import {
   VaultController,
   type VaultPersistence,
 } from "../vault/store";
-import type { AuthMethod } from "../vault/model";
+import type { AuthMethod, HostProtocol, HostService } from "../vault/model";
 import {
   canConnectNative,
   createNativeHostConnector,
@@ -344,9 +344,25 @@ export interface TerminalWorkspaceOptions {
 /** The two scopes of the host library destination (design spec §6.2). */
 export type HostsTab = "hosts" | "keys";
 
+/** Serializable host-edit form draft kept across the key-library jump. */
+export interface HostEditDraft {
+  name: string;
+  group: string;
+  protocol: HostProtocol;
+  address: string;
+  port: string;
+  username: string;
+  auth: AuthMethod;
+  keyId: string;
+  identityId: string;
+  services: HostService[];
+}
+
 /** Host edit push target: `hostId: null` opens an empty new-host form. */
 export interface HostEditTarget {
   hostId: string | null;
+  /** Restored form draft when returning from the key-library jump. */
+  draft?: HostEditDraft | null;
 }
 
 /** Identity edit push target: `identityId: null` opens a new identity. */
@@ -431,6 +447,13 @@ export class TerminalWorkspace {
   readonly hostsTab = signal<HostsTab>("hosts");
   /** Host edit push page inside the host library; null when closed. */
   readonly hostEdit = signal<HostEditTarget | null>(null);
+  /** Saved host-edit draft while browsing the key library; null otherwise. */
+  readonly keyLibraryReturn = signal<{
+    hostId: string | null;
+    draft: HostEditDraft;
+    /** `keys` returns to the restored draft; `agents` opens AgentKeysPage. */
+    target: "keys" | "agents";
+  } | null>(null);
   /** Key generation push page inside the key library. */
   readonly keygenOpen = signal(false);
   /** Single key-file import push page inside the key library. */
@@ -748,11 +771,12 @@ export class TerminalWorkspace {
     if (this.disposed || this.view() !== "hosts") return;
     if (this.hostsTab() === tab) return;
     this.closeHostsPush();
+    if (this.keyLibraryReturn() !== null) this.keyLibraryReturn.set(null);
     this.hostsTab.set(tab);
   }
 
   /** Pushes the host edit page (null = new host) inside the host library. */
-  openHostEdit(hostId: string | null) {
+  openHostEdit(hostId: string | null, draft: HostEditDraft | null = null) {
     if (this.disposed || this.view() !== "hosts") return;
     this.keygenOpen.set(false);
     this.importKeyOpen.set(false);
@@ -760,14 +784,64 @@ export class TerminalWorkspace {
     this.keyDetail.set("");
     this.hostImportOpen.set(false);
     this.identityEdit.set(null);
-    if (this.hostEdit()?.hostId === hostId) return;
-    this.hostEdit.set({ hostId });
+    if (this.keyLibraryReturn() !== null) this.keyLibraryReturn.set(null);
+    if (
+      this.hostEdit()?.hostId === hostId &&
+      this.hostEdit()?.draft === undefined &&
+      draft === null
+    ) {
+      return;
+    }
+    this.hostEdit.set(
+      draft === null ? { hostId } : { hostId, draft: { ...draft } },
+    );
   }
 
   /** Pops the host edit page. */
   closeHostEdit() {
     if (this.hostEdit() === null) return;
     this.hostEdit.set(null);
+  }
+
+  /**
+   * Jumps from the host edit page to the key library while keeping the
+   * form draft. `keys` returns to the restored draft; `agents` opens the
+   * ssh-agent key reference page.
+   */
+  openKeyLibraryFromHostEdit(
+    hostId: string | null,
+    draft: HostEditDraft,
+    target: "keys" | "agents",
+  ) {
+    if (this.disposed || this.view() !== "hosts") return;
+    this.hostEdit.set(null);
+    this.hostImportOpen.set(false);
+    this.identityEdit.set(null);
+    this.keyDetail.set("");
+    this.keygenOpen.set(false);
+    this.importKeyOpen.set(false);
+    this.agentKeysOpen.set(false);
+    this.keyLibraryReturn.set({ hostId, draft: { ...draft }, target });
+    if (target === "agents") {
+      this.agentKeysOpen.set(true);
+      return;
+    }
+    this.hostsTab.set("keys");
+  }
+
+  /** Returns from the key-library jump to the host edit page with its draft. */
+  returnToHostEdit() {
+    const saved = this.keyLibraryReturn();
+    if (saved === null) return;
+    this.keyLibraryReturn.set(null);
+    this.keygenOpen.set(false);
+    this.importKeyOpen.set(false);
+    this.agentKeysOpen.set(false);
+    this.keyDetail.set("");
+    this.hostImportOpen.set(false);
+    this.identityEdit.set(null);
+    this.hostsTab.set("hosts");
+    this.hostEdit.set({ hostId: saved.hostId, draft: { ...saved.draft } });
   }
 
   /** Pushes the key generation page inside the key library. */
@@ -2948,6 +3022,10 @@ export class TerminalWorkspace {
     if (this.settingsGroup() !== "") this.settingsGroup.set("");
     if (this.keybarEditorOpen()) this.keybarEditorOpen.set(false);
     this.closeHostsPush();
+    if (this.keyLibraryReturn() !== null) {
+      this.keyLibraryReturn.set(null);
+      this.hostsTab.set("hosts");
+    }
   }
 
   /**

@@ -79,6 +79,8 @@ export function HostsView(props: HostsViewProps) {
       workspace.identityEdit() !== null ||
       workspace.agentKeysOpen(),
   );
+  const keyReturn = computed(() => workspace.keyLibraryReturn());
+  const returnToHostEdit = () => workspace.returnToHostEdit();
 
   // Esc returns from a pushed host/key page to the library before the
   // terminal-view Esc binding can fire.
@@ -195,6 +197,8 @@ function HostsLibrary(props: HostsLibraryProps) {
   const ready = computed(() => workspace.vault.ready());
   const loadError = computed(() => workspace.vault.loadError());
   const storageFailed = computed(() => workspace.vault.storageFailed());
+  const keyReturn = computed(() => workspace.keyLibraryReturn());
+  const returnToHostEdit = () => workspace.returnToHostEdit();
   const groups = computed(() => groupHosts(data().hosts, props.query()));
   const totalGroups = computed(() => groupHosts(data().hosts, "").length);
   const keys = computed(() => filterKeys(data().keys, props.query()));
@@ -374,6 +378,25 @@ function HostsLibrary(props: HostsLibraryProps) {
         contentClass={`flex-col gap-3 px-4 py-3 ${mobile ? "pb-20" : ""}`}
         testID="hosts-scroll"
       >
+        <If when={keyReturn() !== null}>
+          <View
+            class="flex-row items-center gap-2 rounded-(--r-input) border border-primary/40 bg-tint px-3 py-2"
+            testID="hosts-return-host-banner"
+          >
+            <Icon name="key" size={14} tone="primary" />
+            <Text class="min-w-0 flex-1 text-(length:--text-caption) text-ink-2">
+              {t("hosts.keyLibraryBanner")}
+            </Text>
+            <Button
+              label={t("hosts.keyLibraryReturn")}
+              variant="secondary"
+              size="sm"
+              compactTouch={mobile}
+              testID="hosts-return-host"
+              onPress={returnToHostEdit}
+            />
+          </View>
+        </If>
         <If when={!ready()}>
           <Text
             class="py-8 text-center text-(length:--text-caption) text-ink-3"

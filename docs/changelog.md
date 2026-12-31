@@ -3,6 +3,14 @@
 > 项目变更 / 交付 / 规则进化的**唯一流水账**（倒序追加）。
 > 当前状态快照见 [STATUS.md](STATUS.md)；待办见 [gtd/next-actions.md](gtd/next-actions.md)；会话交接见 [handoff/current.md](handoff/current.md)。
 
+## 2026-12-31 — 🔑 特性 26 批 D 第五片（主机编辑跳转密钥库，保留草稿）
+
+- **Workspace（`terminal/workspace.ts`）**：新增 `HostEditDraft`（表单草稿）、`keyLibraryReturn` signal、`openKeyLibraryFromHostEdit(hostId, draft, "keys" | "agents")` 与 `returnToHostEdit()`；`openHostEdit(hostId, draft?)` 可从草稿恢复；`closePushViews`/`setHostsTab`/`openHostEdit` 清理返回状态，避免遗留横幅。
+- **HostEditPage（`terminal/HostEditPage.tsx`）**：表单初值来自 `target.draft`；抽取 `currentDraft()` 供保存与跳转共用；密钥选择旁 `host-edit-jump-keys`（打开密钥库）与 agent 认证行 `host-edit-jump-agent-keys`（引用 agent 密钥）入口（每态最多一个跳转控件）。
+- **HostsView / AgentKeysPage**：密钥库顶部显示 `hosts-return-host-banner` + `hosts-return-host` 返回恢复草稿；从主机表单进入 agent 密钥页时显示 `agent-keys-return-banner` + `agent-keys-return-host`，标题栏返回按钮也回到主机表单。
+- **文案/测试/文档**：`locales/app.yml` 新增 `hosts.keyLibraryBanner`/`keyLibraryReturn`/`jumpKeyLibrary`/`agentAuthJumpDesc`/`agentAuthReturnNote`/`agentAuthReturn`（en + zh-CN）；`HostsUi.test.tsx` 新增「host edit jumps to the key library and returns with its draft intact」（草稿往返与 agent 跳转）；`DESIGN.md` motion inventory 增加 host edit 跳转行与本片说明；刷新 `current-host-edit.png`。
+- **验证**：`nsh check` 通过、`nsh build` 通过（1.0 MB js / 3.0 MB bytecode / 35 assets）、全量 `nsh test` **361 项（360 通过 + 0 失败 + 1 跳过）**。
+
 ## 2026-12-31 — 🔑 特性 26 批 D 第四片（密钥库引用 agent 密钥）
 
 - **Rust（`ext/scanline-native/src/ssh.rs`）**：新增 `SshClient::list_agent_keys()`（`background` 包 `do_list_agent_keys`，Unix `connect_env()` / Windows named pipe + Pageant，15s 超时，返回 `label`/`algorithm`/`fingerprint` JSON，`json_escape` 转义控制字符；仅公钥信息，私钥不出 agent）；`ssh_web.rs` 补同名 stub；`agent_auth_signs_with_loaded_identity` 增加 listing 断言（已加载身份 label + SHA-256 指纹、空 agent `[]`、不存在 socket 报错前缀）。
