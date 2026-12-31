@@ -2,7 +2,7 @@
 
 本目录始终保存最新版本的真实渲染截图。UI 改动后必须刷新、查看并随改动同步（约定见 `AGENTS.md`「关键约定」）。
 
-> 采集环境：Linux 无头 GTK 开发宿主（`xvfb-run` + `nsh test --target linux --headless`，20 张）与 Chromium Web 目标（`chrome-headless-shell`，`current-web.png` 1 张），最后刷新 2026-12-30（共 21 张；终端面默认带 CRT 扫描线叠层 `scanlines`，特性 23；左侧为 48px 活动栏）。
+> 采集环境：Linux 无头 GTK 开发宿主（`xvfb-run` + `nsh test --target linux --headless`，26 张）与 Chromium Web 目标（`chrome-headless-shell`，`current-web.png` 1 张；Web 图最后刷新 2026-12-30），GTK 图最后刷新 2026-12-31（共 27 张；终端面默认带 CRT 扫描线叠层 `scanlines`，特性 23；左侧为 48px 活动栏）。
 > 截图只证明 Linux GTK 开发宿主与 Chromium Web 目标的渲染，不能替代 Windows 真机验收（见 `docs/gtd/waiting.md`）。
 > 采集脚本会先在终端执行清洁命令（`PS1='scanline$ '`、清空 `PROMPT_COMMAND`、OSC 标题设为 `Scanline`、`clear`），
 > 因此仓库里的截图不含构建机的用户名/主机名提示符或窗口标题。
@@ -29,9 +29,15 @@
 | `current-settings.png` | 默认桌面尺寸，light，en-US；活动栏「设置」视图：桌面双栏（左侧 200px 9 组导航，右侧 Appearance 组）——主题族三行试穿（Phosphor/Amber/Ice 预览，选中 chip）、配色 Segmented、扫描线 Switch、主题导入禁用行；说明文案「Changes save to scanline.toml and apply without restarting.」 |
 | `current-agent-pane.png` | 默认桌面尺寸，light，en-US；agent 窗格（`AgentPaneApp.tsx`）：右侧 380px split（`sparkles` + `agent · Claude Code` + `⋯`/`✕`）、两条 done 步骤、待审批行、inline 审批卡（`cargo bench --bench latency`，Allow/Deny）、底部输入 `Tell the agent…`，状态条 `Agent 1 waiting for approval` 与标签下缘进度/等待角标 |
 | `current-agent-radar.png` | 默认桌面尺寸，light，en-US；Agent 活动板（`AgentRadarApp.tsx`）：两个会话（`dev` / `ssh home`），`2 sessions · 2 agents`，行（Claude Code · dev，Waiting on you；Codex CLI · ssh home，Finished）与五态 chip，`Today 41.2k tokens` + `Manage rules ›`，状态条 Agent 段；`chromeInsets()` 定位在状态条上方 40px |
+| `current-hosts.png` | 默认桌面尺寸，light，en-US；主机库（`HostsApp.tsx`）：活动栏高亮主机库，`Hosts 4 hosts · 3 groups`，Production/Staging/Home 分组共 4 台主机（`web-prod-01`、`db-primary`、`bastion`、`nas-office`），含 SSH/SFTP/Tunnel 服务 chip、最近连接时间与可用 Connect 按钮，顶部搜索/导入/新建入口 |
+| `current-host-edit.png` | 默认桌面尺寸，light，en-US；主机编辑 push 页（`Host · web-prod-01`）：Connection 卡片（Name/Group/Protocol/Address/Port/Username）与 Authentication 卡片（Identity）、底部 Save host |
+| `current-host-import.png` | 默认桌面尺寸，light，en-US；导入预览 push 页（`Import connections`）：`~/.ssh` 来源卡（3 hosts · 1 key file · 1 known_hosts；PuTTY/MobaXterm/SecureCRT 不可用）、3 new / 0 conflicts、3 台主机逐行开关与密钥/known_hosts 摘要、Import selected CTA；采集使用确定性 fake `sshSource`，不含真实 `~/.ssh` 内容或密钥 |
+| `current-identity.png` | 默认桌面尺寸，light，en-US；身份编辑 push 页（`Identity · Deploy`）：Name `Deploy`、Username `deploy`、Port 22、Credential Key/Agent 分段（Key 选中）、Key 选择 `deploy-key`、未引用提示与 Save identity；采集使用种子数据 |
+| `current-keys.png` | 默认桌面尺寸，light，en-US；密钥库（`HostsApp.tsx` Keys 分段）：`Hosts 2 keys · local encrypted`，搜索框，`deploy-key`（3 references）与 `work-laptop`（Unreferenced）两行，Identities 区域含 `Deploy` 与 Agent forwarding |
+| `current-key-detail.png` | 默认桌面尺寸，light，en-US；密钥详情 push 页（`Key · deploy-key`）：Ed25519 算法与完整指纹、可复制公钥、加密方式提示、Referenced hosts（`web-prod-01`/`db-primary`/`Deploy`）、Rename 与引用中禁用删除的确认区 |
 | `current-web.png` | Web 目标（Chromium headless shell，1240×710 内容区）：桌面活动栏与终端网格正常渲染，本地 PTY 降级为状态条 `Failed · Local terminals are not available in the browser yet; remote sessions arrive in a later milestone.`；无窗口控制按钮 |
 
-> **待补拍（2026-12-31，特性 26 主机库/密钥库批 A/B/C）**：`current-hosts.png`、`current-host-edit.png`、`current-host-import.png`、`current-identity.png`、`current-keys.png`、`current-key-detail.png`（以及主机密钥/凭据浮层如后续加入采集）尚未生成。`.visual/Capture.test.tsx` 已加入 hosts/import/identity/keys/key-detail 采集用例（`HostsApp.tsx` 种子数据：4 台主机 / 2 个密钥 / 1 个身份），但本机 GTK host 链接因共享依赖缓存损坏 rlib 失败：`quickjs-jit-stdlib/ffee39b7a9bfb0e3` 重复符号（`hybrid_array::Array<...>::as_slice`）以及 `regex-syntax/984442aa12b071c6` 的 `cgu.09` 符号表条目 `Bound::min_value` binding/value 位翻转（`rust-lld: invalid binding: 5`）；`nsh test --target linux` 无法产出截图。待共享缓存重建/环境恢复后重跑下方 GTK 命令即可补齐，不得用 headless/Web 截图冒充 GTK 渲染证据。
+> **采集说明（2026-12-31）**：主机库/密钥库 6 张由 `HostsApp.tsx` 确定性种子数据与 fake `SshSource` 采集（不含真实 `~/.ssh` 内容或密钥）；`current-host-import.png` / `current-identity.png` 由 `.visual/Capture.test.tsx` 的 `refreshes docs/screenshots/current-host-import.png and current-identity.png` 用例采集。主机密钥/凭据浮层截图尚未纳入当前采集。GTK 截图此前的链接失败/rustc ICE 根因为瞬时 page cache 污染（磁盘 rlib 未损坏），通过只读 `POSIX_FADV_DONTNEED` 驱逐页缓存并清理项目 incremental 后恢复，无需重建共享缓存。
 
 ## 刷新
 
@@ -40,10 +46,11 @@
 ```sh
 cd app
 . "$HOME/.cargo/env"
-xvfb-run -a nsh test .visual/Capture.test.tsx --target linux --headless
+xvfb-run -a -s "-screen 0 1440x900x24 -extension GLX" \
+  nsh test .visual/Capture.test.tsx --target linux --headless
 ```
 
-运行后二十张 GTK 图覆盖写入本目录。请先确认 `nsh check && nsh build && nsh test` 通过，再刷新并打开截图核对。
+运行后二十六张 GTK 图覆盖写入本目录（单张用例可追加 `--filter "<名称>"`）。请先确认 `nsh check && nsh build && nsh test` 通过，再刷新并打开截图核对。
 
 Web 目标截图（`current-web.png`）由 `.visual/WebCapture.test.tsx` 生成：
 

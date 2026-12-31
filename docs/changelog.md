@@ -3,6 +3,15 @@
 > 项目变更 / 交付 / 规则进化的**唯一流水账**（倒序追加）。
 > 当前状态快照见 [STATUS.md](STATUS.md)；待办见 [gtd/next-actions.md](gtd/next-actions.md)；会话交接见 [handoff/current.md](handoff/current.md)。
 
+## 2026-12-31 — 🖼️ GTK 截图环境恢复与特性 26 主机/密钥库截图补拍
+
+- **根因（修正旧结论）**：GTK host 链接失败（`walkdir`/`quickjs-jit-stdlib` 重复符号、`regex-syntax` `invalid binding`）与 rustc ICE（`exported_generic_symbols` / `Encountered invalid discriminant while decoding Option`）此前被归因为共享缓存 rlib 损坏，实际验证为**瞬时 page cache 污染**：故障 rlib 的 buffered 读与 `O_DIRECT` 读 sha256 不一致，磁盘内容正常（`nm` 无重复强定义符号，ELF section 越界仅在缓存读时出现）；对单文件 `POSIX_FADV_DONTNEED` 后 buffered 与 direct 读一致且 ELF 校验通过。
+- **恢复过程**：按用户确认删除过期 `app/target/describe`（833MB）与可重建 headless 测试二进制及 hardlink（释放 441MB）；随后对 `~/.cargo/targets/shared-deps`、`~/.cargo/targets/scanline-b2d7b5cc`、`~/.cargo/targets/scanline-native-b2d7b5cc`、`~/.cargo/registry/src`、`app/.nsh` 做只读 `posix_fadvise(POSIX_FADV_DONTNEED)` 驱逐页缓存，并清项目 incremental 目录。**未修改共享缓存内容，未绕过任何权限拒绝**。
+- **截图补拍**：`xvfb-run -a -s "-screen 0 1440x900x24 -extension GLX" nsh test .visual/Capture.test.tsx --target linux --headless` 全量 **15 项通过（9m30s）**，重写 20 张原有 GTK 图；发现 `current-host-import.png` / `current-identity.png` 缺采集用例后，`.visual/HostsApp.tsx` 增加确定性 fake `SshSource`（fake `~/.ssh` config/known_hosts/私钥，不含真实数据），`.visual/Capture.test.tsx` 末尾新增 `refreshes docs/screenshots/current-host-import.png and current-identity.png` 用例，`--filter "host-import"` 通过（1 passed，14.9s），补齐 6 张新图：`current-hosts.png`、`current-host-edit.png`、`current-host-import.png`、`current-identity.png`、`current-keys.png`、`current-key-detail.png`；现共 **26 张 GTK + 1 张 Web（`current-web.png` 未变，2026-12-30）= 27 张**，单张 Read 核对了 `host-import` 与 `identity`。
+- **验证**：`nsh check` 通过；`nsh build` 无 warning（1013.6 KB js / 2.9 MB bytecode / 35 assets）。`.visual/` 不在普通 `nsh test` 发现范围内；本段未重跑全量 `nsh test`（当前根分区约 612M 可用，避免重建 headless 二进制耗尽空间），此前批 C 全量结果仍为 348 项（347 通过 + 1 跳过）、Rust 33 通过 + 1 忽略。
+- **文档**：`docs/screenshots/README.md`（26 GTK + 1 Web、6 张新图说明、刷新命令补 `xvfb-run -s` 屏幕参数、修正 page cache 根因与待补拍说明）、`docs/STATUS.md`（门禁/健康度/截图列表/当前焦点）、`docs/gtd/next-actions.md`（新增恢复条目、批 D 移除已完成截图项）、`docs/handoff/current.md`。
+- **限制 / 风险**：根分区仅约 612M 可用；page cache 污染同日多次复发（疑似宿主内存/迁移相关），未找到根治手段，复发时按只读 `POSIX_FADV_DONTNEED` + 清项目 incremental 处置；主机密钥/凭据浮层截图未纳入采集。
+
 ## 2026-12-31 — 🔐 特性 26 主机库/密钥库 批 C（首连指纹审批 + known_hosts 校验 + 真实 SSH transport）
 
 - **主机密钥信任（C1）**：`vault/knownHosts.ts`（`normalizeHostAddress` DNS 小写/IPv6 去括号、`checkKnownHost` 按地址+端口返回 `new/match/changed`、`isHostKeyFingerprint` 仅接受 OpenSSH `SHA256:` 指纹）；`vault/store.ts` `rememberHostKey`/`updateHostKey`（不覆盖、保留 `previousFingerprint`）；`workspace.verifyHostKey`（`matched/accepted/remembered/updated/rejected/refused`，所有决定写 `kind: "host-key"` 审计，`hasGlobalApproval` 纳入主机密钥与凭据浮层）；`HostKeyOverlay.tsx`（新密钥：接受一次/记住/拒绝；变更密钥：红警、显示旧指纹、仅显式更新/拒绝；Esc/Android back 拒绝且不存储）；`HostKeyFixture.tsx`/`HostKeyUi.test.tsx` 5 项、`vault/knownHosts.test.ts` 3 项。

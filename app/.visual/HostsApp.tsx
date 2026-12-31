@@ -2,6 +2,8 @@ import { mount, signal, View } from "nsh";
 import { Window } from "nsh/desktop";
 
 import { DEFAULT_CONFIG, type AppConfig } from "../settings/config";
+import { generateSshKey } from "../vault/sshKey";
+import type { SshSource } from "../vault/sshImport";
 import type { VaultPersistence } from "../vault/store";
 import { TerminalScreen } from "../terminal/TerminalScreen";
 import { TerminalWorkspace } from "../terminal/workspace";
@@ -131,11 +133,43 @@ const memory: VaultPersistence = {
     return null;
   },
 };
+const testKeyPromise = generateSshKey("ed25519");
+const sshSource: SshSource = {
+  scan: async () => ({
+    supported: true,
+    available: true,
+    config: [
+      "Host web-import",
+      "  HostName 203.0.113.50",
+      "  User deploy",
+      "  Port 2222",
+      "  IdentityFile ~/.ssh/id_import",
+      "Host existing-conflict",
+      "  HostName 198.51.100.7",
+      "  User root",
+      "Host last",
+      "  HostName last.example.org",
+      "Host *",
+      "  ServerAliveInterval 30",
+    ].join("\n"),
+    knownHosts:
+      "[203.0.113.50]:2222 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl",
+    keys: ["id_import", "id_locked"],
+  }),
+  readKey: async (name) => {
+    if (name === "id_import") return (await testKeyPromise).privateKey;
+    if (name === "id_locked") {
+      return "-----BEGIN OPENSSH PRIVATE KEY-----\nnot base64!!\n-----END OPENSSH PRIVATE KEY-----\n";
+    }
+    return null;
+  },
+};
 const config = signal<AppConfig>({ ...DEFAULT_CONFIG });
 const workspace = new TerminalWorkspace({
   trustPersistence: null,
   historyPersistence: null,
   vaultPersistence: memory,
+  sshSource,
 });
 
 function HostsApp() {

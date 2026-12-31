@@ -616,3 +616,34 @@ test(
   },
   300_000,
 );
+
+test(
+  "refreshes docs/screenshots/current-host-import.png and current-identity.png",
+  async () => {
+    const app = await open("./HostsApp.tsx", {
+      width: 1240,
+      height: 710,
+      colorScheme: "light",
+      locale: "en-US",
+      localeSettings: { languages: ["en-US"] },
+    });
+    await app.waitUntil(() => app.texts().includes("Running"), { timeout: 15000 });
+    await cleanPrompt(app);
+    await app.press("id:rail-hosts");
+    await app.waitUntil(() => app.shows("id:host-row-h-web"), { timeout: 5000 });
+    await app.press("id:hosts-import");
+    await app.waitUntil(() => app.shows("id:host-import-view"), { timeout: 5000 });
+    await app.waitUntil(() => app.shows("id:host-import-row-0"), { timeout: 5000 });
+    await app.wait(200);
+    await app.screenshot("../docs/screenshots/current-host-import.png");
+    await app.press("id:host-import-back");
+    await app.waitUntil(() => app.shows("id:hosts-library"), { timeout: 5000 });
+    await app.press("id:hosts-tab-keys");
+    await app.waitUntil(() => app.shows("id:identity-row-i-deploy"), { timeout: 5000 });
+    await app.press("id:identity-row-i-deploy");
+    await app.waitUntil(() => app.shows("id:identity-view"), { timeout: 5000 });
+    await app.wait(200);
+    await app.screenshot("../docs/screenshots/current-identity.png");
+  },
+  120_000,
+);
