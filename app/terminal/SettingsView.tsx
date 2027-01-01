@@ -32,6 +32,8 @@ import {
   localizedSettingText,
   resolveSettingValue,
   type SettingDefInfo,
+  type ThemeAccent,
+  type ThemeInfo,
 } from "../kernel/registry";
 import {
   AI_KEY_ENV_BY_PROVIDER,
@@ -43,7 +45,6 @@ import {
   type AppConfig,
   type ColorSchemeSetting,
   type ConfigPatch,
-  type CrtTheme,
   type CursorStyleSetting,
 } from "../settings/config";
 import { appleKeysForPlatform, configFilePath } from "../settings/runtime";
@@ -67,24 +68,21 @@ import { Switch } from "../ui/Switch";
 import { TextField } from "../ui/TextField";
 import type { SettingsGroupId, TerminalWorkspace } from "./workspace";
 
-const THEME_KEYS: Record<CrtTheme, TranslationKey> = {
-  phosphor: "theme.phosphorCrt",
-  amber: "theme.amberCrt",
-  ice: "theme.iceCrt",
-};
-
-const THEME_HINT_KEYS: Record<CrtTheme, TranslationKey> = {
-  phosphor: "settings.themePhosphorHint",
-  amber: "settings.themeAmberHint",
-  ice: "settings.themeIceHint",
-};
-
 /** Prototype `.samp` accent per theme (`--pv`): brand / warning / primary. */
-const THEME_PREVIEW: Record<CrtTheme, { text: string; bg: string }> = {
-  phosphor: { text: "text-brand", bg: "bg-brand" },
-  amber: { text: "text-warning", bg: "bg-warning" },
-  ice: { text: "text-primary", bg: "bg-primary" },
+const THEME_PREVIEW: Record<ThemeAccent, { text: string; bg: string }> = {
+  brand: { text: "text-brand", bg: "bg-brand" },
+  warning: { text: "text-warning", bg: "bg-warning" },
+  primary: { text: "text-primary", bg: "bg-primary" },
 };
+
+function themeLabelText(info: ThemeInfo): string {
+  return localizedSettingText(info.label, info.labelLocales, locale());
+}
+
+function themeHintText(info: ThemeInfo): string {
+  if (info.hint === undefined) return "";
+  return localizedSettingText(info.hint, info.hintLocales, locale());
+}
 
 export const SETTINGS_GROUP_TITLE: Record<SettingsGroupId, TranslationKey> = {
   appearance: "settings.groupAppearance",
@@ -167,7 +165,16 @@ export function SettingsView(props: SettingsViewProps) {
   const config = props.config;
   const mobile = isMobilePlatform();
   const selected = signal<SettingsGroupId>("appearance");
-  const themeLabel = computed(() => t(THEME_KEYS[config().theme]));
+  // Theme contributions come from the public themes registry; reading the
+  // plugin revision keeps extension theme changes reflected live.
+  const themes = computed<ThemeInfo[]>(() => {
+    workspace.pluginRevision();
+    return workspace.themeList();
+  });
+  const themeLabel = computed(() => {
+    const current = themes().find((theme) => theme.id === config().theme);
+    return current === undefined ? config().theme : themeLabelText(current);
+  });
   const scanlinesLabel = computed(() =>
     config().scanlines ? t("settings.on") : t("settings.off"),
   );
@@ -366,6 +373,10 @@ function SettingsGroupDetail(props: SettingsGroupDetailProps) {
   const workspace = props.workspace;
   const config = props.config;
   const mobile = isMobilePlatform();
+  const themes = computed<ThemeInfo[]>(() => {
+    workspace.pluginRevision();
+    return workspace.themeList();
+  });
 
   // ---- Save feedback (shared by every editable group) ----
   const saveError = signal("");
@@ -401,7 +412,7 @@ function SettingsGroupDetail(props: SettingsGroupDetailProps) {
   return (
     <>
       <If when={props.group() === "appearance"}>
-        <AppearanceGroup config={config} save={save} />
+        <AppearanceGroup config={config} save={save} themes={themes} />
       </If>
       <If when={props.group() === "terminal"}>
         <TerminalGroup
@@ -472,31 +483,35 @@ interface GroupProps {
   save: (patch: ConfigPatch) => void;
 }
 
-function AppearanceGroup(props: GroupProps) {
+interface AppearanceGroupProps extends GroupProps {
+  themes: Accessor<ThemeInfo[]>;
+}
+
+function AppearanceGroup(props: AppearanceGroupProps) {
   return (
     <>
       <SettingGroup
         title={t("settings.themeFamily")}
         testID="settings-group-appearance"
       >
-        <Each of={(["phosphor", "amber", "ice"] as const)} key={(theme) => theme}>
+        <Each of={props.themes()} key={(theme) => theme.id}>
           {(theme) => (
             <BaseButton
-              accessibilityLabel={t(THEME_KEYS[theme()])}
-              selected={props.config().theme === theme()}
+              accessibilityLabel={themeLabelText(theme())}
+              selected={props.config().theme === theme().id}
               onPress={() =>
-                props.save({ appearance: { theme: theme() } })
+                props.save({ appearance: { theme: theme().id } })
               }
-              testID={`settings-theme-row-${theme()}`}
+              testID={`settings-theme-row-${theme().id}`}
               class={`min-h-[56px] flex-row items-center gap-3 border-b border-sep-row px-3 py-2 transition-colors duration-[120ms] focus-visible:ring-2 focus-visible:ring-primary motion-reduce:transition-none ${
-                props.config().theme === theme()
+                props.config().theme === theme().id
                   ? "bg-tint"
                   : "hover:bg-tint active:bg-fill-search"
               }`}
             >
               <View class="h-[30px] w-[72px] shrink-0 flex-row items-center gap-1 rounded-[8px] bg-term px-2">
                 <Text
-                  class={`text-(length:--text-caption) font-bold ${THEME_PREVIEW[theme()].text}`}
+                  class={`text-(length:--text-caption) font-bold ${THEME_PREVIEW[theme().accent].text}`}
                 >
                   ❯
                 </Text>
@@ -504,24 +519,24 @@ function AppearanceGroup(props: GroupProps) {
                   ls
                 </Text>
                 <View
-                  class={`h-[10px] w-[5px] opacity-70 ${THEME_PREVIEW[theme()].bg}`}
+                  class={`h-[10px] w-[5px] opacity-70 ${THEME_PREVIEW[theme().accent].bg}`}
                 />
               </View>
               <View class="min-w-0 flex-1 flex-col gap-0.5">
                 <Text class="text-(length:--text-caption) font-semibold text-ink-1">
-                  {t(THEME_KEYS[theme()])}
+                  {themeLabelText(theme())}
                 </Text>
                 <Text class="text-(length:--text-micro) text-ink-3">
-                  {t(THEME_HINT_KEYS[theme()])}
+                  {themeHintText(theme())}
                 </Text>
               </View>
-              <If when={props.config().theme === theme()}>
+              <If when={props.config().theme === theme().id}>
                 <View class="shrink-0 rounded-(--r-chip) border border-sep bg-elevated px-2 py-0.5">
                   <Text
                     class="text-(length:--text-micro) text-ink-2"
                     testID="settings-theme-value"
                   >
-                    {t(THEME_KEYS[theme()])}
+                    {themeLabelText(theme())}
                   </Text>
                 </View>
               </If>

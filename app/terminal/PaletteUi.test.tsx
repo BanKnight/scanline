@@ -516,3 +516,21 @@ test("plugin commands appear in the palette, filter and run through the kernel",
   await app.waitUntil(() => app.shows("id:terminal-2"), { timeout: 5000 });
   expect(app.shows("id:palette")).toBe(false);
 });
+
+
+test("palette refreshes live when a plugin registers a command while open", async () => {
+  const app = await open("./PluginPaletteFixture.tsx", DESKTOP);
+  await app.waitUntil(() => app.texts().includes("Running"), { timeout: 10000 });
+  await app.keyboard.press("mod+k");
+  await app.waitUntil(() => app.shows("id:palette"), { timeout: 5000 });
+  // The fixture registers `late-hello` from an effect once the palette opens.
+  await app.waitUntil(() => app.shows("id:palette-row-plugin-late-hello"), {
+    timeout: 5000,
+  });
+  expect(app.shows("id:palette")).toBe(true);
+  expect(app.texts("id:palette-row-plugin-late-hello").join("")).toContain(
+    "Late hello",
+  );
+  await app.press("id:palette-close");
+  await app.waitUntil(() => !app.shows("id:palette"), { timeout: 5000 });
+});

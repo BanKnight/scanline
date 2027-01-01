@@ -218,8 +218,8 @@ shell = "/bin/bash"
   // Empty shortcuts remove the [keys] table; invalid patches throw.
   const cleared = updateConfigToml(next, { shortcuts: {} });
   expect(cleared).not.toContain("[keys]");
-  expect(() => updateConfigToml("", { appearance: { theme: "neon" as never } })).toThrow(
-    "theme must be one of",
+  expect(() => updateConfigToml("", { appearance: { theme: "Neon Theme" as never } })).toThrow(
+    "theme must be a valid theme id",
   );
   expect(() =>
     updateConfigToml("", { shortcuts: { "new-tab": "ctrl+q" } }),

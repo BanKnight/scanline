@@ -9,7 +9,6 @@ import { t, type TranslationKey } from "nsh/i18n";
 
 import { aiProviderName } from "../ai/client";
 import type { PluginStatusItem, StatusSlotTone } from "../kernel/uiSlots";
-import type { CrtTheme } from "../settings/config";
 import type { SessionType } from "../terminal/workspace";
 
 export type SessionStatus = "starting" | "running" | "exited" | "failed";
@@ -80,8 +79,10 @@ export interface StatusBarProps {
   exitCode: number | null;
   /** Spawn or runtime error text, when the session failed. */
   error: string;
-  /** Active CRT palette shown as a label in the regular layout. */
-  theme: CrtTheme;
+  /** Active theme id shown as a label in the regular layout. */
+  theme: string;
+  /** Localized label resolved from the theme registry; falls back to core ids. */
+  themeLabel?: string;
   /** Open scrollback search with a non-empty query; null hides the segment. */
   search?: SearchStatus | null;
   /** Configured AI provider shown in the regular layout; null hides it. */
@@ -117,7 +118,7 @@ const STATUS: Record<SessionStatus, { dot: string; labelKey: TranslationKey }> =
   failed: { dot: "bg-danger", labelKey: "status.failed" },
 };
 
-const THEME_LABEL: Record<CrtTheme, TranslationKey> = {
+const THEME_LABEL: Readonly<Record<string, TranslationKey>> = {
   phosphor: "theme.phosphorCrt",
   amber: "theme.amberCrt",
   ice: "theme.iceCrt",
@@ -169,6 +170,12 @@ export function StatusBar(props: StatusBarProps) {
   const pluginRight = computed(() => {
     const items = props.pluginRight ?? [];
     return isRegular() ? items : items.slice(0, 1);
+  });
+  const themeLabel = computed(() => {
+    const provided = props.themeLabel ?? "";
+    if (provided.length > 0) return provided;
+    const key = THEME_LABEL[props.theme];
+    return key === undefined ? props.theme : t(key);
   });
   const completionLabel = computed(() => {
     const completion = props.completion;
@@ -515,7 +522,7 @@ export function StatusBar(props: StatusBarProps) {
         </If>
         <If when={isRegular()}>
           <Text class="text-(length:--text-caption) text-ink-2">
-            {t(THEME_LABEL[props.theme])}
+            {themeLabel()}
           </Text>
         </If>
       </View>

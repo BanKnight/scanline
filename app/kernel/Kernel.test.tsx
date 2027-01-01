@@ -147,6 +147,112 @@ test("command titles may be providers resolved on every listing", () => {
   });
 });
 
+test("themes validate palettes, resolve providers per read and roll back on dispose", () => {
+  const kernel = new PluginKernel();
+  kernel.syncOwners([{ id: "core", trusted: true }, { id: "ext-a" }, { id: "ext-b" }]);
+  const bell = String.fromCharCode(7);
+  let label = "Neon";
+  const dispose = kernel.registerTheme("core", {
+    id: "neon",
+    label: () => `${label}${bell}`,
+    hint: { en: "Neon glow", "zh-CN": "霓虹" },
+    accent: "warning",
+    cursorSlot: 4,
+    palette: {
+      background: "#102030",
+      ansi: Array.from({ length: 16 }, (_, index) =>
+        index === 0 ? "#102030" : `#${index.toString(16).padStart(2, "0")}A0B0`,
+      ),
+    },
+    order: 2,
+  });
+  expect(kernel.themeInfo("neon")).toEqual({
+    owner: "core",
+    id: "neon",
+    label: "Neon",
+    hint: "Neon glow",
+    hintLocales: { en: "Neon glow", "zh-CN": "霓虹" },
+    accent: "warning",
+    cursorSlot: 4,
+    order: 2,
+    palette: {
+      background: "#102030",
+      ansi: [
+        "#102030",
+        "#01A0B0", "#02A0B0", "#03A0B0", "#04A0B0", "#05A0B0", "#06A0B0",
+        "#07A0B0", "#08A0B0", "#09A0B0", "#0AA0B0", "#0BA0B0", "#0CA0B0",
+        "#0DA0B0", "#0EA0B0", "#0FA0B0",
+      ],
+    },
+  });
+  label = "霓虹灯";
+  expect(kernel.themeInfo("neon")?.label).toBe("霓虹灯");
+  expect(kernel.themeInfo("neon")?.labelLocales).toBe(undefined);
+
+  // Invalid ids/palettes/slots are rejected before touching the registry.
+  expect(codeOf(() => kernel.registerTheme("ext-a", {
+    id: "Bad Id",
+    label: "Bad",
+  }))).toBe("ERR_KERNEL_INVALID");
+  expect(codeOf(() => kernel.registerTheme("ext-a", {
+    id: "bad",
+    label: "Bad",
+    palette: { background: "#000000", ansi: ["#000000"] },
+  }))).toBe("ERR_KERNEL_INVALID");
+  expect(codeOf(() => kernel.registerTheme("ext-a", {
+    id: "bad",
+    label: "Bad",
+    palette: {
+      background: "#000000",
+      ansi: Array.from({ length: 16 }, (_, index) =>
+        index === 0 ? "#111111" : "#000000",
+      ),
+    },
+  }))).toBe("ERR_KERNEL_INVALID");
+  expect(codeOf(() => kernel.registerTheme("ext-a", {
+    id: "bad",
+    label: "Bad",
+    cursorSlot: 16,
+  }))).toBe("ERR_KERNEL_INVALID");
+
+  // Labels are bounded and a throwing provider falls back to the id.
+  kernel.registerTheme("ext-a", {
+    id: "wide",
+    label: "x".repeat(200),
+    hint: { en: "hint" },
+  });
+  expect(kernel.themeInfo("wide")?.label.length).toBe(KERNEL_LIMITS.themeLabelChars);
+  kernel.registerTheme("ext-a", {
+    id: "broken",
+    label: () => {
+      throw new Error("boom");
+    },
+  });
+  expect(kernel.themeInfo("broken")?.label).toBe("broken");
+
+  // Conflicts require replace; untrusted owners cannot replace; a trusted
+  // replacement restores the previous definition on dispose.
+  expect(codeOf(() => kernel.registerTheme("ext-b", {
+    id: "neon",
+    label: "Hijack",
+  }))).toBe("ERR_KERNEL_CONFLICT");
+  expect(codeOf(() => kernel.registerTheme("ext-b", {
+    id: "neon",
+    label: "Hijack",
+  }, { replace: true }))).toBe("ERR_KERNEL_UNTRUSTED_REPLACE");
+  const replace = kernel.registerTheme("core", {
+    id: "neon",
+    label: "Replacement",
+  }, { replace: true });
+  expect(kernel.themeInfo("neon")?.label).toBe("Replacement");
+  replace();
+  expect(kernel.themeInfo("neon")?.label).toBe("霓虹灯");
+  dispose();
+  expect(kernel.themeInfo("neon")).toBe(undefined);
+  expect(kernel.listThemes().map((entry) => entry.id)).toEqual(["wide", "broken"]);
+  expect(kernel.snapshot().themes.map((entry) => entry.id)).toEqual(["wide", "broken"]);
+});
+
 test("command conflicts keep the old owner; only trusted owners replace and restore on dispose", () => {
   const kernel = new PluginKernel();
   kernel.syncOwners([
@@ -609,6 +715,16 @@ test("workspace owns a plugin host with the trusted core owner and disposes it",
   expect(
     coreCommands.every((entry) => entry.title.length > 0),
   ).toBe(true);
+  // First-party CRT themes are also contributed by core through the public API.
+  const coreThemes = workspace.themeList().filter((entry) => entry.owner === "core");
+  expect(coreThemes.map((entry) => entry.id)).toEqual([
+    "phosphor",
+    "amber",
+    "ice",
+  ]);
+  expect(coreThemes.every((entry) => entry.label.length > 0)).toBe(true);
+  expect(coreThemes[1].palette?.background).toBe("#0F0D08");
+  expect(coreThemes[1].cursorSlot).toBe(3);
   const dispose = workspace.plugins.api.commands.register("core", {
     id: "core.workspace-probe",
     run() {},
@@ -627,6 +743,7 @@ test("workspace owns a plugin host with the trusted core owner and disposes it",
   workspace.dispose();
   expect(workspace.plugins.kernel.owners()).toEqual([]);
   expect(workspace.plugins.kernel.listCommands()).toEqual([]);
+  expect(workspace.plugins.kernel.listThemes()).toEqual([]);
 });
 
 test("kernel dispose clears registries and allows a fresh owner sync", async () => {

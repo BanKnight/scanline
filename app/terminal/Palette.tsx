@@ -210,6 +210,8 @@ export function Palette(props: PaletteProps) {
   });
 
   const built = computed<PaletteSections>(() => {
+    // Rebuild while open when plugins register/unregister commands.
+    workspace.pluginRevision();
     const q = query().trim().toLowerCase();
     const config = props.config();
     // First-party commands are contributed by the `core` owner through the

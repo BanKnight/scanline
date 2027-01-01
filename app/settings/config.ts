@@ -20,9 +20,18 @@ import {
   type ShortcutActionId,
 } from "./shortcuts";
 
-export type CrtTheme = "phosphor" | "amber" | "ice";
+/** Theme ids are lowercase slugs so extension themes can be persisted. */
+export type CrtTheme = string;
 
+/** Core CRT theme ids registered by the first-party `core` owner. */
 export const CRT_THEMES: readonly CrtTheme[] = ["phosphor", "amber", "ice"];
+
+/** Persisted theme id shape: 1..32 lowercase letters, digits or hyphens. */
+export const THEME_ID = /^[a-z][a-z0-9-]{0,31}$/;
+
+export function isThemeId(value: unknown): value is CrtTheme {
+  return typeof value === "string" && THEME_ID.test(value);
+}
 
 export type AiProviderKind = "ollama" | "openai" | "anthropic";
 
@@ -1451,15 +1460,15 @@ export function parseConfigToml(
         pushError({ line: lineNo, key: qualified, message: "expected a theme name" });
         return;
       }
-      if (!CRT_THEMES.includes(value.value as CrtTheme)) {
+      if (!isThemeId(value.value)) {
         pushError({
           line: lineNo,
           key: qualified,
-          message: `unknown theme ${JSON.stringify(displayValue(value.value))} (expected ${CRT_THEMES.join(", ")})`,
+          message: `invalid theme name ${JSON.stringify(displayValue(value.value))} (expected lowercase letters, digits or hyphens, max 32)`,
         });
         return;
       }
-      overrides.theme = value.value as CrtTheme;
+      overrides.theme = value.value;
       return;
     }
 
@@ -2082,8 +2091,10 @@ const TERMINAL_SPECS: Record<keyof TerminalPatch, KeySpec> = {
 
 function appearanceValue(key: keyof AppearancePatch, value: unknown): string {
   if (key === "theme") {
-    if (!CRT_THEMES.includes(value as CrtTheme)) {
-      throw new Error(`theme must be one of ${CRT_THEMES.join(", ")}`);
+    if (!isThemeId(value)) {
+      throw new Error(
+        "theme must be a valid theme id (lowercase letters, digits or hyphens, max 32)",
+      );
     }
     return formatTomlValue(value as string);
   }

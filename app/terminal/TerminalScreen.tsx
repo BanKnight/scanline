@@ -72,9 +72,10 @@ import { KeybarEditor } from "./KeybarEditor";
 import { MobileKeyBar } from "./MobileKeyBar";
 import { SettingsView } from "./SettingsView";
 import {
-  crtCursorSpec,
+  applyThemeInfo,
   cursorStyleOverrides,
   scanlineOverlayGradient,
+  themeCursorSpec,
   type CrtCursorSpec,
 } from "./crt";
 import { Palette } from "./Palette";
@@ -158,14 +159,21 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
   const scrollback = computed(() => config().scrollback ?? token("scrollback-default"));
   const fontFamily = computed(() => config().fontFamily ?? token("font-mono"));
   const theme = computed<CrtTheme>(() => config().theme);
+  // Themes are host registry contributions: core registers the built-in CRT
+  // palettes through the public API and extensions may add more. Reading the
+  // revision signal keeps palette/label updates live while plugins change.
+  const themeInfo = computed(() => {
+    workspace.pluginRevision();
+    return workspace.themeInfo(theme()) ?? workspace.themeInfo("phosphor");
+  });
   const palette = computed<TerminalPalette>(() => ({
     foreground: token("term-ink"),
     background: token("term"),
     ansi: ANSI_TOKENS.map((name) => token(name)),
   }));
   // Cursor style follows the theme family: identity-slot color (phosphor
-  // ansi-2, amber ansi-3, ice ansi-6) and native blink (reduced motion aware).
-  const cursorSpec = computed(() => crtCursorSpec(theme()));
+  // ansi-2, amber ansi-3, ice ansi-6 by default) and native blink.
+  const cursorSpec = computed(() => themeCursorSpec(themeInfo()));
   const cursorStyle = computed(() => cursorStyleOverrides(config().cursorStyle));
 
   effect(() => {
@@ -176,6 +184,15 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
   // Follow live settings for ghost completion (provider/model/feature flag).
   effect(() => {
     workspace.configure(config());
+  });
+
+  // Apply the selected registered theme as global token overrides; an
+  // unknown/unloaded theme falls back to the base `theme.json` palette.
+  // Deferred out of the effect run because setTheme writes the theme signal.
+  effect(() => {
+    const info = themeInfo();
+    const timer = setTimeout(() => applyThemeInfo(info), 0);
+    return () => clearTimeout(timer);
   });
 
   // Activate installed signed NSH extension packages once host registries exist.
@@ -771,6 +788,7 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
         exitCode={session()?.exitCode() ?? null}
         error={session()?.error() ?? ""}
         theme={theme()}
+        themeLabel={themeInfo()?.label ?? ""}
         search={searchStatus()}
         ai={aiStatus()}
         completion={completionStatus()}

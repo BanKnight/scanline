@@ -38,6 +38,10 @@ export const KERNEL_LIMITS = {
   settingOptions: 8,
   settingLocales: 8,
   settingLocaleChars: 24,
+  themesPerOwner: 8,
+  totalThemes: 32,
+  themeLabelChars: 80,
+  themeHintChars: 200,
   diagnostics: 200,
 } as const;
 
@@ -130,6 +134,50 @@ export type SettingKind = "toggle" | "text" | "select" | "secret";
  */
 export type SettingText = string | Readonly<Record<string, string>>;
 
+/** Theme labels/hints accept the same plain-string or locale-map shape. */
+export type ThemeText = SettingText;
+
+export type ThemeAccent = "brand" | "warning" | "primary";
+
+export interface ThemePaletteInfo {
+  background: string;
+  /** ANSI 0..15, uppercase `#RRGGBB`; slot 0 equals `background`. */
+  ansi: string[];
+}
+
+/**
+ * Declarative terminal theme contribution (M4 feature 29): the host applies
+ * bounded token overrides from `palette` and renders the theme picker from
+ * `label`, `hint` and `accent`. Labels/hints may be provider functions so
+ * first-party themes follow the active locale; providers are resolved and
+ * sanitized on every read, never at registration.
+ */
+export interface ThemeDef {
+  id: string;
+  label: ThemeText | (() => string);
+  hint?: ThemeText | (() => string);
+  accent?: ThemeAccent;
+  /** Omit for the base default palette; otherwise background + 16 ANSI colors. */
+  palette?: { background: string; ansi: readonly string[] };
+  /** ANSI slot for the cursor, 0..15; defaults to 2. */
+  cursorSlot?: number;
+  /** Ascending order inside the theme picker; defaults to 0. */
+  order?: number;
+}
+
+export interface ThemeInfo {
+  owner: string;
+  id: string;
+  label: string;
+  labelLocales?: Record<string, string>;
+  hint?: string;
+  hintLocales?: Record<string, string>;
+  accent: ThemeAccent;
+  palette?: ThemePaletteInfo;
+  cursorSlot: number;
+  order: number;
+}
+
 export interface SettingOption {
   label: SettingText;
   value: string;
@@ -187,9 +235,16 @@ export interface KernelSnapshot {
   events: { event: string; owner: string }[];
   settings: { owner: string; key: string }[];
   settingDefs: SettingDefInfo[];
+  themes: ThemeInfo[];
 }
 
-type RegistrationKind = "command" | "ui" | "listener" | "setting" | "setting-contrib";
+type RegistrationKind =
+  | "command"
+  | "ui"
+  | "listener"
+  | "setting"
+  | "setting-contrib"
+  | "theme";
 
 interface Registration {
   owner: string;
@@ -202,6 +257,7 @@ interface Registration {
   command?: CommandEntry;
   ui?: UiStoredEntry;
   settingDef?: SettingDefStoredEntry;
+  theme?: ThemeStoredEntry;
 }
 
 interface SettingDefStoredEntry {
@@ -216,6 +272,23 @@ interface SettingDefStoredEntry {
   options?: SettingOptionInfo[];
   placeholder?: string;
   placeholderLocales?: Record<string, string>;
+  order: number;
+  seq: number;
+  registration: Registration;
+}
+
+interface ThemeStoredEntry {
+  owner: string;
+  id: string;
+  label: string;
+  labelLocales?: Record<string, string>;
+  labelSource?: () => string;
+  hint?: string;
+  hintLocales?: Record<string, string>;
+  hintSource?: () => string;
+  accent: ThemeAccent;
+  palette?: ThemePaletteInfo;
+  cursorSlot: number;
   order: number;
   seq: number;
   registration: Registration;
@@ -251,6 +324,9 @@ const COMMAND_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,95}$/;
 const SLOT_ID = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,95}$/;
 const EVENT_NAME = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,95}$/;
 const SETTING_KEY = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const THEME_ID = /^[a-z][a-z0-9-]{0,31}$/;
+const THEME_HEX = /^#[0-9A-Fa-f]{6}$/;
+const THEME_ACCENTS: readonly ThemeAccent[] = ["brand", "warning", "primary"];
 const MAX_TITLE_CHARS = 120;
 const MAX_MESSAGE_CHARS = 300;
 const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g;
@@ -293,6 +369,54 @@ function resolveCommandTitle(source: () => string | undefined): string {
 function commandEntryTitle(entry: CommandEntry): string {
   if (entry.titleSource === undefined) return entry.title;
   return resolveCommandTitle(entry.titleSource);
+}
+
+function resolveThemeProvider(
+  source: () => string | undefined,
+  max: number,
+): string {
+  try {
+    const text = source();
+    return typeof text === "string" ? cleanOneLine(text, max) : "";
+  } catch {
+    return "";
+  }
+}
+
+function themeInfoFromEntry(entry: ThemeStoredEntry): ThemeInfo {
+  let label = entry.label;
+  let labelLocales = entry.labelLocales;
+  if (entry.labelSource !== undefined) {
+    label = resolveThemeProvider(entry.labelSource, KERNEL_LIMITS.themeLabelChars);
+    labelLocales = undefined;
+  }
+  if (label.length === 0) label = entry.id;
+  let hint = entry.hint;
+  let hintLocales = entry.hintLocales;
+  if (entry.hintSource !== undefined) {
+    hint = resolveThemeProvider(entry.hintSource, KERNEL_LIMITS.themeHintChars);
+    hintLocales = undefined;
+  }
+  const info: ThemeInfo = {
+    owner: entry.owner,
+    id: entry.id,
+    label,
+    ...(labelLocales === undefined ? {} : { labelLocales: { ...labelLocales } }),
+    accent: entry.accent,
+    cursorSlot: entry.cursorSlot,
+    order: entry.order,
+  };
+  if (hint !== undefined && hint.length > 0) {
+    info.hint = hint;
+    if (hintLocales !== undefined) info.hintLocales = { ...hintLocales };
+  }
+  if (entry.palette !== undefined) {
+    info.palette = {
+      background: entry.palette.background,
+      ansi: [...entry.palette.ansi],
+    };
+  }
+  return info;
 }
 
 function cleanText(text: string, max: number): string {
@@ -456,12 +580,14 @@ export class PluginKernel {
   private readonly listeners = new Map<string, ListenerEntry[]>();
   private readonly settings = new Map<string, string>();
   private readonly settingDefs = new Map<string, SettingDefStoredEntry>();
+  private readonly themes = new Map<string, ThemeStoredEntry>();
   private readonly diagnosticsList: Diagnostic[] = [];
   private readonly changeListeners = new Set<() => void>();
   private readonly settingChangeListeners = new Set<(change: SettingChange) => void>();
   private uiSeq = 0;
   private listenerSeq = 0;
   private settingDefSeq = 0;
+  private themeSeq = 0;
 
   /**
    * Subscribes to registry mutations (UI slots, commands, settings, owner
@@ -596,6 +722,7 @@ export class PluginKernel {
     this.listeners.clear();
     this.settings.clear();
     this.settingDefs.clear();
+    this.themes.clear();
   }
 
   // ---- Commands ----
@@ -1201,6 +1328,175 @@ export class PluginKernel {
     );
   }
 
+  // ---- Declarative theme contributions ----
+
+  /**
+   * Registers a terminal theme contribution. Ids are unique across owners; a
+   * trusted owner may replace an existing theme (`replace: true`) and the
+   * previous definition is restored when the replacement is disposed.
+   */
+  registerTheme(
+    owner: string,
+    def: ThemeDef,
+    options: { replace?: boolean } = {},
+  ): Disposer {
+    this.requireOwner(owner);
+    if (!plainObject(def)) {
+      throw new KernelError("ERR_KERNEL_INVALID", "theme definition is not an object");
+    }
+    if (typeof def.id !== "string" || !THEME_ID.test(def.id)) {
+      throw new KernelError("ERR_KERNEL_INVALID", `invalid theme id: ${String(def.id)}`);
+    }
+    let label = "";
+    let labelLocales: Record<string, string> | undefined;
+    let labelSource: (() => string) | undefined;
+    if (typeof def.label === "function") {
+      labelSource = def.label;
+    } else {
+      const norm = normalizeSettingText(
+        def.label,
+        KERNEL_LIMITS.themeLabelChars,
+        `theme ${def.id}`,
+        "label",
+      );
+      if (norm === undefined) {
+        throw new KernelError(
+          "ERR_KERNEL_INVALID",
+          `theme ${def.id} has an empty label`,
+        );
+      }
+      label = norm.text;
+      labelLocales = norm.locales;
+    }
+    let hint: string | undefined;
+    let hintLocales: Record<string, string> | undefined;
+    let hintSource: (() => string) | undefined;
+    if (typeof def.hint === "function") {
+      hintSource = def.hint;
+    } else if (def.hint !== undefined) {
+      const norm = normalizeSettingText(
+        def.hint,
+        KERNEL_LIMITS.themeHintChars,
+        `theme ${def.id}`,
+        "hint",
+      );
+      if (norm !== undefined) {
+        hint = norm.text;
+        hintLocales = norm.locales;
+      }
+    }
+    const accent = def.accent === undefined ? "brand" : def.accent;
+    if (!THEME_ACCENTS.includes(accent)) {
+      throw new KernelError(
+        "ERR_KERNEL_INVALID",
+        `invalid theme accent: ${String(def.accent)}`,
+      );
+    }
+    const cursorSlot = def.cursorSlot === undefined ? 2 : def.cursorSlot;
+    if (
+      typeof cursorSlot !== "number" ||
+      !Number.isInteger(cursorSlot) ||
+      cursorSlot < 0 ||
+      cursorSlot > 15
+    ) {
+      throw new KernelError(
+        "ERR_KERNEL_INVALID",
+        `theme ${def.id} cursorSlot must be an integer 0..15`,
+      );
+    }
+    let palette: ThemePaletteInfo | undefined;
+    if (def.palette !== undefined) {
+      if (!plainObject(def.palette)) {
+        throw new KernelError(
+          "ERR_KERNEL_INVALID",
+          `theme ${def.id} palette must be an object`,
+        );
+      }
+      const background = def.palette.background;
+      const ansi = def.palette.ansi;
+      if (
+        typeof background !== "string" ||
+        !THEME_HEX.test(background) ||
+        !Array.isArray(ansi) ||
+        ansi.length !== 16 ||
+        ansi.some((color) => typeof color !== "string" || !THEME_HEX.test(color))
+      ) {
+        throw new KernelError(
+          "ERR_KERNEL_INVALID",
+          `theme ${def.id} palette needs #RRGGBB background and 16 ANSI colors`,
+        );
+      }
+      const backgroundHex = background.toUpperCase();
+      const ansiHex = ansi.map((color) => (color as string).toUpperCase());
+      if (ansiHex[0] !== backgroundHex) {
+        throw new KernelError(
+          "ERR_KERNEL_INVALID",
+          `theme ${def.id} palette ansi[0] must equal background`,
+        );
+      }
+      palette = { background: backgroundHex, ansi: ansiHex };
+    }
+    const order =
+      typeof def.order === "number" && Number.isFinite(def.order) ? def.order : 0;
+    const existing = this.themes.get(def.id);
+    let replaced: Registration | undefined;
+    if (existing !== undefined) {
+      if (options.replace !== true) {
+        throw new KernelError(
+          "ERR_KERNEL_CONFLICT",
+          `theme already registered: ${def.id}`,
+        );
+      }
+      if (!this.isTrusted(owner)) {
+        throw new KernelError(
+          "ERR_KERNEL_UNTRUSTED_REPLACE",
+          `owner ${owner} may not replace theme ${def.id}`,
+        );
+      }
+      existing.registration.theme = existing;
+      replaced = existing.registration;
+    }
+    this.checkOwnerLimit(
+      owner,
+      "theme",
+      KERNEL_LIMITS.themesPerOwner,
+      existing?.registration,
+    );
+    this.checkTotalLimit("theme", KERNEL_LIMITS.totalThemes, existing !== undefined ? 0 : 1);
+    const registration = this.newRegistration(owner, "theme", def.id, replaced);
+    const entry: ThemeStoredEntry = {
+      owner,
+      id: def.id,
+      label,
+      ...(labelLocales === undefined ? {} : { labelLocales }),
+      ...(labelSource === undefined ? {} : { labelSource }),
+      ...(hint === undefined ? {} : { hint }),
+      ...(hintLocales === undefined ? {} : { hintLocales }),
+      ...(hintSource === undefined ? {} : { hintSource }),
+      accent,
+      ...(palette === undefined ? {} : { palette }),
+      cursorSlot,
+      order,
+      seq: ++this.themeSeq,
+      registration,
+    };
+    this.themes.set(def.id, entry);
+    this.notifyChange();
+    return this.makeDisposer(registration);
+  }
+
+  themeInfo(id: string): ThemeInfo | undefined {
+    const entry = this.themes.get(id);
+    return entry === undefined ? undefined : themeInfoFromEntry(entry);
+  }
+
+  /** Registered themes sorted by `order` then registration order. */
+  listThemes(): ThemeInfo[] {
+    return [...this.themes.values()]
+      .sort((a, b) => a.order - b.order || a.seq - b.seq)
+      .map(themeInfoFromEntry);
+  }
+
   // ---- Diagnostics ----
 
   report(
@@ -1256,6 +1552,7 @@ export class PluginKernel {
       events,
       settings,
       settingDefs: this.listSettingDefs(),
+      themes: this.listThemes(),
     };
   }
 
@@ -1384,6 +1681,16 @@ export class PluginKernel {
           if (restored !== undefined) this.settingDefs.set(mapKey, restored);
         } else {
           this.settingDefs.delete(mapKey);
+        }
+      }
+    } else if (registration.kind === "theme") {
+      const current = this.themes.get(registration.key);
+      if (current?.registration === registration) {
+        if (registration.replaced !== undefined && registration.replaced.active) {
+          const restored = registration.replaced.theme;
+          if (restored !== undefined) this.themes.set(registration.key, restored);
+        } else {
+          this.themes.delete(registration.key);
         }
       }
     }

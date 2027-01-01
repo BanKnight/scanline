@@ -81,7 +81,7 @@ test("saveConfigPatch refuses unknown paths, invalid files, bad patches and writ
   expect(writes).toBe(0);
 
   const badPatch = await saveConfigPatch(
-    { appearance: { theme: "neon" as never } },
+    { appearance: { theme: "Neon Theme" as never } },
     {
       path: "/virtual/scanline.toml",
       store: {
@@ -94,7 +94,7 @@ test("saveConfigPatch refuses unknown paths, invalid files, bad patches and writ
     },
   );
   expect(badPatch.ok).toBe(false);
-  expect(badPatch.error).toContain("theme must be one of");
+  expect(badPatch.error).toContain("theme must be a valid theme id");
   expect(writes).toBe(0);
 
   const failed = await saveConfigPatch(

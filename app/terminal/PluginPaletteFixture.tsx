@@ -1,4 +1,4 @@
-import { mount } from "nsh";
+import { effect, mount } from "nsh";
 import { Window } from "nsh/desktop";
 
 import { TerminalScreen } from "./TerminalScreen";
@@ -20,6 +20,26 @@ workspace.plugins.kernel.registerCommand("demo", {
 });
 
 function PluginPaletteFixture() {
+  let lateAdded = false;
+  // While the palette is open, a new plugin registers another command: the
+  // palette reads the kernel revision and refreshes without closing.
+  effect(() => {
+    if (!workspace.paletteOpen() || lateAdded) return;
+    lateAdded = true;
+    const timer = setTimeout(() => {
+      workspace.plugins.kernel.syncOwners([
+        { id: "core", trusted: true },
+        { id: "demo", trusted: false },
+        { id: "late", trusted: false },
+      ]);
+      workspace.plugins.kernel.registerCommand("late", {
+        id: "late-hello",
+        title: "Late hello",
+        run() {},
+      });
+    }, 0);
+    return () => clearTimeout(timer);
+  });
   return (
     <Window
       id="main"

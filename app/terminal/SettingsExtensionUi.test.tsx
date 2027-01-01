@@ -520,3 +520,26 @@ test("plugin group uninstalls NSH packages after confirmation and reports failur
     app.shows(`id:settings-plugin-remove-error-${INCOMPATIBLE}`),
   ).toBe(false);
 });
+
+test("extension themes appear in the appearance picker with localized core themes", async () => {
+  const app = await open("./SettingsExtensionFixture.tsx", DESKTOP);
+  await app.waitUntil(() => app.shows("id:rail-settings"), { timeout: 15000 });
+  await app.press("id:rail-settings");
+  await app.waitUntil(() => app.shows("id:settings-view"), { timeout: 5000 });
+  await app.press("id:settings-nav-appearance");
+  await app.waitUntil(() => app.shows("id:settings-group-appearance"), {
+    timeout: 5000,
+  });
+  // Core themes remain registered through the public API in their order.
+  expect(app.shows("id:settings-theme-row-phosphor")).toBe(true);
+  expect(app.shows("id:settings-theme-row-amber")).toBe(true);
+  expect(app.shows("id:settings-theme-row-ice")).toBe(true);
+  // The NSH extension's theme contribution renders in the picker.
+  await app.waitUntil(() => app.shows("id:settings-theme-row-nsh-neon"), {
+    timeout: 5000,
+  });
+  expect(app.texts("id:settings-theme-row-nsh-neon").join("")).toContain("Neon");
+  expect(app.texts("id:settings-theme-row-nsh-neon").join("")).toContain(
+    "Extension theme",
+  );
+});

@@ -9,8 +9,8 @@ import { TerminalScreen } from "./TerminalScreen";
 const config = signal<AppConfig>({ ...DEFAULT_CONFIG });
 
 function selectTheme(theme: CrtTheme) {
-  // Settings previews own applying a CRT palette before the config signal
-  // updates; production does this in settings/runtime.ts on file changes.
+  // Settings previews apply the palette before the config signal updates;
+  // production applies registered themes from the mounted terminal screen.
   applyCrtTheme(theme);
   config.update((current) => ({ ...current, theme }));
 }

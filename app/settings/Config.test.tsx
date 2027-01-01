@@ -77,7 +77,7 @@ unknown = { nested = "ok" }
 });
 
 test("reports every invalid line with its line number and key", () => {
-  const parsed = parseConfigToml(`theme = "neon"
+  const parsed = parseConfigToml(`theme = "Neon Theme"
 font_size = 200
 line_height = "tall"
 scrollback = 12.5
@@ -96,7 +96,7 @@ font_size = 1_000_000_000_000_000_000_000
     [7, null],
     [8, "font_size"],
   ]);
-  expect(parsed.errors[0].message).toContain("unknown theme");
+  expect(parsed.errors[0].message).toContain("invalid theme name");
 });
 
 test("rejects unterminated or trailing-character strings and bad escapes", () => {
@@ -146,7 +146,7 @@ test("bounds lines, line length and error count", () => {
 test("keeps control and bidi characters out of error messages", () => {
   const parsed = parseConfigToml('theme = "\\u001b]0;spoof\\u0007"\n');
   expect(parsed.errors.length).toBe(1);
-  expect(parsed.errors[0].message).toContain("unknown theme");
+  expect(parsed.errors[0].message).toContain("invalid theme name");
   expect(parsed.errors[0].message.includes("\x1b")).toBe(false);
   expect(parsed.errors[0].message.includes("\x07")).toBe(false);
 

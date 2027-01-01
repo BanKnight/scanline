@@ -48,6 +48,7 @@ import {
 } from "./agent";
 import type { BlockAiExplain, BlockApproval, CommandBlock } from "./blocks";
 import { BUILTIN_COMMANDS } from "./commands";
+import { CORE_CRT_THEME_DEFS } from "./crt";
 import {
   boundHistoryRecords,
   defaultHistoryPersistence,
@@ -102,6 +103,7 @@ import { TerminalSession } from "./session";
 import { SftpSession, type SftpHostInfo, type SftpLocalFs } from "./sftp";
 import { TunnelSession, type TunnelHostInfo } from "./tunnel";
 import { PluginHost } from "../kernel/hostApi";
+import type { ThemeInfo } from "../kernel/registry";
 import { ExtensionControl } from "../kernel/extensionControl";
 import { ExtensionManager } from "../kernel/manager";
 import {
@@ -700,6 +702,7 @@ export class TerminalWorkspace {
     });
     this.plugins.syncOwners([{ id: "core", trusted: true }]);
     this.registerCoreCommands();
+    this.registerCoreThemes();
     this.nshExtensions =
       options.nshExtensions === null
         ? null
@@ -4294,6 +4297,40 @@ export class TerminalWorkspace {
         );
       }
     }
+  }
+
+  /** Contributes first-party CRT themes through the public themes API. */
+  private registerCoreThemes(): void {
+    CORE_CRT_THEME_DEFS.forEach((def, index) => {
+      try {
+        this.plugins.api.themes.register("core", {
+          id: def.id,
+          label: () => t(def.labelKey),
+          hint: () => t(def.hintKey),
+          accent: def.accent,
+          cursorSlot: def.cursorSlot,
+          ...(def.palette === undefined ? {} : { palette: def.palette }),
+          order: index,
+        });
+      } catch (cause) {
+        this.plugins.kernel.report(
+          "core",
+          "error",
+          `core theme ${def.id} failed to register: ${cause instanceof Error ? cause.message : String(cause)}`,
+          "ERR_KERNEL_THEME_FAILED",
+        );
+      }
+    });
+  }
+
+  /** Registered themes visible to the host UI (core + extensions). */
+  themeList(): ThemeInfo[] {
+    return this.plugins.kernel.listThemes();
+  }
+
+  /** One registered theme by id, or `undefined` when unavailable. */
+  themeInfo(id: string): ThemeInfo | undefined {
+    return this.plugins.kernel.themeInfo(id);
   }
 
   dispose() {

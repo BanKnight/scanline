@@ -19,6 +19,7 @@ import {
   type EventListener,
   type OwnerSpec,
   type SettingDef,
+  type ThemeDef,
   type UiContribution,
 } from "./registry";
 import {
@@ -77,6 +78,18 @@ export interface ExtensionApi {
     remove(owner: string, key: string): boolean;
     /** Declares a host-rendered control for one of the owner's settings. */
     register(owner: string, def: SettingDef, options?: RegisterOptions): Disposer;
+  };
+  /**
+   * Terminal theme contributions (ADR 0001 §6): palette token overrides and
+   * picker metadata. First-party themes register through this same surface
+   * as `core`; a theme only supplies bounded validated tokens, never raw CSS.
+   */
+  readonly themes: {
+    register(
+      owner: string,
+      def: ThemeDef,
+      options?: RegisterOptions,
+    ): Disposer;
   };
   readonly diagnostics: {
     report(owner: string, message: string, level?: DiagnosticLevel): void;
@@ -310,6 +323,17 @@ export function createExtensionApi(
         requireOwnerMatch(owner);
         requireReplaceAllowed(options);
         return kernel.registerSetting(owner, def, options);
+      },
+    }),
+    themes: Object.freeze({
+      register: (
+        owner: string,
+        def: ThemeDef,
+        options?: RegisterOptions,
+      ): Disposer => {
+        requireOwnerMatch(owner);
+        requireReplaceAllowed(options);
+        return kernel.registerTheme(owner, def, options);
       },
     }),
     diagnostics: Object.freeze({

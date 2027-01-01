@@ -50,6 +50,21 @@ const workspace = new TerminalWorkspace({
         title: "Nsh hello",
         run() {},
       });
+      api.themes.register("com.example.nshmod", {
+        id: "nsh-neon",
+        label: "Neon",
+        hint: "Extension theme",
+        accent: "primary",
+        cursorSlot: 5,
+        palette: {
+          background: "#101010",
+          ansi: [
+            "#101010", "#E06C75", "#5FD3A8", "#D9E8A0", "#5B8DEF", "#A78BFA",
+            "#6FE3F5", "#C4D4DE", "#5C6E7A", "#F08A92", "#7FE8BF", "#EAF2B8",
+            "#84B4FF", "#C4A8FF", "#9AF0FA", "#EAF6FA",
+          ],
+        },
+      });
       return [
         { id: "com.example.nshmod", ok: true },
         { id: "com.example.incompatible", ok: false, error: "incompatible api" },

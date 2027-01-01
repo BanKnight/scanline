@@ -2,7 +2,6 @@ import fs from "fs/promises";
 import { platform, setColorScheme, signal } from "nsh";
 import { join } from "path";
 
-import { applyCrtTheme } from "../terminal/crt";
 import {
   DEFAULT_CONFIG,
   mergeConfig,
@@ -36,17 +35,13 @@ export const appConfigErrors = signal<ConfigError[]>([]);
 let activeWatcher: ConfigWatcher | null = null;
 let activeStop: (() => void) | null = null;
 let subscribers = 0;
-// Module-level so a screen remount does not re-run the whole-site setTheme
-// for the theme that is already applied.
-let appliedTheme: AppConfig["theme"] | null = null;
+// Module-level so a screen remount does not re-run setColorScheme for the
+// scheme that is already applied. Themes are applied by the mounted terminal
+// screen from the host theme registry (core + extension contributions).
 let appliedColorScheme: AppConfig["colorScheme"] | null = null;
 
-/** Applies whole-site runtime effects for a new config (theme, scheme). */
+/** Applies whole-site runtime effects for a new config (color scheme). */
 function applyRuntimeConfig(next: AppConfig): void {
-  if (next.theme !== appliedTheme) {
-    appliedTheme = next.theme;
-    applyCrtTheme(next.theme);
-  }
   if (next.colorScheme !== appliedColorScheme) {
     appliedColorScheme = next.colorScheme;
     setColorScheme(next.colorScheme);
@@ -440,8 +435,7 @@ export function startSettingsWith(source: SettingsSource): () => void {
     pollMs: source.pollMs,
     appleKeys,
     onChange: (next) => {
-      // Editing font/scrollback must not rebuild and reapply the whole-site
-      // theme; only a theme value change triggers setTheme.
+      // Editing font/scrollback must not reapply the whole-site color scheme.
       applyRuntimeConfig(next);
       if (appConfigErrors().length > 0) appConfigErrors.set([]);
       if (!sameConfig(appConfig(), next)) appConfig.set(next);
