@@ -637,6 +637,18 @@ export class PluginHost {
         );
         return false;
       }
+      if (this.kernel.hasOwner(owner.id)) {
+        // Owners registered outside this host lifecycle (for example an NSH
+        // package synced by `NshExtensionLoader`) keep their namespace; a
+        // host module must not silently take over the id and its trust flag.
+        this.kernel.report(
+          owner.id,
+          "error",
+          "owner conflicts with an existing host owner",
+          "ERR_KERNEL_CONFLICT",
+        );
+        return false;
+      }
       const owners = this.kernel.owners().filter((entry) => entry.id !== owner.id);
       this.kernel.syncOwners([...owners, owner]);
       let ctx: CompositionContext;

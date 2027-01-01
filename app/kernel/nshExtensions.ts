@@ -24,6 +24,9 @@
  * the host-side owner state; turning it off afterwards cannot re-run the
  * package code (a diagnostic asks for a restart). Safe mode set before
  * `start()` defers activation and `setSafeMode(false)` activates normally.
+ * Single-package `disable`/`enable`/`reload` follows the same lifecycle:
+ * disabling revokes the shared API and owner state while keeping the package
+ * installed, and re-enabling after the activation pass asks for a restart.
  */
 
 import { Extensions } from "nsh/extensions";
@@ -41,7 +44,8 @@ export type NshExtensionRecordState =
   | NshExtensionState
   | "activated"
   | "activation-failed"
-  | "blocked";
+  | "blocked"
+  | "disabled";
 
 /** Minimal `nsh/extensions` shape the loader consumes (injectable for tests). */
 export interface NshExtensionInfo {
@@ -259,6 +263,10 @@ export class NshExtensionLoader {
   private readonly blockedOwners = new Set<string>();
   /** Active owners stopped by turning safe mode on; reported on exit as restart-needed. */
   private readonly stoppedBySafeMode = new Set<string>();
+  /** Packages the user disabled; excluded from activation and runtime installs. */
+  private readonly disabledOwners = new Set<string>();
+  /** Last NSH-reported package state, used to preserve `incompatible`. */
+  private readonly listedStates = new Map<string, NshExtensionState>();
 
   constructor(
     private readonly host: PluginHost,
@@ -337,6 +345,7 @@ export class NshExtensionLoader {
         return;
       }
       for (const id of [...this.stoppedBySafeMode]) {
+        if (this.disabledOwners.has(id)) continue;
         this.host.kernel.report(
           id,
           "warn",
@@ -346,6 +355,45 @@ export class NshExtensionLoader {
       }
       this.stoppedBySafeMode.clear();
       this.refreshRecords();
+    });
+  }
+
+  /**
+   * Disables one installed NSH package: revokes its shared API, rolls back its
+   * owner state and keeps the package installed as `disabled`. Disabled owners
+   * cannot be re-admitted by runtime installs.
+   */
+  async disable(id: string): Promise<boolean> {
+    if (typeof id !== "string" || !isValidOwnerId(id)) return false;
+    if (!this._started || this._disposed) return false;
+    return this.enqueue(async () => {
+      if (this._disposed) return false;
+      return this.disableLocked(id);
+    });
+  }
+
+  /**
+   * Clears a previous disable. NSH imports and activates packages once during
+   * `start()`, so re-enabling after the activation pass needs a restart: the
+   * package stays blocked with a diagnostic and `false` is returned.
+   */
+  async enable(id: string): Promise<boolean> {
+    if (typeof id !== "string" || !isValidOwnerId(id)) return false;
+    if (!this._started || this._disposed) return false;
+    return this.enqueue(async () => {
+      if (this._disposed) return false;
+      return this.enableLocked(id);
+    });
+  }
+
+  /** Disables then enables a package; NSH packages need a restart to reload. */
+  async reload(id: string): Promise<boolean> {
+    if (typeof id !== "string" || !isValidOwnerId(id)) return false;
+    if (!this._started || this._disposed) return false;
+    return this.enqueue(async () => {
+      if (this._disposed) return false;
+      if (!this.disableLocked(id)) return false;
+      return this.enableLocked(id);
     });
   }
 
@@ -380,6 +428,11 @@ export class NshExtensionLoader {
         const id = stagedId ?? "";
         this.reportError(id || "core", message, "ERR_KERNEL_SAFE_MODE");
         return { id, ok: false, error: message };
+      }
+      if (stagedId !== null && this.disabledOwners.has(stagedId)) {
+        const message = "extension is disabled";
+        this.reportError(stagedId, message, "ERR_KERNEL_DENIED");
+        return { id: stagedId, ok: false, error: message };
       }
       if (!this.apiReady) {
         throw new Error("Extensions.install: call Extensions.activate(api) first");
@@ -444,15 +497,21 @@ export class NshExtensionLoader {
       }
       const id = parsed.id;
       if (admitted !== null && admitted !== id) this.dropOwner(admitted);
-      if (this.blockedOwners.has(id)) {
-        // A package stopped by safe mode stays blocked until restart even if a
-        // runtime install reports the same id; drop anything admitted for it
-        // and undo the new package before it can keep running.
+      if (this.blockedOwners.has(id) || this.disabledOwners.has(id)) {
+        // A package stopped by safe mode or disabled by the user stays out
+        // until restart even if a runtime install reports the same id; drop
+        // anything admitted for it and undo the new package before it can
+        // keep running.
         if (admitted === id) this.dropOwner(id);
         await this.undoInstalled(id);
         this.refreshRecords();
-        const message = "extension blocked by safe mode";
-        this.reportError(id, message, "ERR_KERNEL_SAFE_MODE");
+        const blocked = this.blockedOwners.has(id);
+        const message = blocked ? "extension blocked by safe mode" : "extension is disabled";
+        this.reportError(
+          id,
+          message,
+          blocked ? "ERR_KERNEL_SAFE_MODE" : "ERR_KERNEL_DENIED",
+        );
         return { id, ok: false, error: message };
       }
       if (!parsed.ok) {
@@ -552,6 +611,8 @@ export class NshExtensionLoader {
       this.packageIds.delete(id);
       this.blockedOwners.delete(id);
       this.stoppedBySafeMode.delete(id);
+      this.disabledOwners.delete(id);
+      this.listedStates.delete(id);
       this.recordErrors.delete(id);
       this.refreshRecords(id);
     });
@@ -563,6 +624,54 @@ export class NshExtensionLoader {
       this.reportError("core", message, "ERR_KERNEL_DENIED");
       throw new Error(message);
     }
+  }
+
+  private disableLocked(id: string): boolean {
+    if (!this.packageIds.has(id)) return false;
+    const wasActive = this.nshOwners.has(id);
+    this.disabledOwners.add(id);
+    this.blockedOwners.delete(id);
+    this.recordErrors.delete(id);
+    if (wasActive) this.dropOwner(id);
+    this.refreshRecords();
+    return true;
+  }
+
+  private enableLocked(id: string): boolean {
+    if (!this.packageIds.has(id)) return false;
+    this.disabledOwners.delete(id);
+    if (this.listedStates.get(id) === "incompatible") {
+      this.refreshRecords();
+      return false;
+    }
+    if (this._safeMode) {
+      this.blockedOwners.add(id);
+      this.host.kernel.report(
+        id,
+        "warn",
+        "extension blocked by safe mode",
+        "ERR_KERNEL_SAFE_MODE",
+      );
+      this.refreshRecords();
+      return false;
+    }
+    if (this.nshOwners.has(id)) {
+      this.refreshRecords();
+      return true;
+    }
+    if (this.activateAttempted) {
+      this.blockedOwners.add(id);
+      this.host.kernel.report(
+        id,
+        "warn",
+        "extension remains blocked until restart; NSH packages activate only at startup",
+        "ERR_KERNEL_RESTART_REQUIRED",
+      );
+      this.refreshRecords();
+      return false;
+    }
+    this.refreshRecords();
+    return true;
   }
 
   private async undoInstalled(id: string): Promise<void> {
@@ -617,6 +726,8 @@ export class NshExtensionLoader {
     let listed: NshExtensionInfo[] = [];
     try {
       listed = normalizeList(this.backend.list());
+      this.listedStates.clear();
+      for (const info of listed) this.listedStates.set(info.id, info.state);
     } catch (cause) {
       this.host.kernel.report(
         "core",
@@ -649,6 +760,7 @@ export class NshExtensionLoader {
         continue;
       }
       this.packageIds.add(info.id);
+      if (this.disabledOwners.has(info.id)) continue;
       if (info.state !== "running" && info.state !== "trial") continue;
       if (candidates.length >= capacity) {
         const message = "extension owner limit reached; extension not loaded";
@@ -749,7 +861,9 @@ export class NshExtensionLoader {
     if (this._disposed || !this._installing || !isValidOwnerId(owner)) {
       return false;
     }
-    if (this.blockedOwners.has(owner)) return false;
+    if (this.blockedOwners.has(owner) || this.disabledOwners.has(owner)) {
+      return false;
+    }
     if (this.allowedOwners.has(owner)) return true;
     if (!this.allowAdmitNew || this.pendingAdmitted !== null) return false;
     if (this.hostOwners.has(owner)) return false;
@@ -832,6 +946,7 @@ export class NshExtensionLoader {
       for (const info of normalizeList(this.backend.list())) {
         if (removedId !== undefined && info.id === removedId) continue;
         if (!this.hostOwners.has(info.id)) this.packageIds.add(info.id);
+        this.listedStates.set(info.id, info.state);
         merged.set(info.id, info);
       }
     } catch (cause) {
@@ -871,6 +986,15 @@ export class NshExtensionLoader {
           build: info.build,
           api: info.api,
           state: "blocked" as const,
+        };
+      }
+      if (this.disabledOwners.has(info.id)) {
+        return {
+          id: info.id,
+          version: info.version,
+          build: info.build,
+          api: info.api,
+          state: "disabled" as const,
         };
       }
       if (okIds.has(info.id)) {
@@ -970,6 +1094,8 @@ export class NshExtensionLoader {
     this.packageIds.clear();
     this.blockedOwners.clear();
     this.stoppedBySafeMode.clear();
+    this.disabledOwners.clear();
+    this.listedStates.clear();
     const ids = [...this.addedOwners];
     if (ids.length === 0) {
       this.nshOwners.clear();

@@ -101,6 +101,8 @@ import { TerminalSession } from "./session";
 import { SftpSession, type SftpHostInfo, type SftpLocalFs } from "./sftp";
 import { TunnelSession, type TunnelHostInfo } from "./tunnel";
 import { PluginHost } from "../kernel/hostApi";
+import { ExtensionControl } from "../kernel/extensionControl";
+import { ExtensionManager } from "../kernel/manager";
 import {
   DEFAULT_NSH_EXTENSIONS_BACKEND,
   NshExtensionLoader,
@@ -582,6 +584,10 @@ export class TerminalWorkspace {
   readonly plugins: PluginHost;
   /** NSH extension package loader; null when disabled by workspace options. */
   readonly nshExtensions: NshExtensionLoader | null;
+  /** Host-registered TSX extension catalog sharing `plugins`. */
+  readonly extensionManager: ExtensionManager;
+  /** Unified status/control facade over host modules and NSH packages. */
+  readonly extensionControl: ExtensionControl;
   /** Declarative status-strip contributions read from the plugin registry. */
   readonly pluginStatusLeft = signal<PluginStatusItem[]>([]);
   readonly pluginStatusRight = signal<PluginStatusItem[]>([]);
@@ -686,6 +692,12 @@ export class TerminalWorkspace {
             this.plugins,
             options.nshExtensions ?? DEFAULT_NSH_EXTENSIONS_BACKEND,
           );
+    this.extensionManager = new ExtensionManager(this.plugins);
+    this.extensionControl = new ExtensionControl({
+      host: this.plugins,
+      manager: this.extensionManager,
+      loader: this.nshExtensions,
+    });
     this.unsubscribePluginUi = this.plugins.kernel.subscribe(() => {
       this.hydratePluginSettings();
       this.refreshPluginStatus();
@@ -4201,8 +4213,7 @@ export class TerminalWorkspace {
       this.unsubscribePluginSettings();
       this.unsubscribePluginSettings = null;
     }
-    this.nshExtensions?.dispose();
-    this.plugins.dispose();
+    this.extensionControl.dispose();
     this.inputGateKeys.clear();
   }
 

@@ -911,3 +911,190 @@ test("safe mode after activation revokes the shared API and owner state; exiting
     "blocked",
   );
 });
+
+test("disable revokes an active package, blocks runtime reinstall and needs a restart to enable", async () => {
+  const host = new PluginHost();
+  host.syncOwners([{ id: "core", trusted: true }]);
+  let installs = 0;
+  let uninstalls = 0;
+  let captured: ExtensionApi | null = null;
+  const backend: NshExtensionsBackend = {
+    list: () => [info(ALPHA), info(BETA)],
+    activate: async (raw) => {
+      captured = raw as ExtensionApi;
+      captured.commands.register(ALPHA, {
+        id: "alpha.hello",
+        title: "Alpha hello",
+        run() {},
+      });
+      captured.commands.register(BETA, {
+        id: "beta.hello",
+        title: "Beta hello",
+        run() {},
+      });
+      return [
+        { id: ALPHA, ok: true },
+        { id: BETA, ok: true },
+      ];
+    },
+    install: async () => {
+      installs += 1;
+      return { id: ALPHA, ok: true };
+    },
+    uninstall: async () => {
+      uninstalls += 1;
+    },
+  };
+  const loader = new NshExtensionLoader(host, backend);
+  expect(await loader.disable(ALPHA)).toBe(false);
+  await loader.start();
+  expect(await loader.disable(ALPHA)).toBe(true);
+  expect(host.kernel.hasOwner(ALPHA)).toBe(false);
+  expect(host.kernel.listCommands().map((entry) => entry.id)).toEqual([
+    "beta.hello",
+  ]);
+  expect(loader.statuses().find((entry) => entry.id === ALPHA)?.state).toBe(
+    "disabled",
+  );
+  let denied = "";
+  try {
+    captured!.settings.set(ALPHA, "mode", "fast");
+  } catch (cause) {
+    denied = cause instanceof KernelError ? cause.code : "non-kernel";
+  }
+  expect(denied).toBe("ERR_KERNEL_DENIED");
+
+  const direct = await loader.install(ALPHA);
+  expect(direct.ok).toBe(false);
+  expect(direct.error).toContain("disabled");
+  expect(installs).toBe(0);
+  const resolved = await loader.install("com.example.scanline.other");
+  expect(resolved.ok).toBe(false);
+  expect(resolved.error).toContain("disabled");
+  expect(installs).toBe(1);
+  expect(uninstalls).toBe(1);
+  expect(host.kernel.hasOwner(ALPHA)).toBe(false);
+  expect(loader.statuses().find((entry) => entry.id === ALPHA)?.state).toBe(
+    "disabled",
+  );
+  expect(
+    host.kernel
+      .diagnostics(ALPHA)
+      .some((entry) => entry.code === "ERR_KERNEL_DENIED"),
+  ).toBe(true);
+
+  expect(await loader.enable(ALPHA)).toBe(false);
+  expect(host.kernel.hasOwner(ALPHA)).toBe(false);
+  expect(loader.statuses().find((entry) => entry.id === ALPHA)?.state).toBe(
+    "blocked",
+  );
+  expect(
+    host.kernel
+      .diagnostics(ALPHA)
+      .some((entry) => entry.code === "ERR_KERNEL_RESTART_REQUIRED"),
+  ).toBe(true);
+
+  expect(await loader.disable("core")).toBe(false);
+  expect(await loader.disable("bad id!")).toBe(false);
+  await loader.uninstall(ALPHA);
+  expect(loader.statuses().some((entry) => entry.id === ALPHA)).toBe(false);
+  expect(host.kernel.hasOwner(BETA)).toBe(true);
+  host.dispose();
+});
+
+test("reload needs a restart and incompatible packages keep their state", async () => {
+  const host = new PluginHost();
+  host.syncOwners([{ id: "core", trusted: true }]);
+  let uninstalls = 0;
+  const backend: NshExtensionsBackend = {
+    list: () => [info(ALPHA), info(LEGACY, "incompatible")],
+    activate: async (raw) => {
+      const api = raw as ExtensionApi;
+      api.commands.register(ALPHA, {
+        id: "alpha.hello",
+        title: "Alpha hello",
+        run() {},
+      });
+      return [{ id: ALPHA, ok: true }];
+    },
+    uninstall: async () => {
+      uninstalls += 1;
+    },
+  };
+  const loader = new NshExtensionLoader(host, backend);
+  await loader.start();
+
+  expect(await loader.disable(LEGACY)).toBe(true);
+  expect(loader.statuses().find((entry) => entry.id === LEGACY)?.state).toBe(
+    "disabled",
+  );
+  expect(await loader.enable(LEGACY)).toBe(false);
+  expect(loader.statuses().find((entry) => entry.id === LEGACY)?.state).toBe(
+    "incompatible",
+  );
+
+  expect(await loader.reload(ALPHA)).toBe(false);
+  expect(host.kernel.hasOwner(ALPHA)).toBe(false);
+  expect(loader.statuses().find((entry) => entry.id === ALPHA)?.state).toBe(
+    "blocked",
+  );
+  expect(
+    host.kernel
+      .diagnostics(ALPHA)
+      .some((entry) => entry.code === "ERR_KERNEL_RESTART_REQUIRED"),
+  ).toBe(true);
+  expect(uninstalls).toBe(0);
+
+  const idle = new NshExtensionLoader(new PluginHost(), backend);
+  expect(await idle.enable(ALPHA)).toBe(false);
+  expect(await idle.disable(ALPHA)).toBe(false);
+  expect(await idle.reload(ALPHA)).toBe(false);
+  host.dispose();
+});
+
+test("a package disabled before activation stays excluded when safe mode ends", async () => {
+  const host = new PluginHost();
+  host.syncOwners([{ id: "core", trusted: true }]);
+  let activations = 0;
+  const backend: NshExtensionsBackend = {
+    list: () => [info(ALPHA), info(BETA)],
+    activate: async (raw) => {
+      activations += 1;
+      const api = raw as ExtensionApi;
+      api.commands.register(BETA, {
+        id: "beta.hello",
+        title: "Beta hello",
+        run() {},
+      });
+      return [
+        { id: ALPHA, ok: true },
+        { id: BETA, ok: true },
+      ];
+    },
+  };
+  const loader = new NshExtensionLoader(host, backend);
+  await loader.setSafeMode(true);
+  await loader.start();
+  expect(await loader.disable(ALPHA)).toBe(true);
+  expect(loader.statuses().find((entry) => entry.id === ALPHA)?.state).toBe(
+    "disabled",
+  );
+  // Enabling while safe mode is still on parks it as blocked again.
+  expect(await loader.enable(ALPHA)).toBe(false);
+  expect(loader.statuses().find((entry) => entry.id === ALPHA)?.state).toBe(
+    "blocked",
+  );
+  expect(await loader.disable(ALPHA)).toBe(true);
+
+  await loader.setSafeMode(false);
+  expect(activations).toBe(1);
+  expect(host.kernel.hasOwner(ALPHA)).toBe(false);
+  expect(host.kernel.hasOwner(BETA)).toBe(true);
+  expect(loader.statuses().find((entry) => entry.id === ALPHA)?.state).toBe(
+    "disabled",
+  );
+  expect(loader.statuses().find((entry) => entry.id === BETA)?.state).toBe(
+    "activated",
+  );
+  host.dispose();
+});
