@@ -116,6 +116,8 @@ import type {
   HostSessionSummary,
   HostTerminalStatus,
   HostTransportStatus,
+  HostTrustRuleOutcome,
+  HostTrustRuleRequest,
 } from "../kernel/namespaces";
 import {
   readStatusSlots,
@@ -128,6 +130,7 @@ import {
   analyzeCommand,
   boundAuditEvent,
   isIrreversibleImpact,
+  isWideMatchPattern,
   matchTrustRule,
   MAX_AUDIT_EVENTS,
   MAX_RULES,
@@ -261,6 +264,17 @@ export interface ApprovalRequestInput {
   agentSessionId?: string;
   /** Untrusted in-band OSC protocol request (never auto-runs allowlisted). */
   channel?: "in-band";
+}
+
+/** Pending extension request to add an allowlist rule (never written before consent). */
+export interface RuleApprovalRequest {
+  pattern: string;
+  scope: TrustScope;
+  actor: string;
+  wide: boolean;
+  requestedAt: number;
+  /** Set when approving failed (e.g. rule added meanwhile); overlay stays open. */
+  error?: TrustRuleError;
 }
 
 /** One row of the cross-session Agent activity radar. */
@@ -465,6 +479,7 @@ export class TerminalWorkspace {
 
   /** Pending approval request for a gated command; null when none. */
   readonly approvalRequest = signal<ApprovalRequest | null>(null);
+  readonly ruleApprovalRequest = signal<RuleApprovalRequest | null>(null);
   /** Pending first-connection / changed host-key prompt; null when none. */
   readonly hostKeyRequest = signal<HostKeyRequest | null>(null);
   /** Pending password/passphrase prompt for a host connection; null when none. */
@@ -639,6 +654,7 @@ export class TerminalWorkspace {
       listPlugins: () => this.hostPluginList(),
       requestExec: (request) => this.hostRequestExec(request),
       requestBlockRerun: (request) => this.hostRequestBlockRerun(request),
+      requestTrustRule: (request) => this.hostRequestTrustRule(request),
     });
     this.plugins.syncOwners([{ id: "core", trusted: true }]);
     this.nshExtensions =
@@ -1216,6 +1232,11 @@ export class TerminalWorkspace {
       this.dismissHostKey();
       return true;
     }
+    if (this.ruleApprovalRequest() !== null) {
+      // Android back on a rule request denies it (never writes the allowlist).
+      this.dismissRuleApproval();
+      return true;
+    }
     if (this.hasGlobalApproval()) {
       // Android back on a pending approval denies it (never executes).
       this.dismissApproval();
@@ -1748,8 +1769,25 @@ export class TerminalWorkspace {
     const request = this.approvalRequest();
     return (
       (request !== null && request.surface === "global") ||
+      this.ruleApprovalRequest() !== null ||
       this.hostKeyRequest() !== null ||
       this.hostCredentialRequest() !== null
+    );
+  }
+
+  /** Any modal/push surface that a global trust prompt must not stack over. */
+  private transientHostOverlayOpen(): boolean {
+    return (
+      this.hasGlobalApproval() ||
+      this.approvalRequest() !== null ||
+      this.pasteConfirmPanel() !== "" ||
+      this.searchPanel() !== "" ||
+      this.paletteOpen() ||
+      this.trustRulesOpen() ||
+      this.blockDetail() !== null ||
+      this.keybarEditorOpen() ||
+      this.activeTunnel()?.formOpen() === true ||
+      (this.activeSftp()?.conflict() ?? null) !== null
     );
   }
 
@@ -2475,15 +2513,7 @@ export class TerminalWorkspace {
       fingerprint,
     );
     if (check.kind === "match") return "matched";
-    if (
-      this.hostKeyRequest() !== null ||
-      this.hostCredentialRequest() !== null ||
-      this.approvalRequest() !== null ||
-      this.pasteConfirmPanel() !== "" ||
-      this.paletteOpen() ||
-      this.trustRulesOpen() ||
-      this.blockDetail() !== null
-    ) {
+    if (this.transientHostOverlayOpen()) {
       return "refused";
     }
     if (this.agentRadarOpen()) this.agentRadarOpen.set(false);
@@ -2634,7 +2664,7 @@ export class TerminalWorkspace {
     request: HostCredentialRequest,
   ): Promise<string | null> {
     return new Promise((resolve) => {
-      if (this.disposed) {
+      if (this.disposed || this.transientHostOverlayOpen()) {
         resolve(null);
         return;
       }
@@ -2998,15 +3028,7 @@ export class TerminalWorkspace {
     panelId: string,
     input: ApprovalRequestInput,
   ): ApprovalOutcome {
-    if (
-      this.disposed ||
-      this.approvalRequest() !== null ||
-      this.pasteConfirmPanel() !== "" ||
-      this.searchPanel() !== "" ||
-      this.paletteOpen() ||
-      this.trustRulesOpen() ||
-      this.blockDetail() !== null
-    ) {
+    if (this.disposed || this.transientHostOverlayOpen()) {
       return "refused";
     }
     const session = this.sessionFor(panelId);
@@ -3201,6 +3223,64 @@ export class TerminalWorkspace {
     this.resolveApproval("deny");
   }
 
+  /**
+   * Records the user's choice for a pending extension rule request. Approval
+   * is the only path that writes the allowlist (origin `approval`); denial,
+   * Esc and back all record a deny audit entry and change nothing.
+   */
+  resolveRuleApproval(decision: "allow" | "deny"): boolean {
+    const request = this.ruleApprovalRequest();
+    if (request === null) return false;
+    if (this.disposed) {
+      this.ruleApprovalRequest.set(null);
+      return false;
+    }
+    const now = Date.now();
+    if (decision === "deny") {
+      this.ruleApprovalRequest.set(null);
+      this.recordAudit({
+        kind: "deny",
+        blockId: null,
+        decision: "deny",
+        source: "plugin",
+        actor: request.actor,
+        rulePattern: request.pattern,
+        detail: request.scope,
+        at: now,
+      });
+      this.scheduleRefocus(this.focusedPanel());
+      return true;
+    }
+    const result = this.addTrustRule(request.pattern, request.scope, "approval");
+    if (!result.ok) {
+      // Keep the prompt open with the failure reason so the user can retry
+      // or deny; never record a failed write as a user approval.
+      this.ruleApprovalRequest.set({ ...request, error: result.error });
+      return false;
+    }
+    this.ruleApprovalRequest.set(null);
+    const rule = result.rule;
+    this.recordAudit({
+      kind: "approval",
+      blockId: null,
+      decision: "allowlist",
+      source: "plugin",
+      actor: request.actor,
+      ruleId: rule.id,
+      rulePattern: rule.pattern,
+      detail: request.scope,
+      at: now,
+    });
+    this.showTrustToast({ kind: "allowlist", ruleId: rule.id });
+    this.scheduleRefocus(this.focusedPanel());
+    return true;
+  }
+
+  /** Esc / back / dismiss of the rule request overlay counts as a deny. */
+  dismissRuleApproval() {
+    this.resolveRuleApproval("deny");
+  }
+
   private sendApproved(
     panelId: string,
     session: TerminalSession,
@@ -3388,6 +3468,7 @@ export class TerminalWorkspace {
   }
 
   private clearApproval() {
+    if (this.ruleApprovalRequest() !== null) this.ruleApprovalRequest.set(null);
     const request = this.approvalRequest();
     if (request === null) return;
     this.approvalRequest.set(null);
@@ -3592,11 +3673,15 @@ export class TerminalWorkspace {
   requestAiCommand(panelId: string, command: string): boolean {
     if (
       this.disposed ||
+      this.ruleApprovalRequest() !== null ||
       this.approvalRequest() !== null ||
       this.pasteConfirmPanel() !== "" ||
       this.searchPanel() !== "" ||
       this.trustRulesOpen() ||
-      this.blockDetail() !== null
+      this.blockDetail() !== null ||
+      this.keybarEditorOpen() ||
+      this.activeTunnel()?.formOpen() === true ||
+      (this.activeSftp()?.conflict() ?? null) !== null
     ) {
       return false;
     }
@@ -4208,8 +4293,45 @@ export class TerminalWorkspace {
     const focused = this.sessionFor(this.focusedPanel());
     return {
       focusedSession: focused?.id ?? null,
-      approvalPending: this.approvalRequest() !== null,
+      approvalPending:
+        this.hasGlobalApproval() || this.approvalRequest() !== null,
     };
+  }
+
+  /**
+   * Opens the confirmation overlay for an extension-originated allowlist
+   * rule request. The extension only gets `pending`/`refused`; the rule is
+   * written exclusively by `resolveRuleApproval` after the user approves.
+   * Invalid, duplicate or over-limit rules and busy overlays are refused.
+   */
+  private hostRequestTrustRule(
+    request: HostTrustRuleRequest,
+  ): HostTrustRuleOutcome {
+    if (this.disposed || this.transientHostOverlayOpen()) return "refused";
+    const pattern = request.pattern.trim();
+    if (!validateRulePattern(pattern).ok) return "refused";
+    const current = this.trustRules();
+    if (current.length >= MAX_RULES) return "refused";
+    if (
+      current.some(
+        (rule) =>
+          rule.pattern === pattern &&
+          rule.scope === request.scope &&
+          (request.scope === "global" || rule.workspaceId === this.workspaceId),
+      )
+    ) {
+      return "refused";
+    }
+    if (this.agentRadarOpen()) this.agentRadarOpen.set(false);
+    this.resetGhost();
+    this.ruleApprovalRequest.set({
+      pattern,
+      scope: request.scope,
+      actor: pluginActor(request.owner),
+      wide: isWideMatchPattern(pattern),
+      requestedAt: Date.now(),
+    });
+    return "pending";
   }
 
   /**

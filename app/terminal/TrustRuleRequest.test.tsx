@@ -1,0 +1,312 @@
+import { expect, test } from "nsh/test";
+
+import { open } from "./testSupport";
+import { MAX_RULES } from "./trust";
+import { TerminalWorkspace, type TrustPersistence } from "./workspace";
+
+const DESKTOP = { width: 1240, height: 710, platform: "linux" as const };
+
+function pluginWorkspace(): TerminalWorkspace {
+  const workspace = new TerminalWorkspace({
+    trustPersistence: null,
+    historyPersistence: null,
+  });
+  workspace.plugins.kernel.syncOwners([
+    { id: "core", trusted: true },
+    { id: "demo" },
+  ]);
+  workspace.plugins.authorization.allow("demo", "trust.rules");
+  workspace.plugins.authorization.allow("demo", "terminals.read");
+  workspace.plugins.authorization.allow("demo", "trust.write", "scope:global");
+  workspace.plugins.authorization.allow("demo", "trust.write", "scope:terminal");
+  return workspace;
+}
+
+async function waitFor(check: () => boolean, timeout = 2000): Promise<void> {
+  const started = Date.now();
+  while (!check()) {
+    if (Date.now() - started > timeout) throw new Error("waitFor timed out");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+
+test("rule requests write only after consent, record audit and block concurrent prompts", () => {
+  const workspace = pluginWorkspace();
+  const api = workspace.plugins.api;
+
+  expect(api.trust.requestRule("demo", "echo a")).toBe("pending");
+  expect(api.terminals.status("demo").approvalPending).toBe(true);
+  // Busy while the confirmation overlay is open.
+  expect(api.trust.requestRule("demo", "echo b")).toBe("refused");
+  expect(
+    workspace.requestApproval(workspace.focusedPanel(), {
+      command: "echo x",
+      source: "plugin",
+    }),
+  ).toBe("refused");
+  expect(workspace.trustRules().length).toBe(0);
+
+  expect(workspace.resolveRuleApproval("allow")).toBe(true);
+  expect(workspace.ruleApprovalRequest()).toBeNull();
+  expect(api.terminals.status("demo").approvalPending).toBe(false);
+  const rules = api.trust.rules("demo");
+  expect(rules.length).toBe(1);
+  expect(rules[0]!.pattern).toBe("echo a");
+  expect(rules[0]!.scope).toBe("global");
+  expect(rules[0]!.origin).toBe("approval");
+  const approved = workspace.auditEvents().at(-1)!;
+  expect(approved.kind).toBe("approval");
+  expect(approved.blockId).toBeNull();
+  expect(approved.decision).toBe("allowlist");
+  expect(approved.source).toBe("plugin");
+  expect(approved.actor).toBe("plugin:demo");
+  expect(approved.command).toBeUndefined();
+  expect(approved.ruleId).toBe(rules[0]!.id);
+  expect(approved.rulePattern).toBe("echo a");
+
+  // Duplicate, invalid regex and wide requests follow the same gate.
+  expect(api.trust.requestRule("demo", "echo a")).toBe("refused");
+  expect(api.trust.requestRule("demo", "(")).toBe("refused");
+  expect(api.trust.requestRule("demo", "^.*$")).toBe("pending");
+  expect(workspace.ruleApprovalRequest()?.wide).toBe(true);
+  workspace.dismissRuleApproval();
+  expect(api.trust.rules("demo").length).toBe(1);
+  const denied = workspace.auditEvents().at(-1)!;
+  expect(denied.kind).toBe("deny");
+  expect(denied.decision).toBe("deny");
+  expect(denied.source).toBe("plugin");
+  expect(denied.actor).toBe("plugin:demo");
+  expect(denied.rulePattern).toBe("^.*$");
+
+  // A terminal-scoped request keeps its scope when approved.
+  expect(api.trust.requestRule("demo", "echo term", "terminal")).toBe("pending");
+  expect(workspace.ruleApprovalRequest()?.scope).toBe("terminal");
+  expect(workspace.resolveRuleApproval("allow")).toBe(true);
+  const scoped = workspace.trustRules().find((rule) => rule.pattern === "echo term");
+  expect(scoped?.scope).toBe("terminal");
+  expect(scoped?.origin).toBe("approval");
+  expect(typeof scoped?.workspaceId).toBe("string");
+
+  // Approving when the rule appeared meanwhile keeps the prompt open with an
+  // error and records no approval; denying afterwards records the deny.
+  expect(api.trust.requestRule("demo", "echo race")).toBe("pending");
+  expect(workspace.addTrustRule("echo race", "global", "manual").ok).toBe(true);
+  const beforeFail = workspace.auditEvents().length;
+  expect(workspace.resolveRuleApproval("allow")).toBe(false);
+  expect(workspace.ruleApprovalRequest()?.error).toBe("duplicate");
+  expect(workspace.auditEvents().length).toBe(beforeFail);
+  expect(workspace.resolveRuleApproval("deny")).toBe(true);
+
+  // Android back denies a pending rule request.
+  expect(api.trust.requestRule("demo", "echo back")).toBe("pending");
+  expect(workspace.handleBack()).toBe(true);
+  expect(workspace.ruleApprovalRequest()).toBeNull();
+  const backDenied = workspace.auditEvents().at(-1)!;
+  expect(backDenied.kind).toBe("deny");
+  expect(backDenied.rulePattern).toBe("echo back");
+
+  // Dispose clears a pending request without writing or auditing.
+  expect(api.trust.requestRule("demo", "echo late")).toBe("pending");
+  const before = workspace.auditEvents().length;
+  workspace.dispose();
+  expect(workspace.ruleApprovalRequest()).toBeNull();
+  expect(workspace.auditEvents().length).toBe(before);
+});
+
+test("approved rules persist globally, terminal rules stay in memory and pending does not survive reload", async () => {
+  const files = new Map<string, string>();
+  const persistence: TrustPersistence = {
+    read: (name) => files.get(name) ?? null,
+    write: (name, content) => {
+      files.set(name, content);
+      return name;
+    },
+  };
+  const workspace = new TerminalWorkspace({
+    trustPersistence: persistence,
+    historyPersistence: null,
+  });
+  workspace.plugins.kernel.syncOwners([
+    { id: "core", trusted: true },
+    { id: "demo" },
+  ]);
+  workspace.plugins.authorization.allow("demo", "trust.write", "scope:global");
+  workspace.plugins.authorization.allow("demo", "trust.write", "scope:terminal");
+  const api = workspace.plugins.api;
+
+  expect(api.trust.requestRule("demo", "echo persisted")).toBe("pending");
+  expect(workspace.resolveRuleApproval("allow")).toBe(true);
+  expect(api.trust.requestRule("demo", "echo memory", "terminal")).toBe("pending");
+  expect(workspace.resolveRuleApproval("allow")).toBe(true);
+  expect(api.trust.requestRule("demo", "echo pending")).toBe("pending");
+  workspace.dispose();
+
+  const rulesFile = files.get("rules.json") ?? "";
+  const parsed = JSON.parse(rulesFile) as {
+    rules: { pattern: string; scope: string; origin: string }[];
+  };
+  expect(parsed.rules.length).toBe(1);
+  expect(parsed.rules[0]!.pattern).toBe("echo persisted");
+  expect(parsed.rules[0]!.origin).toBe("approval");
+  expect(rulesFile).not.toContain("echo memory");
+  expect(rulesFile).not.toContain("echo pending");
+  const auditFile = files.get("audit.json") ?? "";
+  expect(auditFile).toContain("echo persisted");
+  expect(auditFile).toContain("echo memory");
+
+  const reloaded = new TerminalWorkspace({
+    trustPersistence: persistence,
+    historyPersistence: null,
+  });
+  await waitFor(() => reloaded.trustRules().length === 1);
+  expect(reloaded.ruleApprovalRequest()).toBeNull();
+  expect(reloaded.trustRules()[0]!.origin).toBe("approval");
+  reloaded.dispose();
+});
+
+test("rule request is refused while another host overlay is open", () => {
+  const workspace = pluginWorkspace();
+  const api = workspace.plugins.api;
+  workspace.openKeybarEditor();
+  expect(api.trust.requestRule("demo", "echo blocked")).toBe("refused");
+  expect(workspace.ruleApprovalRequest()).toBeNull();
+  workspace.closeKeybarEditor();
+  workspace.dispose();
+});
+
+test("rule request is refused at the allowlist limit", () => {
+  const workspace = pluginWorkspace();
+  for (let index = 0; index < MAX_RULES; index += 1) {
+    expect(workspace.addTrustRule(`^cmd${index}$`, "global").ok).toBe(true);
+  }
+  expect(
+    workspace.plugins.api.trust.requestRule("demo", "echo over-limit"),
+  ).toBe("refused");
+  expect(workspace.ruleApprovalRequest()).toBeNull();
+  workspace.dispose();
+});
+
+test("plugin trust rule request shows confirmation, denies on escape and writes only on approval", async () => {
+  const app = await open("./PluginExecFixture.tsx", DESKTOP);
+  await app.waitUntil(() => app.texts().includes("Running"), { timeout: 10000 });
+  await app.wait(300);
+
+  // Pending overlay shows the plugin owner, pattern and scope.
+  await app.press("id:fixture-plugin-request-rule");
+  await app.waitUntil(() => app.shows("id:rule-approval-overlay"), {
+    timeout: 5000,
+  });
+  expect(app.texts("id:fixture-rule-outcome").join("")).toBe("pending");
+  expect(app.texts("id:rule-approval-pattern").join("")).toBe("echo PLUGIN_RUN");
+  expect(app.texts("id:rule-approval-source").join("")).toContain("plugin:demo");
+  expect(app.texts("id:rule-approval-scope").join("")).toContain("Global");
+  expect(app.shows("id:rule-approval-wide")).toBe(false);
+
+  // While pending, further rule and exec requests are refused.
+  await app.press("id:fixture-plugin-request-wide");
+  expect(app.texts("id:fixture-rule-outcome").join("")).toBe("refused");
+  await app.press("id:fixture-plugin-exec");
+  expect(app.texts("id:fixture-outcome").join("")).toBe("refused");
+  expect(app.shows("id:rule-approval-overlay")).toBe(true);
+
+  // Esc denies: a deny audit entry, no rule written.
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("id:rule-approval-overlay"), {
+    timeout: 5000,
+  });
+  await app.press("id:fixture-audit-refresh");
+  await app.waitUntil(
+    () =>
+      app
+        .texts("id:fixture-audit")
+        .join("")
+        .includes("deny|plugin|plugin:demo|deny|-|-|echo PLUGIN_RUN"),
+    { timeout: 5000 },
+  );
+  expect(app.texts("id:fixture-rules").join("")).toBe("");
+
+  // Explicit deny writes no rule either.
+  await app.press("id:fixture-plugin-request-rule");
+  await app.waitUntil(() => app.shows("id:rule-approval-overlay"), {
+    timeout: 5000,
+  });
+  await app.press("id:rule-approval-deny");
+  await app.waitUntil(() => !app.shows("id:rule-approval-overlay"), {
+    timeout: 5000,
+  });
+  await app.press("id:fixture-audit-refresh");
+  expect(app.texts("id:fixture-rules").join("")).toBe("");
+
+  // Approval writes the rule with origin `approval` and an audit entry.
+  await app.press("id:fixture-plugin-request-rule");
+  await app.waitUntil(() => app.shows("id:rule-approval-overlay"), {
+    timeout: 5000,
+  });
+  await app.press("id:rule-approval-approve");
+  await app.waitUntil(() => !app.shows("id:rule-approval-overlay"), {
+    timeout: 5000,
+  });
+  await app.waitUntil(() => app.shows("id:trust-toast"), { timeout: 5000 });
+  expect(app.texts("id:trust-toast-text").join("")).toBe("Added to allowlist");
+  await app.press("id:fixture-audit-refresh");
+  await app.waitUntil(
+    () =>
+      app
+        .texts("id:fixture-rules")
+        .join("")
+        .includes("echo PLUGIN_RUN|global|approval"),
+    { timeout: 5000 },
+  );
+  const approvalLines = app
+    .texts("id:fixture-audit")
+    .join("")
+    .split("\n")
+    .filter((line) => line.startsWith("approval|plugin|plugin:demo|allowlist|-|"));
+  expect(
+    approvalLines.some(
+      (line) => line.endsWith("|echo PLUGIN_RUN") && !line.includes("|-|echo PLUGIN_RUN"),
+    ),
+  ).toBe(true);
+
+  // The same rule cannot be requested again.
+  await app.press("id:fixture-plugin-request-rule");
+  await app.waitUntil(
+    () => app.texts("id:fixture-rule-outcome").join("") === "refused",
+    { timeout: 5000 },
+  );
+  expect(app.shows("id:rule-approval-overlay")).toBe(false);
+
+  // Wide patterns open with a prominent warning.
+  await app.press("id:fixture-plugin-request-wide");
+  await app.waitUntil(() => app.shows("id:rule-approval-overlay"), {
+    timeout: 5000,
+  });
+  expect(app.shows("id:rule-approval-wide")).toBe(true);
+  expect(app.texts("id:rule-approval-wide").join("")).toContain("Wide match");
+  await app.press("id:rule-approval-deny");
+  await app.waitUntil(() => !app.shows("id:rule-approval-overlay"), {
+    timeout: 5000,
+  });
+
+  // Terminal scope is shown and persisted only in memory for this workspace.
+  await app.press("id:fixture-plugin-request-terminal");
+  await app.waitUntil(() => app.shows("id:rule-approval-overlay"), {
+    timeout: 5000,
+  });
+  expect(app.texts("id:rule-approval-scope").join("")).toContain(
+    "Terminal session",
+  );
+  await app.press("id:rule-approval-approve");
+  await app.waitUntil(() => !app.shows("id:rule-approval-overlay"), {
+    timeout: 5000,
+  });
+  await app.press("id:fixture-audit-refresh");
+  await app.waitUntil(
+    () =>
+      app
+        .texts("id:fixture-rules")
+        .join("")
+        .includes("echo TERM|terminal|approval"),
+    { timeout: 5000 },
+  );
+});

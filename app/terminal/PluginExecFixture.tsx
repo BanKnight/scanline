@@ -14,7 +14,9 @@ const workspace = new TerminalWorkspace({
   historyPersistence: null,
 });
 const outcome = signal("idle");
+const ruleOutcome = signal("idle");
 const audit = signal("");
+const rules = signal("");
 const blockCount = signal(0);
 
 workspace.plugins.kernel.syncOwners([
@@ -25,6 +27,9 @@ for (const capability of ["terminals.exec", "blocks.exec", "blocks.read"]) {
   workspace.plugins.authorization.allow("demo", capability, "session:s1");
 }
 workspace.plugins.authorization.allow("demo", "audit.read");
+workspace.plugins.authorization.allow("demo", "trust.rules");
+workspace.plugins.authorization.allow("demo", "trust.write", "scope:global");
+workspace.plugins.authorization.allow("demo", "trust.write", "scope:terminal");
 
 function refresh() {
   audit.set(
@@ -37,8 +42,16 @@ function refresh() {
           event.actor ?? "-",
           event.decision ?? "-",
           event.command ?? "-",
+          event.ruleId ?? "-",
+          event.rulePattern ?? "-",
         ].join("|"),
       )
+      .join("\n"),
+  );
+  rules.set(
+    workspace.plugins.api
+      .trust.rules("demo")
+      .map((rule) => `${rule.pattern}|${rule.scope}|${rule.origin}`)
       .join("\n"),
   );
   blockCount.set(workspace.plugins.api.blocks.recent("demo", "s1", 5).length);
@@ -92,13 +105,49 @@ function PluginExecFixture() {
             }}
           />
           <Button
+            label="request rule"
+            size="sm"
+            testID="fixture-plugin-request-rule"
+            onPress={() => {
+              ruleOutcome.set(
+                workspace.plugins.api.trust.requestRule("demo", "echo PLUGIN_RUN"),
+              );
+            }}
+          />
+          <Button
+            label="request wide"
+            size="sm"
+            testID="fixture-plugin-request-wide"
+            onPress={() => {
+              ruleOutcome.set(
+                workspace.plugins.api.trust.requestRule("demo", "^.*$"),
+              );
+            }}
+          />
+          <Button
+            label="request terminal"
+            size="sm"
+            testID="fixture-plugin-request-terminal"
+            onPress={() => {
+              ruleOutcome.set(
+                workspace.plugins.api.trust.requestRule(
+                  "demo",
+                  "echo TERM",
+                  "terminal",
+                ),
+              );
+            }}
+          />
+          <Button
             label="refresh"
             size="sm"
             testID="fixture-audit-refresh"
             onPress={refresh}
           />
           <Text testID="fixture-outcome">{outcome()}</Text>
+          <Text testID="fixture-rule-outcome">{ruleOutcome()}</Text>
           <Text testID="fixture-block-count">{`blocks:${blockCount()}`}</Text>
+          <Text testID="fixture-rules">{rules()}</Text>
           <Text testID="fixture-audit">{audit()}</Text>
         </View>
         <TerminalScreen workspace={workspace} config={config} />

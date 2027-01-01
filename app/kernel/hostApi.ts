@@ -44,6 +44,7 @@ import {
   type HostTerminalStatus,
   type HostTransportStatus,
   type HostTrustRule,
+  type HostTrustRuleOutcome,
 } from "./namespaces";
 
 export interface RegisterOptions {
@@ -134,6 +135,18 @@ export interface ExtensionApi {
   };
   readonly trust: {
     rules(owner: string): HostTrustRule[];
+    /**
+     * Requests adding an allowlist rule through the host trust gate
+     * (authorization `trust.write` on `scope:global` / `scope:terminal` +
+     * user confirmation overlay + trust audit). Returns `pending` when the
+     * overlay opened and `refused` otherwise; the extension never writes the
+     * allowlist directly.
+     */
+    requestRule(
+      owner: string,
+      pattern: string,
+      scope?: "global" | "terminal",
+    ): HostTrustRuleOutcome;
   };
   readonly audit: {
     recent(owner: string, limit?: number): HostAuditEvent[];
@@ -362,6 +375,15 @@ export function createExtensionApi(
         requireOwnerMatch(owner);
         requireLoadedOwner(kernel, owner);
         return namespaces.trustRules(owner);
+      },
+      requestRule(
+        owner: string,
+        pattern: string,
+        scope?: "global" | "terminal",
+      ): HostTrustRuleOutcome {
+        requireOwnerMatch(owner);
+        requireLoadedOwner(kernel, owner);
+        return namespaces.trustRequestRule(owner, pattern, scope);
       },
     }),
     audit: Object.freeze({

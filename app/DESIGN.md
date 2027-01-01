@@ -405,6 +405,16 @@ M4 trust views follow the existing design system and the HTML prototypes (`trust
   (`danger lg`, `close` icon) in three equal `flex-1` columns. Esc denies (`dismissApproval`). The terminal
   output behind stays visible; status bar shows `Approval pending — output stays visible` (`status.approvalPending`,
   warning dot + `warning-text`).
+- **Allowlist rule request (`terminal/TrustRuleOverlay.tsx`)**: same overlay geometry as the execution approval
+  (`absolute inset-0` centered at `pt-[110px]`, `zIndex 20`, `term` scrim at 0.45, `w-[560px]` / `w-full`
+  compact, `bg-elevated`, `sep` border, `r-btn`, `role="alertdialog"`). Header `bg-danger/10` with `warning`
+  icon + `ruleApproval.title`; source line `Request source: plugin:<owner>` (`ruleApproval.source`); pattern in
+  the same `border-sep bg-term` mono box as the approval command; scope line (`rules.scopeGlobal` /
+  `rules.scopeTerminal`) with `ruleApproval.scope`; wide-match patterns show the `rules.wideMatch` warning strip
+  (`border-warning/40 bg-warning/10`, `warning` icon) above the explanation box (`ruleApproval.explanation`).
+  Action row has two equal columns: Add to allowlist (`success lg`, `check`) and Deny (`danger lg`, `close`);
+  note `ruleApproval.note` (`text-micro ink-3`). Esc/back deny (`dismissRuleApproval`); only approval writes the
+  rule and shows the allowlist toast.
 - **Trust rules push view (`terminal/TrustRules.tsx`)**: full-content push view `absolute left-0 right-0
   top-(--captionbar-h) bottom-(--statusbar-h) bg-base` (`zIndex 15`). 44px header (`border-b border-sep px-4
   gap-2.5`): `‹ Back` (`chevron-left` `primary` + `rules.back` `text-subhead` 600 `primary`, `r-seg` hover/active
@@ -582,6 +592,7 @@ request still passes the feature-20 trust gate. The surfaces follow the design a
 | Snippet form open / close | Form replaces the list in place; parameter fields are native inputs | instant (`If`); no transition |
 | Approval overlay open / close | Global overlay and card mount/unmount in place over the dimmed terminal; status bar swaps to the approval-pending segment | instant (`If` mount/unmount); scrim `term` at 0.45; buttons share `Button` transitions |
 | Approval choice (allow / allowlist / deny) | Overlay disappears; allowed command runs behind; allowlist shows the trust toast bottom-right | instant; toast appears in place (no slide); buttons share `Button` transitions |
+| Trust rule approval overlay open / close / decision | Global overlay and card mount/unmount in place over the dimmed terminal; wide-match warning strip swaps in place with the request; approve writes the rule and shows the trust toast, deny/Esc/back closes without writing | instant (`If` mount/unmount); scrim `term` at 0.45; buttons share `Button` transitions; reduced motion unaffected |
 | Host key overlay open / close / decision | Global overlay and card mount/unmount in place over the dimmed terminal (zIndex 21); new vs changed key swaps title, fingerprint card and action rows in place; remember/update/reject closes the overlay and records the decision | instant (`If` mount/unmount); scrim `term` at 0.45; buttons share `Button` transitions; reduced motion unaffected |
 | Host credential overlay open / close / error | Global overlay and card mount/unmount in place (zIndex 22); password vs passphrase swaps title/label/note/placeholder in place; wrong passphrase shows the error line and keeps the mask focused; submit/cancel/Esc/back closes it | instant (`If` mount/unmount); scrim `term` at 0.45; inputs are native; buttons share `Button` transitions; reduced motion unaffected |
 | Host library connect pending / error strip | Connect clears the previous error; the error strip mounts in place at the list end and Dismiss removes it; Connect disables while pending or unavailable | instant (`If` bindings); strip/button hover/active `transition-colors`/`transition-opacity duration-[120ms]`; `motion-reduce:transition-none` |

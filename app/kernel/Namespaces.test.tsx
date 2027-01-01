@@ -640,3 +640,115 @@ test("execution namespaces require policy, validate input and route through the 
   expect(throwing.api.terminals.exec("demo", "s1", "echo ok")).toBe("refused");
   expect(throwing.api.blocks.rerun("demo", "s1", 1)).toBe("refused");
 });
+
+test("trust rule requests require scoped policy, validate patterns and only return pending or refused", () => {
+  const calls: {
+    owner: string;
+    pattern: string;
+    scope: "global" | "terminal";
+  }[] = [];
+  const provider: HostNamespaceProvider = {
+    listSessions: () => [],
+    readBlocks: () => undefined,
+    requestTrustRule: (request) => {
+      calls.push(request);
+      return request.pattern === "echo ask" ? "pending" : "refused";
+    },
+  };
+  const host = new PluginHost(undefined, undefined, undefined, provider);
+  host.kernel.syncOwners([{ id: "core", trusted: true }, { id: "demo" }]);
+
+  expect(codeOf(() => host.api.trust.requestRule("demo", "^git status$"))).toBe(
+    "ERR_KERNEL_DENIED",
+  );
+  expect(
+    host.authorization.audit("demo").some(
+      (event) =>
+        event.capability === "trust.write" &&
+        event.resource === "scope:global" &&
+        event.decision === "deny",
+    ),
+  ).toBe(true);
+  // Authorization is checked before pattern validation: denied calls stay denied
+  // and audited even with invalid input.
+  expect(codeOf(() => host.api.trust.requestRule("demo", ""))).toBe(
+    "ERR_KERNEL_DENIED",
+  );
+  expect(
+    host.authorization.audit("demo").filter(
+      (event) =>
+        event.capability === "trust.write" &&
+        event.resource === "scope:global" &&
+        event.decision === "deny",
+    ).length,
+  ).toBe(2);
+
+  host.authorization.allow("demo", "trust.write", "scope:global");
+  expect(
+    codeOf(() => host.api.trust.requestRule("demo", "^git status$", "terminal")),
+  ).toBe("ERR_KERNEL_DENIED");
+  expect(codeOf(() => host.api.trust.requestRule("demo", ""))).toBe(
+    "ERR_KERNEL_INVALID",
+  );
+  expect(codeOf(() => host.api.trust.requestRule("demo", "   "))).toBe(
+    "ERR_KERNEL_INVALID",
+  );
+  expect(
+    codeOf(() =>
+      host.api.trust.requestRule("demo", "x".repeat(NAMESPACE_LIMITS.patternChars + 1)),
+    ),
+  ).toBe("ERR_KERNEL_INVALID");
+  expect(codeOf(() => host.api.trust.requestRule("demo", "a\u0007b"))).toBe(
+    "ERR_KERNEL_INVALID",
+  );
+  expect(calls).toEqual([]);
+
+  expect(host.api.trust.requestRule("demo", "  echo ask  ")).toBe("pending");
+  expect(host.api.trust.requestRule("demo", "echo no")).toBe("refused");
+  expect(calls).toEqual([
+    { owner: "demo", pattern: "echo ask", scope: "global" },
+    { owner: "demo", pattern: "echo no", scope: "global" },
+  ]);
+
+  host.authorization.allow("demo", "trust.write", "scope:terminal");
+  expect(
+    host.api.trust.requestRule("demo", "echo terminal", "terminal"),
+  ).toBe("refused");
+  expect(calls[2]).toEqual({
+    owner: "demo",
+    pattern: "echo terminal",
+    scope: "terminal",
+  });
+
+  host.kernel.syncOwners([
+    { id: "core", trusted: true },
+    { id: "demo" },
+    { id: "other" },
+  ]);
+  host.authorization.allow("other", "trust.write", "scope:global");
+  expect(
+    codeOf(() => host.apiFor("demo").trust.requestRule("other", "echo x")),
+  ).toBe("ERR_KERNEL_DENIED");
+  expect(codeOf(() => host.api.trust.requestRule("ghost", "echo x"))).toBe(
+    "ERR_KERNEL_UNKNOWN_OWNER",
+  );
+
+  const throwing = new PluginHost(undefined, undefined, undefined, {
+    listSessions: () => [],
+    readBlocks: () => undefined,
+    requestTrustRule: () => {
+      throw new Error("boom");
+    },
+  });
+  throwing.kernel.syncOwners([{ id: "demo" }]);
+  throwing.authorization.allow("demo", "trust.write");
+  expect(throwing.api.trust.requestRule("demo", "echo ok")).toBe("refused");
+
+  const missing = new PluginHost(undefined, undefined, undefined, {
+    listSessions: () => [],
+    readBlocks: () => undefined,
+  });
+  missing.kernel.syncOwners([{ id: "demo" }]);
+  missing.authorization.allow("demo", "trust.write");
+  expect(missing.api.trust.requestRule("demo", "echo ok")).toBe("refused");
+});

@@ -59,6 +59,7 @@ import { AgentPane } from "./AgentPane";
 import { AgentRadar } from "./AgentRadar";
 import type { PaneDirection } from "./layout";
 import { ApprovalOverlay } from "./ApprovalOverlay";
+import { TrustRuleOverlay } from "./TrustRuleOverlay";
 import { HostKeyOverlay } from "./HostKeyOverlay";
 import { HostCredentialOverlay } from "./HostCredentialOverlay";
 import { BlockDetail } from "./BlockDetail";
@@ -800,6 +801,9 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
       </If>
       <If when={workspace.hasGlobalApproval() && workspace.approvalRequest() !== null}>
         <ApprovalOverlay workspace={workspace} />
+      </If>
+      <If when={workspace.ruleApprovalRequest() !== null}>
+        <TrustRuleOverlay workspace={workspace} />
       </If>
       <If when={workspace.hostKeyRequest() !== null}>
         <HostKeyOverlay workspace={workspace} />

@@ -131,6 +131,20 @@ export interface HostBlockRerunRequest {
   blockId: number;
 }
 
+/**
+ * Outcome of an extension-originated trust rule write request: `pending` means
+ * the confirmation overlay opened for the user (the rule is not written until
+ * they approve); `refused` means busy overlays, invalid/duplicate rules or a
+ * missing host provider rejected it.
+ */
+export type HostTrustRuleOutcome = "pending" | "refused";
+
+export interface HostTrustRuleRequest {
+  owner: string;
+  pattern: string;
+  scope: "global" | "terminal";
+}
+
 /** Kernel owner summary exposed through the read-only plugins namespace. */
 export interface HostPluginInfo {
   id: string;
@@ -156,6 +170,8 @@ export interface HostNamespaceProvider {
   requestExec?(request: HostExecRequest): HostExecOutcome;
   /** Re-run an existing block's command through the same trust gate. */
   requestBlockRerun?(request: HostBlockRerunRequest): HostExecOutcome;
+  /** Ask the user to confirm adding an allowlist rule; never writes directly. */
+  requestTrustRule?(request: HostTrustRuleRequest): HostTrustRuleOutcome;
 }
 
 export const DEFAULT_AI_STATUS: Readonly<HostAiStatus> = {
@@ -660,6 +676,54 @@ export class NamespaceHost {
     return outcome === "allowed" || outcome === "pending"
       ? outcome
       : "refused";
+  }
+
+  /**
+   * Requests adding a trust allowlist rule from an extension. Requires
+   * `trust.write` for the rule's scope resource (`scope:global` or
+   * `scope:terminal`, default deny, audited); the provider only opens the
+   * host confirmation overlay and returns `pending`, so the extension never
+   * writes the allowlist directly. Invalid patterns/scopes throw
+   * `ERR_KERNEL_INVALID`; provider failures settle as `refused`.
+   */
+  trustRequestRule(
+    owner: string,
+    pattern: string,
+    scope: string = "global",
+  ): HostTrustRuleOutcome {
+    if (typeof scope !== "string" || !RULE_SCOPES.has(scope)) {
+      throw new KernelError(
+        "ERR_KERNEL_INVALID",
+        `invalid rule scope: ${String(scope)}`,
+      );
+    }
+    const ruleScope = scope === "terminal" ? "terminal" : "global";
+    this.require(owner, "trust.write", `scope:${ruleScope}`);
+    if (typeof pattern !== "string") {
+      throw new KernelError("ERR_KERNEL_INVALID", "rule pattern must be a string");
+    }
+    const trimmed = pattern.trim();
+    if (
+      trimmed.length === 0 ||
+      trimmed.length > NAMESPACE_LIMITS.patternChars ||
+      HAS_INVISIBLE.test(trimmed)
+    ) {
+      throw new KernelError(
+        "ERR_KERNEL_INVALID",
+        "rule pattern must be a single-line printable string within limits",
+      );
+    }
+    let outcome: unknown;
+    try {
+      outcome = this.provider.requestTrustRule?.({
+        owner,
+        pattern: trimmed,
+        scope: ruleScope,
+      });
+    } catch {
+      outcome = undefined;
+    }
+    return outcome === "pending" ? "pending" : "refused";
   }
 
   private requireSessionId(sessionId: string): void {

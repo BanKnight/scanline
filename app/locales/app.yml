@@ -648,6 +648,30 @@ approval.outcomeRefused:
   en: Cannot run the command now — clear the prompt and wait for the shell.
   zh-CN: 当前无法执行该命令：请清空提示符行并等待 shell 就绪。
 
+ruleApproval.title:
+  en: Allowlist request · plugin asks to add a rule
+  zh-CN: 白名单请求 · 插件请求新增免审规则
+
+ruleApproval.source:
+  en: "Request source: %{actor}"
+  zh-CN: "请求来源：%{actor}"
+
+ruleApproval.scope:
+  en: "Scope: %{scope}"
+  zh-CN: "作用域：%{scope}"
+
+ruleApproval.explanation:
+  en: Approving writes this pattern to the allowlist. Matching commands then run without asking, including commands a plugin requests; remove the rule under Trust rules to revoke it.
+  zh-CN: 批准后会把该模式写入免审规则：之后匹配的命令无需再次确认即可执行，包括插件请求的命令；可在 信任规则 中移除该规则来撤销。
+
+ruleApproval.approve:
+  en: Add to allowlist
+  zh-CN: 加入白名单
+
+ruleApproval.note:
+  en: Either choice is recorded in the trust audit log; the rule takes effect only after you approve.
+  zh-CN: 无论批准还是拒绝都会写入信任审计；规则仅在批准后才生效。
+
 trust.toastAllowlist:
   en: Added to allowlist
   zh-CN: 已加入白名单
