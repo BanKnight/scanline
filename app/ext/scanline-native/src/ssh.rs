@@ -26,7 +26,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use nsh_core::prelude::*;
-use russh::ChannelMsg;
+use russh::{ChannelMsg, ChannelReadHalf, ChannelWriteHalf};
 use russh::client::{self, Handle};
 use russh::keys::agent::AgentIdentity;
 use russh::keys::agent::client::{AgentClient, AgentStream};
@@ -37,6 +37,8 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Notify, mpsc, oneshot, Mutex as AsyncMutex};
 
+use crate::fs_private;
+use crate::sftp::{self, FrameReader, Response, SftpClient};
 use crate::stream::Shared;
 
 /// TCP + handshake timeout.
@@ -48,6 +50,10 @@ const OUTPUT_QUEUE_CHUNKS: usize = 16;
 /// Upper bound for agent connect / identity listing / signing so a hung
 /// agent never blocks the connection UI forever.
 const AGENT_TIMEOUT: Duration = Duration::from_secs(15);
+/// Timeout for one SFTP request (subsystem setup or file I/O on one chunk).
+const SFTP_TIMEOUT: Duration = Duration::from_secs(30);
+/// Timeout for opening the `sftp` subsystem channel.
+const SFTP_SETUP_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// The server host key reported by the handshake before any trust decision.
 #[derive(Clone)]
@@ -283,6 +289,167 @@ struct SshInner {
     closed: AtomicBool,
     forwards: Arc<Mutex<std::collections::HashMap<String, ForwardHandle>>>,
     forward_tasks: Mutex<std::collections::HashMap<String, tokio::task::AbortHandle>>,
+    sftp: AsyncMutex<SftpState>,
+    /// Shared with the SFTP reader so `shutdown` can fail an in-flight
+    /// request without waiting for the `sftp` lock held by `sftp_exchange`.
+    sftp_pending: Arc<Mutex<Option<SftpPending>>>,
+}
+
+/// One in-flight SFTP request waiting for the response with this id.
+struct SftpPending {
+    id: u32,
+    reply: Option<oneshot::Sender<Result<Vec<u8>, String>>>,
+}
+
+/// Waiter for the unnumbered FXP_VERSION reply to FXP_INIT.
+struct SftpInitWaiter {
+    reply: Option<oneshot::Sender<Result<u32, String>>>,
+}
+
+struct SftpChannel {
+    write_half: ChannelWriteHalf<client::Msg>,
+    pending: Arc<Mutex<Option<SftpPending>>>,
+    _init: Arc<Mutex<SftpInitWaiter>>,
+    reader: tokio::task::JoinHandle<()>,
+}
+
+enum SftpHandleKind {
+    Read,
+    Write,
+    Download {
+        temp: std::path::PathBuf,
+        target: std::path::PathBuf,
+        file: Arc<Mutex<std::fs::File>>,
+        offset: u64,
+    },
+}
+
+/// An open remote file or directory handle owned by the SFTP session.
+struct SftpHandle {
+    remote: Vec<u8>,
+    kind: SftpHandleKind,
+}
+
+struct SftpState {
+    channel: Option<SftpChannel>,
+    client: SftpClient,
+    handles: std::collections::HashMap<String, SftpHandle>,
+    seq: u64,
+}
+
+impl SftpState {
+    fn new() -> Self {
+        SftpState {
+            channel: None,
+            client: SftpClient::new(),
+            handles: std::collections::HashMap::new(),
+            seq: 0,
+        }
+    }
+
+    fn next_handle_id(&mut self) -> String {
+        self.seq = self.seq.wrapping_add(1);
+        format!("h{}", self.seq)
+    }
+
+    /// Registers an open remote handle, bounded to `sftp::MAX_HANDLES` so a
+    /// misbehaving caller cannot exhaust remote or local descriptors.
+    fn insert_handle(
+        &mut self,
+        remote: &[u8],
+        kind: SftpHandleKind,
+    ) -> Result<String, String> {
+        if self.handles.len() >= sftp::MAX_HANDLES {
+            return Err("sftp: too-many-handles".to_owned());
+        }
+        let handle_id = self.next_handle_id();
+        self.handles.insert(
+            handle_id.clone(),
+            SftpHandle {
+                remote: remote.to_vec(),
+                kind,
+            },
+        );
+        Ok(handle_id)
+    }
+
+    /// Drops every open handle and removes unfinished download temp files
+    /// (best-effort; remote handles die with the channel).
+    fn drop_handles(&mut self) {
+        for (_, handle) in self.handles.drain() {
+            if let SftpHandleKind::Download { temp, .. } = handle.kind {
+                let _ = std::fs::remove_file(temp);
+            }
+        }
+    }
+}
+
+/// Reads SFTP frames from the channel and resolves the single pending
+/// request (or the FXP_VERSION waiter) by id. Closing the channel wakes every
+/// waiter with an error so no call hangs on a dead connection.
+async fn sftp_reader(
+    mut read_half: ChannelReadHalf,
+    pending: Arc<Mutex<Option<SftpPending>>>,
+    init: Arc<Mutex<SftpInitWaiter>>,
+) {
+    let mut frames = FrameReader::new();
+    let fail = |reason: &str| {
+        if let Some(slot) = pending.lock().unwrap().take() {
+            if let Some(tx) = slot.reply {
+                let _ = tx.send(Err(reason.to_owned()));
+            }
+        }
+        if let Some(tx) = init.lock().unwrap().reply.take() {
+            let _ = tx.send(Err(reason.to_owned()));
+        }
+    };
+    loop {
+        match read_half.wait().await {
+            Some(ChannelMsg::Data { data }) => {
+                match frames.feed(&data[..]) {
+                    Ok(packets) => {
+                        for packet in packets {
+                            let kind = packet.first().copied().unwrap_or(0);
+                            if kind == 2 {
+                                // FXP_VERSION: unnumbered reply to FXP_INIT.
+                                let result = sftp::decode_response(&packet)
+                                    .and_then(sftp::expect_version);
+                                if let Some(tx) = init.lock().unwrap().reply.take() {
+                                    let _ = tx.send(result);
+                                }
+                                continue;
+                            }
+                            if packet.len() < 5 {
+                                continue;
+                            }
+                            let packet_id = u32::from_be_bytes([
+                                packet[1], packet[2], packet[3], packet[4],
+                            ]);
+                            let mut slot = pending.lock().unwrap();
+                            let matches = slot.as_ref().is_some_and(|wait| wait.id == packet_id);
+                            if matches {
+                                if let Some(wait) = slot.take() {
+                                    if let Some(tx) = wait.reply {
+                                        let _ = tx.send(Ok(packet));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Err(message) => {
+                        fail(&message);
+                        return;
+                    }
+                }
+            }
+            Some(ChannelMsg::ExtendedData { .. }) => {}
+            Some(ChannelMsg::Eof) | Some(ChannelMsg::Close) | None => {
+                fail("sftp: closed");
+                return;
+            }
+            Some(_) => {}
+        }
+    }
 }
 
 fn validate_host(host: &str) -> Result<String, String> {
@@ -602,6 +769,36 @@ async fn socks5_handshake(stream: &mut TcpStream) -> Result<(String, u16), Strin
     Ok((host, port))
 }
 
+/// Moves `temp` over `target`, replacing an existing target. On Unix `rename`
+/// is atomic and replaces the destination; on Windows it refuses to overwrite,
+/// so the old target is moved aside and restored if the final rename fails.
+#[cfg(not(windows))]
+fn replace_file(temp: &std::path::Path, target: &std::path::Path) -> std::io::Result<()> {
+    std::fs::rename(temp, target)
+}
+
+#[cfg(windows)]
+fn replace_file(temp: &std::path::Path, target: &std::path::Path) -> std::io::Result<()> {
+    if !target.exists() {
+        return std::fs::rename(temp, target);
+    }
+    let backup = temp.with_file_name(format!(
+        "{}.bak",
+        temp.file_name().and_then(|name| name.to_str()).unwrap_or("sftp")
+    ));
+    std::fs::rename(target, &backup)?;
+    match std::fs::rename(temp, target) {
+        Ok(()) => {
+            let _ = std::fs::remove_file(&backup);
+            Ok(())
+        }
+        Err(error) => {
+            let _ = std::fs::rename(&backup, target);
+            Err(error)
+        }
+    }
+}
+
 impl SshInner {
     fn new() -> Self {
         SshInner {
@@ -617,6 +814,8 @@ impl SshInner {
             closed: AtomicBool::new(false),
             forwards: Arc::new(Mutex::new(std::collections::HashMap::new())),
             forward_tasks: Mutex::new(std::collections::HashMap::new()),
+            sftp: AsyncMutex::new(SftpState::new()),
+            sftp_pending: Arc::new(Mutex::new(None)),
         }
     }
 
@@ -1362,8 +1561,647 @@ impl SshInner {
             .map_err(|_| "SSH session is closed".to_owned())
     }
 
+    /// Sends one SFTP request and awaits the reply matching its id. Serialized
+    /// by the caller holding `self.sftp`; the pending slot is installed before
+    /// the frame is written so a fast server reply is never missed.
+    async fn sftp_exchange(
+        &self,
+        packet: Vec<u8>,
+        id: u32,
+    ) -> Result<Response, String> {
+        if self.closed.load(Ordering::SeqCst) {
+            return Err("sftp: closed".to_owned());
+        }
+        let sftp = self.sftp.lock().await;
+        let channel = sftp.channel.as_ref().ok_or("sftp: closed")?;
+        let frame = sftp::frame(&packet)?;
+        let (tx, rx) = oneshot::channel::<Result<Vec<u8>, String>>();
+        *channel.pending.lock().unwrap() = Some(SftpPending {
+            id,
+            reply: Some(tx),
+        });
+        if channel.write_half.data_bytes(frame).await.is_err() {
+            *channel.pending.lock().unwrap() = None;
+            return Err("sftp: channel-failed".to_owned());
+        }
+        let reply = match tokio::time::timeout(SFTP_TIMEOUT, rx).await {
+            Ok(Ok(Ok(packet))) => packet,
+            Ok(Ok(Err(message))) => return Err(message),
+            Ok(Err(_)) => return Err("sftp: closed".to_owned()),
+            Err(_) => {
+                *channel.pending.lock().unwrap() = None;
+                return Err("sftp: timeout".to_owned());
+            }
+        };
+        sftp::decode_response(&reply)
+    }
+
+    /// Opens the SFTP subsystem channel (once) and resolves the session's home
+    /// directory. With an empty `path`, `REALPATH "."` asks the server; a
+    /// given absolute path is validated and used as the initial directory.
+    async fn do_sftp_open(self: &Arc<Self>, path: String) -> Result<String, String> {
+        if self.closed.load(Ordering::SeqCst) {
+            return Err("sftp: closed".to_owned());
+        }
+        {
+            let mut sftp = self.sftp.lock().await;
+            if sftp.channel.is_some() {
+                drop(sftp);
+                return self.do_sftp_realpath(path).await;
+            }
+            let handle = {
+                let state = self.state.lock().await;
+                if !state.authenticated {
+                    return Err("sftp: not-authenticated".to_owned());
+                }
+                state.handle.as_ref().ok_or("sftp: closed")?.clone()
+            };
+            let channel = tokio::time::timeout(
+                SFTP_SETUP_TIMEOUT,
+                handle.channel_open_session(),
+            )
+            .await
+            .map_err(|_| "sftp: timeout".to_owned())?
+            .map_err(|_| "sftp: channel-failed".to_owned())?;
+            let (mut read_half, write_half) = channel.split();
+            write_half
+                .request_subsystem(true, "sftp")
+                .await
+                .map_err(|_| "sftp: channel-failed".to_owned())?;
+            let accepted = match tokio::time::timeout(SFTP_SETUP_TIMEOUT, async {
+                loop {
+                    match read_half.wait().await {
+                        Some(ChannelMsg::Success) => return Some(true),
+                        Some(ChannelMsg::Failure) => return Some(false),
+                        Some(ChannelMsg::Data { .. })
+                        | Some(ChannelMsg::ExtendedData { .. }) => continue,
+                        Some(ChannelMsg::Eof) | Some(ChannelMsg::Close) | None => {
+                            return None;
+                        }
+                        Some(_) => continue,
+                    }
+                }
+            })
+            .await
+            {
+                Ok(Some(ok)) => ok,
+                Ok(None) => {
+                    let _ = write_half.eof().await;
+                    let _ = write_half.close().await;
+                    return Err("sftp: closed".to_owned());
+                }
+                Err(_) => {
+                    let _ = write_half.eof().await;
+                    let _ = write_half.close().await;
+                    return Err("sftp: timeout".to_owned());
+                }
+            };
+            if !accepted {
+                let _ = write_half.eof().await;
+                let _ = write_half.close().await;
+                return Err("sftp: subsystem-unavailable".to_owned());
+            }
+
+            let pending = Arc::clone(&self.sftp_pending);
+            *pending.lock().unwrap() = None;
+            let init = Arc::new(Mutex::new(SftpInitWaiter { reply: None }));
+            let reader = tokio::spawn(sftp_reader(
+                read_half,
+                Arc::clone(&pending),
+                Arc::clone(&init),
+            ));
+            let (init_tx, init_rx) = oneshot::channel::<Result<u32, String>>();
+            *init.lock().unwrap() = SftpInitWaiter {
+                reply: Some(init_tx),
+            };
+            let init_frame = sftp::frame(&SftpClient::init_packet())?;
+            if write_half.data_bytes(init_frame).await.is_err() {
+                reader.abort();
+                return Err("sftp: channel-failed".to_owned());
+            }
+            match tokio::time::timeout(SFTP_TIMEOUT, init_rx).await {
+                Ok(Ok(Ok(_version))) => {}
+                Ok(Ok(Err(message))) => {
+                    reader.abort();
+                    let _ = write_half.eof().await;
+                    let _ = write_half.close().await;
+                    return Err(message);
+                }
+                Ok(Err(_)) => return Err("sftp: closed".to_owned()),
+                Err(_) => {
+                    reader.abort();
+                    let _ = write_half.eof().await;
+                    let _ = write_half.close().await;
+                    return Err("sftp: timeout".to_owned());
+                }
+            }
+            sftp.channel = Some(SftpChannel {
+                write_half,
+                pending,
+                _init: init,
+                reader,
+            });
+        }
+        self.do_sftp_realpath(path).await
+    }
+
+    /// Resolves a directory: empty `path` -> server's `REALPATH "."`; otherwise
+    /// validates and normalizes the absolute path.
+    async fn do_sftp_realpath(self: &Arc<Self>, path: String) -> Result<String, String> {
+        if path.is_empty() {
+            let mut sftp = self.sftp.lock().await;
+            let (id, packet) = sftp.client.realpath(".")?;
+            drop(sftp);
+            let response = self.sftp_exchange(packet, id).await?;
+            return sftp::expect_realpath(response);
+        }
+        let valid = sftp::validate_remote_path(&path, false)?;
+        let trimmed = if valid.len() > 1 {
+            valid.trim_end_matches('/').to_owned()
+        } else {
+            valid
+        };
+        Ok(if trimmed.is_empty() { "/".to_owned() } else { trimmed })
+    }
+
+    async fn do_sftp_read_dir(self: &Arc<Self>, path: String) -> Result<String, String> {
+        let path = sftp::validate_remote_path(&path, false)?;
+        let mut sftp = self.sftp.lock().await;
+        let (id, packet) = sftp.client.opendir(&path)?;
+        drop(sftp);
+        let response = self.sftp_exchange(packet, id).await?;
+        let handle = sftp::expect_handle(response)?;
+        let mut entries: Vec<sftp::SftpEntry> = Vec::new();
+        let mut result: Result<(), String> = Ok(());
+        let mut guard = 0usize;
+        loop {
+            guard += 1;
+            if guard > sftp::MAX_DIR_ENTRIES + 1 {
+                result = Err("sftp: too-many-entries".to_owned());
+                break;
+            }
+            let mut sftp = self.sftp.lock().await;
+            let (rid, packet) = sftp.client.readdir(&handle);
+            drop(sftp);
+            let response = match self.sftp_exchange(packet, rid).await {
+                Ok(value) => value,
+                Err(error) => {
+                    result = Err(error);
+                    break;
+                }
+            };
+            match sftp::expect_names(response) {
+                Ok((mut batch, eof)) => {
+                    if entries.len() + batch.len() > sftp::MAX_DIR_ENTRIES {
+                        result = Err("sftp: too-many-entries".to_owned());
+                        break;
+                    }
+                    entries.append(&mut batch);
+                    if eof {
+                        break;
+                    }
+                }
+                Err(error) => {
+                    result = Err(error);
+                    break;
+                }
+            }
+        }
+        // Close the directory handle best-effort, even after an error.
+        let mut sftp = self.sftp.lock().await;
+        let (cid, cpacket) = sftp.client.close(&handle);
+        drop(sftp);
+        let _ = self.sftp_exchange(cpacket, cid).await;
+        result?;
+        Ok(format!(
+            "{{\"path\":{},\"entries\":{}}}",
+            json_escape(&path),
+            sftp::entries_json(&entries)
+        ))
+    }
+
+    async fn do_sftp_stat(
+        self: &Arc<Self>,
+        path: String,
+        follow: bool,
+    ) -> Result<String, String> {
+        let path = sftp::validate_remote_path(&path, false)?;
+        let mut sftp = self.sftp.lock().await;
+        let (id, packet) = sftp.client.stat(&path, follow)?;
+        drop(sftp);
+        let response = self.sftp_exchange(packet, id).await?;
+        let attrs = sftp::expect_attrs(response)?;
+        Ok(sftp::attrs_json(&attrs))
+    }
+
+    async fn do_sftp_simple_op(
+        self: &Arc<Self>,
+        path: String,
+        kind: &str,
+    ) -> Result<(), String> {
+        let path = sftp::validate_remote_path(&path, false)?;
+        let mut sftp = self.sftp.lock().await;
+        let built = match kind {
+            "mkdir" => sftp.client.mkdir(&path)?,
+            "rmdir" => sftp.client.rmdir(&path)?,
+            "remove" => sftp.client.remove(&path)?,
+            _ => return Err("sftp: invalid-op".to_owned()),
+        };
+        drop(sftp);
+        let (id, packet) = built;
+        let response = self.sftp_exchange(packet, id).await?;
+        sftp::expect_ok(response)
+    }
+
+    async fn do_sftp_rename(
+        self: &Arc<Self>,
+        from: String,
+        to: String,
+    ) -> Result<(), String> {
+        let from = sftp::validate_remote_path(&from, false)?;
+        let to = sftp::validate_remote_path(&to, false)?;
+        let mut sftp = self.sftp.lock().await;
+        let (id, packet) = sftp.client.rename(&from, &to)?;
+        drop(sftp);
+        let response = self.sftp_exchange(packet, id).await?;
+        sftp::expect_ok(response)
+    }
+
+    /// Closes a remote handle opened for a request that then failed locally,
+    /// so the server does not leak it until the channel closes.
+    async fn close_remote_handle(&self, remote: &[u8]) {
+        let mut sftp = self.sftp.lock().await;
+        if sftp.channel.is_none() {
+            return;
+        }
+        let (id, packet) = sftp.client.close(remote);
+        drop(sftp);
+        let _ = self.sftp_exchange(packet, id).await;
+    }
+
+    async fn do_sftp_open_read(
+        self: &Arc<Self>,
+        path: String,
+    ) -> Result<String, String> {
+        let path = sftp::validate_remote_path(&path, false)?;
+        {
+            let sftp = self.sftp.lock().await;
+            if sftp.handles.len() >= sftp::MAX_HANDLES {
+                return Err("sftp: too-many-handles".to_owned());
+            }
+        }
+        let mut sftp = self.sftp.lock().await;
+        let (sid, spacket) = sftp.client.stat(&path, true)?;
+        drop(sftp);
+        let response = self.sftp_exchange(spacket, sid).await?;
+        let attrs = sftp::expect_attrs(response)?;
+        if attrs.permissions.unwrap_or(0) & 0o170000 == 0o040000 {
+            return Err("sftp: is-directory".to_owned());
+        }
+        let mut sftp = self.sftp.lock().await;
+        let (oid, opacket) = sftp.client.open(&path, false)?;
+        drop(sftp);
+        let response = self.sftp_exchange(opacket, oid).await?;
+        let remote = sftp::expect_handle(response)?;
+        let handle_id = {
+            let mut sftp = self.sftp.lock().await;
+            match sftp.insert_handle(&remote, SftpHandleKind::Read) {
+                Ok(handle_id) => handle_id,
+                Err(error) => {
+                    drop(sftp);
+                    self.close_remote_handle(&remote).await;
+                    return Err(error);
+                }
+            }
+        };
+        Ok(format!(
+            "{{\"handle\":{},\"size\":{}}}",
+            json_escape(&handle_id),
+            attrs.size
+        ))
+    }
+
+    async fn do_sftp_read_chunk(
+        self: &Arc<Self>,
+        handle: String,
+        offset: u64,
+        len: u32,
+    ) -> Result<Vec<u8>, String> {
+        let (offset, len) = sftp::check_read_request(offset, len)?;
+        let remote = {
+            let sftp = self.sftp.lock().await;
+            match sftp.handles.get(&handle) {
+                Some(item) if matches!(item.kind, SftpHandleKind::Read) => item.remote.clone(),
+                _ => return Err("sftp: invalid-handle".to_owned()),
+            }
+        };
+        let mut sftp = self.sftp.lock().await;
+        let (id, packet) = sftp.client.read(&remote, offset, len);
+        drop(sftp);
+        let response = self.sftp_exchange(packet, id).await?;
+        Ok(sftp::expect_data(response)?.unwrap_or_default())
+    }
+
+    async fn do_sftp_open_write(
+        self: &Arc<Self>,
+        path: String,
+    ) -> Result<String, String> {
+        let path = sftp::validate_remote_path(&path, false)?;
+        {
+            let sftp = self.sftp.lock().await;
+            if sftp.handles.len() >= sftp::MAX_HANDLES {
+                return Err("sftp: too-many-handles".to_owned());
+            }
+        }
+        let mut sftp = self.sftp.lock().await;
+        let (id, packet) = sftp.client.open(&path, true)?;
+        drop(sftp);
+        let response = self.sftp_exchange(packet, id).await?;
+        let remote = sftp::expect_handle(response)?;
+        let mut sftp = self.sftp.lock().await;
+        match sftp.insert_handle(&remote, SftpHandleKind::Write) {
+            Ok(handle_id) => Ok(handle_id),
+            Err(error) => {
+                drop(sftp);
+                self.close_remote_handle(&remote).await;
+                Err(error)
+            }
+        }
+    }
+
+    async fn do_sftp_write_chunk(
+        self: &Arc<Self>,
+        handle: String,
+        offset: u64,
+        data: Vec<u8>,
+    ) -> Result<(), String> {
+        sftp::check_write_request(offset, data.len())?;
+        let remote = {
+            let sftp = self.sftp.lock().await;
+            match sftp.handles.get(&handle) {
+                Some(item) if matches!(item.kind, SftpHandleKind::Write) => item.remote.clone(),
+                _ => return Err("sftp: invalid-handle".to_owned()),
+            }
+        };
+        let mut sftp = self.sftp.lock().await;
+        let (id, packet) = sftp.client.write(&remote, offset, &data);
+        drop(sftp);
+        let response = self.sftp_exchange(packet, id).await?;
+        sftp::expect_ok(response)
+    }
+
+    /// Closes a remote handle; a download handle removes its unfinished temp
+    /// file. Unknown handles are ignored so repeated cancels stay idempotent.
+    async fn do_sftp_close_handle(self: &Arc<Self>, handle: String) -> Result<(), String> {
+        let removed = {
+            let mut sftp = self.sftp.lock().await;
+            sftp.handles.remove(&handle)
+        };
+        let Some(entry) = removed else {
+            return Ok(());
+        };
+        if let SftpHandleKind::Download { temp, .. } = entry.kind {
+            let _ = std::fs::remove_file(temp);
+        }
+        let mut sftp = self.sftp.lock().await;
+        let (id, packet) = sftp.client.close(&entry.remote);
+        drop(sftp);
+        let response = self.sftp_exchange(packet, id).await?;
+        sftp::expect_ok(response)
+    }
+
+    /// Starts a download: opens the remote file read-only and creates a private
+    /// temp file next to the destination. TS then calls `sftp_download_step`
+    /// until it returns 0, then `sftp_download_finish`.
+    async fn do_sftp_download_begin(
+        self: &Arc<Self>,
+        remote_path: String,
+        local_dir: String,
+        local_name: String,
+    ) -> Result<String, String> {
+        let remote_path = sftp::validate_remote_path(&remote_path, false)?;
+        let dir = sftp::validate_local_dir(&local_dir)?;
+        let name = sftp::validate_local_name(&local_name)?;
+        // The target must sit directly inside the validated directory even if
+        // the directory string carries a trailing separator.
+        let target = std::path::Path::new(&dir).join(&name);
+        if target.parent() != Some(std::path::Path::new(&dir)) {
+            return Err("sftp: invalid-name".to_owned());
+        }
+        {
+            let sftp = self.sftp.lock().await;
+            if sftp.handles.len() >= sftp::MAX_HANDLES {
+                return Err("sftp: too-many-handles".to_owned());
+            }
+        }
+        let mut sftp = self.sftp.lock().await;
+        let (sid, spacket) = sftp.client.stat(&remote_path, true)?;
+        drop(sftp);
+        let response = self.sftp_exchange(spacket, sid).await?;
+        let attrs = sftp::expect_attrs(response)?;
+        if attrs.permissions.unwrap_or(0) & 0o170000 == 0o040000 {
+            return Err("sftp: is-directory".to_owned());
+        }
+        let mut sftp = self.sftp.lock().await;
+        let (oid, opacket) = sftp.client.open(&remote_path, false)?;
+        drop(sftp);
+        let response = self.sftp_exchange(opacket, oid).await?;
+        let remote = sftp::expect_handle(response)?;
+        let dir_for_temp = dir.clone();
+        let created = blocking(move || {
+            fs_private::create_temp(std::path::Path::new(&dir_for_temp), "sftp-download")
+        })
+        .await;
+        let created = match created {
+            Ok(Ok(created)) => created,
+            _ => {
+                self.close_remote_handle(&remote).await;
+                return Err("sftp: local-io".to_owned());
+            }
+        };
+        let (temp, file) = created;
+        let temp_cleanup = temp.clone();
+        let handle_id = {
+            let mut sftp = self.sftp.lock().await;
+            match sftp.insert_handle(
+                &remote,
+                SftpHandleKind::Download {
+                    temp,
+                    target,
+                    file: Arc::new(Mutex::new(file)),
+                    offset: 0,
+                },
+            ) {
+                Ok(handle) => handle,
+                Err(error) => {
+                    drop(sftp);
+                    let _ = std::fs::remove_file(&temp_cleanup);
+                    self.close_remote_handle(&remote).await;
+                    return Err(error);
+                }
+            }
+        };
+        Ok(format!(
+            "{{\"handle\":{},\"size\":{}}}",
+            json_escape(&handle_id),
+            attrs.size
+        ))
+    }
+
+    /// Reads one 64 KiB chunk of a download and appends it to the temp file.
+    /// Returns the byte count written (0 means end of file). The local write
+    /// runs on a blocking thread so a slow disk never stalls the runtime.
+    async fn do_sftp_download_step(self: &Arc<Self>, handle: String) -> Result<u32, String> {
+        let (remote, offset, file) = {
+            let sftp = self.sftp.lock().await;
+            match sftp.handles.get(&handle) {
+                Some(item) => match &item.kind {
+                    SftpHandleKind::Download { offset, file, .. } => {
+                        (item.remote.clone(), *offset, Arc::clone(file))
+                    }
+                    _ => return Err("sftp: invalid-handle".to_owned()),
+                },
+                None => return Err("sftp: invalid-handle".to_owned()),
+            }
+        };
+        let mut sftp = self.sftp.lock().await;
+        let (rid, rpacket) = sftp.client.read(&remote, offset, sftp::MAX_READ);
+        drop(sftp);
+        let response = self.sftp_exchange(rpacket, rid).await?;
+        let Some(data) = sftp::expect_data(response)? else {
+            return Ok(0);
+        };
+        if data.is_empty() {
+            return Ok(0);
+        }
+        let written = data.len() as u32;
+        // The write runs on a blocking thread without holding `self.sftp`, so
+        // a slow disk never stalls other SFTP requests or the runtime.
+        blocking(move || -> Result<(), String> {
+            use std::io::Write;
+            let mut guard = file.lock().map_err(|_| "sftp: local-io".to_owned())?;
+            guard
+                .write_all(&data)
+                .map_err(|_| "sftp: local-io".to_owned())
+        })
+        .await
+        .map_err(|_| "sftp: local-io".to_owned())??;
+        let mut sftp = self.sftp.lock().await;
+        let Some(item) = sftp.handles.get_mut(&handle) else {
+            return Err("sftp: invalid-handle".to_owned());
+        };
+        let SftpHandleKind::Download { offset, .. } = &mut item.kind else {
+            return Err("sftp: invalid-handle".to_owned());
+        };
+        *offset += written as u64;
+        Ok(written)
+    }
+
+    /// Closes a finished download: syncs the temp file, removes any existing
+    /// target when `replace` is set, and renames into place.
+    async fn do_sftp_download_finish(
+        self: &Arc<Self>,
+        handle: String,
+        replace: bool,
+    ) -> Result<(), String> {
+        let removed = {
+            let mut sftp = self.sftp.lock().await;
+            sftp.handles.remove(&handle)
+        };
+        let Some(entry) = removed else {
+            return Err("sftp: invalid-handle".to_owned());
+        };
+        let SftpHandleKind::Download {
+            temp, target, file, ..
+        } = entry.kind
+        else {
+            let mut sftp = self.sftp.lock().await;
+            sftp.handles.insert(
+                handle,
+                SftpHandle {
+                    remote: entry.remote,
+                    kind: entry.kind,
+                },
+            );
+            return Err("sftp: invalid-handle".to_owned());
+        };
+        let temp_cleanup = temp.clone();
+        let finish = blocking(move || -> Result<(), String> {
+            use std::io::Write;
+            let result = (|| -> Result<(), String> {
+                {
+                    let mut file = file.lock().map_err(|_| "sftp: local-io".to_owned())?;
+                    file.flush().map_err(|_| "sftp: local-io".to_owned())?;
+                    file.sync_all().map_err(|_| "sftp: local-io".to_owned())?;
+                }
+                if replace {
+                    replace_file(&temp, &target).map_err(|_| "sftp: local-io".to_owned())
+                } else {
+                    // Hard-linking the finished temp file fails when the target
+                    // exists (no check-then-rename window to lose). Filesystems
+                    // without hard links fall back to the checked rename.
+                    match std::fs::hard_link(&temp, &target) {
+                        Ok(()) => {
+                            let _ = std::fs::remove_file(&temp);
+                            Ok(())
+                        }
+                        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                            Err("sftp: exists".to_owned())
+                        }
+                        Err(_) => {
+                            if target.exists() {
+                                return Err("sftp: exists".to_owned());
+                            }
+                            std::fs::rename(&temp, &target)
+                                .map_err(|_| "sftp: local-io".to_owned())
+                        }
+                    }
+                }
+            })();
+            if result.is_err() {
+                let _ = std::fs::remove_file(&temp);
+            }
+            result
+        })
+        .await;
+        let finish = match finish {
+            Ok(result) => result,
+            Err(_) => {
+                // The blocking task never ran the closure; remove the temp file
+                // here so a cancelled runtime task does not leak it.
+                let _ = std::fs::remove_file(&temp_cleanup);
+                Err("sftp: local-io".to_owned())
+            }
+        };
+        let close = {
+            let mut sftp = self.sftp.lock().await;
+            let (id, packet) = sftp.client.close(&entry.remote);
+            drop(sftp);
+            self.sftp_exchange(packet, id).await
+        };
+        let _ = close;
+        finish
+    }
+
     async fn shutdown(&self) {
         self.forwards.lock().unwrap().clear();
+        // Wake any in-flight SFTP exchange first: it holds the `sftp` lock while
+        // waiting on the network, and would otherwise block shutdown for up to
+        // SFTP_TIMEOUT.
+        if let Some(wait) = self.sftp_pending.lock().unwrap().take() {
+            if let Some(tx) = wait.reply {
+                let _ = tx.send(Err("sftp: closed".to_owned()));
+            }
+        }
+        {
+            let mut sftp = self.sftp.lock().await;
+            sftp.drop_handles();
+            if let Some(channel) = sftp.channel.take() {
+                channel.reader.abort();
+                let _ = channel.write_half.eof().await;
+                let _ = channel.write_half.close().await;
+            }
+        }
         let handle = self.state.lock().await.handle.take();
         if let Some(handle) = handle {
             let _ = handle
@@ -1579,6 +2417,183 @@ impl SshClient {
         self.inner.resize(cols, rows)
     }
 
+    /// Opens the SFTP subsystem (once) and resolves the initial directory:
+    /// `path` when non-empty (validated absolute), else the server's home.
+    pub async fn sftp_open(this: Instance<Self>, path: String) -> Result<String, String> {
+        let inner = this.with(|client| Arc::clone(&client.inner));
+        background(async move { inner.do_sftp_open(path).await })
+            .await
+            .map_err(|error| format!("sftp task: {error}"))?
+    }
+
+    /// Resolves `path` on the server (`"."` when empty) to an absolute path.
+    pub async fn sftp_realpath(this: Instance<Self>, path: String) -> Result<String, String> {
+        let inner = this.with(|client| Arc::clone(&client.inner));
+        background(async move { inner.do_sftp_realpath(path).await })
+            .await
+            .map_err(|error| format!("sftp task: {error}"))?
+    }
+
+    /// Lists one remote directory as JSON
+    /// `{"path":"/srv","entries":[{"name","size","permissions","mtime","dir","link"}]}`.
+    pub async fn sftp_read_dir(this: Instance<Self>, path: String) -> Result<String, String> {
+        let inner = this.with(|client| Arc::clone(&client.inner));
+        background(async move { inner.do_sftp_read_dir(path).await })
+            .await
+            .map_err(|error| format!("sftp task: {error}"))?
+    }
+
+    /// Stats a remote path (follows symlinks when `follow` is true) as JSON
+    /// `{"size","permissions","uid","gid","mtime","atime","dir","link"}`.
+    pub async fn sftp_stat(
+        this: Instance<Self>,
+        path: String,
+        follow: bool,
+    ) -> Result<String, String> {
+        let inner = this.with(|client| Arc::clone(&client.inner));
+        background(async move { inner.do_sftp_stat(path, follow).await })
+            .await
+            .map_err(|error| format!("sftp task: {error}"))?
+    }
+
+    /// Creates one remote directory.
+    pub async fn sftp_mkdir(this: Instance<Self>, path: String) -> Result<(), String> {
+        let inner = this.with(|client| Arc::clone(&client.inner));
+        background(async move { inner.do_sftp_simple_op(path, "mkdir").await })
+            .await
+            .map_err(|error| format!("sftp task: {error}"))?
+    }
+
+    /// Removes one empty remote directory.
+    pub async fn sftp_rmdir(this: Instance<Self>, path: String) -> Result<(), String> {
+        let inner = this.with(|client| Arc::clone(&client.inner));
+        background(async move { inner.do_sftp_simple_op(path, "rmdir").await })
+            .await
+            .map_err(|error| format!("sftp task: {error}"))?
+    }
+
+    /// Removes one remote file.
+    pub async fn sftp_remove(this: Instance<Self>, path: String) -> Result<(), String> {
+        let inner = this.with(|client| Arc::clone(&client.inner));
+        background(async move { inner.do_sftp_simple_op(path, "remove").await })
+            .await
+            .map_err(|error| format!("sftp task: {error}"))?
+    }
+
+    /// Renames one remote path.
+    pub async fn sftp_rename(
+        this: Instance<Self>,
+        from: String,
+        to: String,
+    ) -> Result<(), String> {
+        let inner = this.with(|client| Arc::clone(&client.inner));
+        background(async move { inner.do_sftp_rename(from, to).await })
+            .await
+            .map_err(|error| format!("sftp task: {error}"))?
+    }
+
+    /// Opens a remote file read-only; resolves with JSON
+    /// `{"handle":"h1","size":N}`. Call `sftp_close_handle` when done.
+    pub async fn sftp_open_read(this: Instance<Self>, path: String) -> Result<String, String> {
+        let inner = this.with(|client| Arc::clone(&client.inner));
+        background(async move { inner.do_sftp_open_read(path).await })
+            .await
+            .map_err(|error| format!("sftp task: {error}"))?
+    }
+
+    /// Reads up to `len` bytes (at most 64 KiB) at `offset` from a read
+    /// handle; an empty array means end of file.
+    pub async fn sftp_read_chunk(
+        this: Instance<Self>,
+        handle: String,
+        offset: u64,
+        len: u32,
+    ) -> Result<Vec<u8>, String> {
+        let inner = this.with(|client| Arc::clone(&client.inner));
+        background(async move { inner.do_sftp_read_chunk(handle, offset, len).await })
+            .await
+            .map_err(|error| format!("sftp task: {error}"))?
+    }
+
+    /// Creates or truncates a remote file for writing; resolves with its
+    /// handle id. Call `sftp_close_handle` when done.
+    pub async fn sftp_open_write(this: Instance<Self>, path: String) -> Result<String, String> {
+        let inner = this.with(|client| Arc::clone(&client.inner));
+        background(async move { inner.do_sftp_open_write(path).await })
+            .await
+            .map_err(|error| format!("sftp task: {error}"))?
+    }
+
+    /// Writes one chunk (at most 16 KiB) at `offset` to a write handle.
+    pub async fn sftp_write_chunk(
+        this: Instance<Self>,
+        handle: String,
+        offset: u64,
+        data: Vec<u8>,
+    ) -> Result<(), String> {
+        let inner = this.with(|client| Arc::clone(&client.inner));
+        background(async move { inner.do_sftp_write_chunk(handle, offset, data).await })
+            .await
+            .map_err(|error| format!("sftp task: {error}"))?
+    }
+
+    /// Closes an open remote handle (read, write, or directory). Unknown
+    /// handles resolve without error.
+    pub async fn sftp_close_handle(
+        this: Instance<Self>,
+        handle: String,
+    ) -> Result<(), String> {
+        let inner = this.with(|client| Arc::clone(&client.inner));
+        background(async move { inner.do_sftp_close_handle(handle).await })
+            .await
+            .map_err(|error| format!("sftp task: {error}"))?
+    }
+
+    /// Starts a large download into `local_dir/local_name`: opens the remote
+    /// file and creates a private temp file. Resolves with JSON
+    /// `{"handle":"h1","size":N}`; then call `sftp_download_step` until it
+    /// returns 0 and finish with `sftp_download_finish`.
+    pub async fn sftp_download_begin(
+        this: Instance<Self>,
+        remote_path: String,
+        local_dir: String,
+        local_name: String,
+    ) -> Result<String, String> {
+        let inner = this.with(|client| Arc::clone(&client.inner));
+        background(async move {
+            inner
+                .do_sftp_download_begin(remote_path, local_dir, local_name)
+                .await
+        })
+        .await
+        .map_err(|error| format!("sftp task: {error}"))?
+    }
+
+    /// Downloads one chunk (64 KiB) into the temp file; resolves with the
+    /// written byte count (0 at end of file).
+    pub async fn sftp_download_step(
+        this: Instance<Self>,
+        handle: String,
+    ) -> Result<u32, String> {
+        let inner = this.with(|client| Arc::clone(&client.inner));
+        background(async move { inner.do_sftp_download_step(handle).await })
+            .await
+            .map_err(|error| format!("sftp task: {error}"))?
+    }
+
+    /// Finishes a download: syncs the temp file and moves it into place
+    /// (`replace` overwrites an existing destination).
+    pub async fn sftp_download_finish(
+        this: Instance<Self>,
+        handle: String,
+        replace: bool,
+    ) -> Result<(), String> {
+        let inner = this.with(|client| Arc::clone(&client.inner));
+        background(async move { inner.do_sftp_download_finish(handle, replace).await })
+            .await
+            .map_err(|error| format!("sftp task: {error}"))?
+    }
+
     /// Closes the SSH session and wakes all waiters. Safe to call more than
     /// once.
     pub fn close(&mut self) {
@@ -1614,8 +2629,411 @@ qOnGpoSygkYrQItZKAGrAAAAEnNjYW5saW5lLXRlc3QtaG9zdAECAw==
 -----END OPENSSH PRIVATE KEY-----";
     const CLIENT_KEY: &str = "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW\nQyNTUxOQAAACBTDcOB7qbzCwO97jqYQCuYIGhlhDDCiHzSktI2ixpCkwAAAJh9hDVifYQ1\nYgAAAAtzc2gtZWQyNTUxOQAAACBTDcOB7qbzCwO97jqYQCuYIGhlhDDCiHzSktI2ixpCkw\nAAAEDRVlV4FONsJvZTrsvOZZAO9iFkTO517fk2ov8bP9AjjVMNw4HupvMLA73uOphAK5gg\naGWEMMKIfNKS0jaLGkKTAAAAEnNjYW5saW5lLXRlc3QtdXNlcgECAw==\n-----END OPENSSH PRIVATE KEY-----";
 
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum SftpTestMode {
+        Normal,
+        RejectSubsystem,
+        OldVersion,
+    }
+
+    /// In-memory filesystem backing the fake SFTP subsystem used by tests.
+    struct SftpTestFs {
+        files: std::collections::HashMap<String, Vec<u8>>,
+        dirs: std::collections::HashSet<String>,
+        handles: std::collections::HashMap<u32, SftpTestHandle>,
+        next_handle: u32,
+        reject_writes: bool,
+    }
+
+    enum SftpTestHandle {
+        Dir {
+            entries: Vec<(String, bool, u64)>,
+            sent: bool,
+        },
+        File {
+            path: String,
+            write: bool,
+            buf: Vec<u8>,
+        },
+    }
+
+    impl SftpTestFs {
+        fn seeded() -> Self {
+            let mut dirs = std::collections::HashSet::new();
+            for path in ["/", "/home", "/home/deploy", "/srv", "/srv/app"] {
+                dirs.insert(path.to_owned());
+            }
+            let mut files = std::collections::HashMap::new();
+            files.insert(
+                "/home/deploy/notes.txt".to_owned(),
+                b"hello sftp\n".to_vec(),
+            );
+            let big: Vec<u8> = (0..150_000u32).map(|value| (value % 251) as u8).collect();
+            files.insert("/srv/app/dist.tar.gz".to_owned(), big);
+            SftpTestFs {
+                files,
+                dirs,
+                handles: std::collections::HashMap::new(),
+                next_handle: 1,
+                reject_writes: false,
+            }
+        }
+
+        fn dir_entries(&self, path: &str) -> Vec<(String, bool, u64)> {
+            let prefix = if path == "/" {
+                "/".to_owned()
+            } else {
+                format!("{path}/")
+            };
+            let mut out = Vec::new();
+            for dir in &self.dirs {
+                if let Some(rest) = dir.strip_prefix(&prefix) {
+                    if !rest.is_empty() && !rest.contains('/') {
+                        out.push((rest.to_owned(), true, 0));
+                    }
+                }
+            }
+            for (file, bytes) in &self.files {
+                if let Some(rest) = file.strip_prefix(&prefix) {
+                    if !rest.is_empty() && !rest.contains('/') {
+                        out.push((rest.to_owned(), false, bytes.len() as u64));
+                    }
+                }
+            }
+            out.sort_by(|a, b| a.0.cmp(&b.0));
+            out
+        }
+
+        fn parent(path: &str) -> String {
+            match path.rfind('/') {
+                Some(0) | None => "/".to_owned(),
+                Some(index) => path[..index].to_owned(),
+            }
+        }
+
+        fn reply_status(id: u32, code: u32, message: &str) -> Vec<u8> {
+            let mut out = vec![101];
+            out.extend_from_slice(&id.to_be_bytes());
+            out.extend_from_slice(&code.to_be_bytes());
+            sftp_test_str(&mut out, message);
+            sftp_test_str(&mut out, "en");
+            out
+        }
+
+        fn reply_handle(id: u32, handle: &[u8]) -> Vec<u8> {
+            let mut out = vec![102];
+            out.extend_from_slice(&id.to_be_bytes());
+            sftp_test_bytes(&mut out, handle);
+            out
+        }
+
+        fn reply_data(id: u32, data: &[u8]) -> Vec<u8> {
+            let mut out = vec![103];
+            out.extend_from_slice(&id.to_be_bytes());
+            sftp_test_bytes(&mut out, data);
+            out
+        }
+
+        fn reply_attrs(id: u32, size: u64, permissions: u32, mtime: u32) -> Vec<u8> {
+            let mut out = vec![105];
+            out.extend_from_slice(&id.to_be_bytes());
+            out.extend_from_slice(&0x0000_000du32.to_be_bytes()); // size|perm|acmodtime
+            out.extend_from_slice(&size.to_be_bytes());
+            out.extend_from_slice(&permissions.to_be_bytes());
+            out.extend_from_slice(&mtime.to_be_bytes());
+            out.extend_from_slice(&mtime.to_be_bytes());
+            out
+        }
+
+        fn reply_name(id: u32, entries: &[(String, u64, u32)]) -> Vec<u8> {
+            let mut out = vec![104];
+            out.extend_from_slice(&id.to_be_bytes());
+            out.extend_from_slice(&(entries.len() as u32).to_be_bytes());
+            for (name, size, permissions) in entries {
+                sftp_test_str(&mut out, name);
+                sftp_test_str(&mut out, name);
+                out.extend_from_slice(&0x0000_000du32.to_be_bytes());
+                out.extend_from_slice(&size.to_be_bytes());
+                out.extend_from_slice(&permissions.to_be_bytes());
+                out.extend_from_slice(&1_700_000_000u32.to_be_bytes());
+                out.extend_from_slice(&1_700_000_000u32.to_be_bytes());
+            }
+            out
+        }
+
+        fn respond(&mut self, frame: &[u8], mode: SftpTestMode) -> Vec<Vec<u8>> {
+            let kind = frame[0];
+            if kind == 1 {
+                let mut out = vec![2];
+                let version = if mode == SftpTestMode::OldVersion { 2u32 } else { 3u32 };
+                out.extend_from_slice(&version.to_be_bytes());
+                return vec![out];
+            }
+            if kind == 2 {
+                return Vec::new();
+            }
+            let id = u32::from_be_bytes([frame[1], frame[2], frame[3], frame[4]]);
+            let mut pos = 5usize;
+            let read_str = |pos: &mut usize| -> String {
+                let len = u32::from_be_bytes([
+                    frame[*pos],
+                    frame[*pos + 1],
+                    frame[*pos + 2],
+                    frame[*pos + 3],
+                ]) as usize;
+                let value = String::from_utf8_lossy(&frame[*pos + 4..*pos + 4 + len]).into_owned();
+                *pos += 4 + len;
+                value
+            };
+            let read_bytes = |pos: &mut usize| -> Vec<u8> {
+                let len = u32::from_be_bytes([
+                    frame[*pos],
+                    frame[*pos + 1],
+                    frame[*pos + 2],
+                    frame[*pos + 3],
+                ]) as usize;
+                let value = frame[*pos + 4..*pos + 4 + len].to_vec();
+                *pos += 4 + len;
+                value
+            };
+            let handle_u32 = |bytes: &[u8]| -> u32 {
+                if bytes.len() == 4 {
+                    u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])
+                } else {
+                    0
+                }
+            };
+            match kind {
+                16 => {
+                    let path = read_str(&mut pos);
+                    let resolved = if path == "." || path.is_empty() {
+                        "/home/deploy".to_owned()
+                    } else {
+                        path
+                    };
+                    vec![Self::reply_name(
+                        id,
+                        &[(resolved.clone(), 0, 0o040755), (resolved, 0, 0o040755)],
+                    )]
+                }
+                11 => {
+                    let path = read_str(&mut pos);
+                    let path = path.trim_end_matches('/').to_owned();
+                    let path = if path.is_empty() { "/".to_owned() } else { path };
+                    if !self.dirs.contains(&path) {
+                        return vec![Self::reply_status(id, 2, "no such file")];
+                    }
+                    let entries = self.dir_entries(&path);
+                    let handle = self.next_handle;
+                    self.next_handle += 1;
+                    self.handles.insert(
+                        handle,
+                        SftpTestHandle::Dir {
+                            entries,
+                            sent: false,
+                        },
+                    );
+                    vec![Self::reply_handle(id, &handle.to_be_bytes())]
+                }
+                12 => {
+                    let handle = handle_u32(&read_bytes(&mut pos));
+                    let Some(SftpTestHandle::Dir { entries, sent, .. }) =
+                        self.handles.get_mut(&handle)
+                    else {
+                        return vec![Self::reply_status(id, 2, "bad handle")];
+                    };
+                    if *sent || entries.is_empty() {
+                        return vec![Self::reply_status(id, 1, "EOF")];
+                    }
+                    // Send at most 2 entries per READDIR to exercise paging.
+                    let take = entries.len().min(2);
+                    let batch: Vec<(String, u32, u64)> = entries
+                        .drain(..take)
+                        .map(|(name, is_dir, size)| {
+                            let perm = if is_dir { 0o040755 } else { 0o100644 };
+                            (name, perm, size)
+                        })
+                        .collect();
+                    if entries.is_empty() {
+                        *sent = true;
+                    }
+                    let rows: Vec<(String, u64, u32)> = batch
+                        .into_iter()
+                        .map(|(name, perm, size)| (name, size, perm))
+                        .collect();
+                    vec![Self::reply_name(id, &rows)]
+                }
+                4 => {
+                    let handle = handle_u32(&read_bytes(&mut pos));
+                    if let Some(SftpTestHandle::File { path, write, buf }) =
+                        self.handles.remove(&handle)
+                    {
+                        if write && !self.reject_writes {
+                            self.files.insert(path, buf);
+                            // Drop the handle's path from dirs if a file was created.
+                        }
+                    }
+                    vec![Self::reply_status(id, 0, "OK")]
+                }
+                3 => {
+                    let path = read_str(&mut pos);
+                    let pflags = u32::from_be_bytes([
+                        frame[pos],
+                        frame[pos + 1],
+                        frame[pos + 2],
+                        frame[pos + 3],
+                    ]);
+                    let write = pflags & 2 != 0;
+                    if write {
+                        if self.reject_writes {
+                            return vec![Self::reply_status(id, 3, "denied")];
+                        }
+                        if !self.dirs.contains(&Self::parent(&path)) {
+                            return vec![Self::reply_status(id, 2, "no such dir")];
+                        }
+                        let handle = self.next_handle;
+                        self.next_handle += 1;
+                        self.handles.insert(
+                            handle,
+                            SftpTestHandle::File {
+                                path,
+                                write: true,
+                                buf: Vec::new(),
+                            },
+                        );
+                        return vec![Self::reply_handle(id, &handle.to_be_bytes())];
+                    }
+                    if !self.files.contains_key(&path) {
+                        return vec![Self::reply_status(id, 2, "no such file")];
+                    }
+                    let handle = self.next_handle;
+                    self.next_handle += 1;
+                    self.handles.insert(
+                        handle,
+                        SftpTestHandle::File {
+                            path,
+                            write: false,
+                            buf: Vec::new(),
+                        },
+                    );
+                    vec![Self::reply_handle(id, &handle.to_be_bytes())]
+                }
+                5 => {
+                    let handle = handle_u32(&read_bytes(&mut pos));
+                    let offset = u64::from_be_bytes(frame[pos..pos + 8].try_into().unwrap());
+                    pos += 8;
+                    let len = u32::from_be_bytes([
+                        frame[pos],
+                        frame[pos + 1],
+                        frame[pos + 2],
+                        frame[pos + 3],
+                    ]) as usize;
+                    let Some(SftpTestHandle::File { path, write: false, .. }) =
+                        self.handles.get(&handle)
+                    else {
+                        return vec![Self::reply_status(id, 2, "bad handle")];
+                    };
+                    let Some(bytes) = self.files.get(path) else {
+                        return vec![Self::reply_status(id, 2, "no such file")];
+                    };
+                    if offset as usize >= bytes.len() {
+                        return vec![Self::reply_status(id, 1, "EOF")];
+                    }
+                    let end = (offset as usize + len).min(bytes.len());
+                    vec![Self::reply_data(id, &bytes[offset as usize..end])]
+                }
+                6 => {
+                    let handle = handle_u32(&read_bytes(&mut pos));
+                    let offset = u64::from_be_bytes(frame[pos..pos + 8].try_into().unwrap()) as usize;
+                    pos += 8;
+                    let data = read_bytes(&mut pos);
+                    if self.reject_writes {
+                        return vec![Self::reply_status(id, 3, "denied")];
+                    }
+                    let Some(SftpTestHandle::File { buf, write: true, .. }) =
+                        self.handles.get_mut(&handle)
+                    else {
+                        return vec![Self::reply_status(id, 2, "bad handle")];
+                    };
+                    if buf.len() < offset + data.len() {
+                        buf.resize(offset + data.len(), 0);
+                    }
+                    buf[offset..offset + data.len()].copy_from_slice(&data);
+                    vec![Self::reply_status(id, 0, "OK")]
+                }
+                7 | 17 => {
+                    let path = read_str(&mut pos);
+                    if self.dirs.contains(&path) {
+                        return vec![Self::reply_attrs(id, 0, 0o040755, 1_700_000_000)];
+                    }
+                    if let Some(bytes) = self.files.get(&path) {
+                        return vec![Self::reply_attrs(
+                            id,
+                            bytes.len() as u64,
+                            0o100644,
+                            1_700_000_000,
+                        )];
+                    }
+                    vec![Self::reply_status(id, 2, "no such file")]
+                }
+                14 => {
+                    let path = read_str(&mut pos);
+                    if self.dirs.contains(&path) || self.files.contains_key(&path) {
+                        return vec![Self::reply_status(id, 4, "exists")];
+                    }
+                    if !self.dirs.contains(&Self::parent(&path)) {
+                        return vec![Self::reply_status(id, 2, "no such dir")];
+                    }
+                    self.dirs.insert(path);
+                    vec![Self::reply_status(id, 0, "OK")]
+                }
+                15 => {
+                    let path = read_str(&mut pos);
+                    if !self.dir_entries(&path).is_empty() {
+                        return vec![Self::reply_status(id, 4, "not empty")];
+                    }
+                    if self.dirs.remove(&path) {
+                        vec![Self::reply_status(id, 0, "OK")]
+                    } else {
+                        vec![Self::reply_status(id, 2, "no such dir")]
+                    }
+                }
+                13 => {
+                    let path = read_str(&mut pos);
+                    if self.files.remove(&path).is_some() {
+                        vec![Self::reply_status(id, 0, "OK")]
+                    } else {
+                        vec![Self::reply_status(id, 2, "no such file")]
+                    }
+                }
+                18 => {
+                    let from = read_str(&mut pos);
+                    let to = read_str(&mut pos);
+                    if let Some(bytes) = self.files.remove(&from) {
+                        self.files.insert(to, bytes);
+                        vec![Self::reply_status(id, 0, "OK")]
+                    } else {
+                        vec![Self::reply_status(id, 2, "no such file")]
+                    }
+                }
+                _ => vec![Self::reply_status(id, 8, "unsupported")],
+            }
+        }
+    }
+
+    fn sftp_test_str(out: &mut Vec<u8>, value: &str) {
+        out.extend_from_slice(&(value.len() as u32).to_be_bytes());
+        out.extend_from_slice(value.as_bytes());
+    }
+
+    fn sftp_test_bytes(out: &mut Vec<u8>, value: &[u8]) {
+        out.extend_from_slice(&(value.len() as u32).to_be_bytes());
+        out.extend_from_slice(value);
+    }
+
     struct TestServer {
         accept_keys: bool,
+        sftp: SftpTestMode,
     }
 
     impl russh::server::Server for TestServer {
@@ -1624,6 +3042,10 @@ qOnGpoSygkYrQItZKAGrAAAAEnNjYW5saW5lLXRlc3QtaG9zdAECAw==
             TestHandler {
                 accept_keys: self.accept_keys,
                 shell_channel: None,
+                sftp_mode: self.sftp,
+                sftp_channel: None,
+                sftp_frames: FrameReader::new(),
+                sftp: SftpTestFs::seeded(),
             }
         }
     }
@@ -1631,6 +3053,10 @@ qOnGpoSygkYrQItZKAGrAAAAEnNjYW5saW5lLXRlc3QtaG9zdAECAw==
     struct TestHandler {
         accept_keys: bool,
         shell_channel: Option<ChannelId>,
+        sftp_mode: SftpTestMode,
+        sftp_channel: Option<ChannelId>,
+        sftp_frames: FrameReader,
+        sftp: SftpTestFs,
     }
 
     impl russh::server::Handler for TestHandler {
@@ -1696,12 +3122,46 @@ qOnGpoSygkYrQItZKAGrAAAAEnNjYW5saW5lLXRlc3QtaG9zdAECAw==
             Ok(())
         }
 
+        async fn subsystem_request(
+            &mut self,
+            channel: ChannelId,
+            name: &str,
+            session: &mut ServerSession,
+        ) -> Result<(), Self::Error> {
+            if self.sftp_mode == SftpTestMode::RejectSubsystem || name != "sftp" {
+                session.channel_failure(channel)?;
+                return Ok(());
+            }
+            self.sftp_channel = Some(channel);
+            session.channel_success(channel)?;
+            Ok(())
+        }
+
         async fn data(
             &mut self,
             channel: ChannelId,
             data: &[u8],
             session: &mut ServerSession,
         ) -> Result<(), Self::Error> {
+            if self.sftp_channel == Some(channel) {
+                let frames = match self.sftp_frames.feed(data) {
+                    Ok(frames) => frames,
+                    Err(_) => {
+                        session.close(channel)?;
+                        return Ok(());
+                    }
+                };
+                for frame in frames {
+                    let replies = self.sftp.respond(&frame, self.sftp_mode);
+                    for reply in replies {
+                        let mut out = Vec::with_capacity(4 + reply.len());
+                        out.extend_from_slice(&(reply.len() as u32).to_be_bytes());
+                        out.extend_from_slice(&reply);
+                        session.data(channel, out)?;
+                    }
+                }
+                return Ok(());
+            }
             // Only the shell channel echoes here; forwarded channels are
             // served by their own relay task.
             if self.shell_channel != Some(channel) {
@@ -1784,6 +3244,14 @@ qOnGpoSygkYrQItZKAGrAAAAEnNjYW5saW5lLXRlc3QtaG9zdAECAw==
     }
 
     fn start_server_with(accept_keys: bool) -> u16 {
+        start_server_mode(accept_keys, SftpTestMode::Normal)
+    }
+
+    fn start_sftp_server(mode: SftpTestMode) -> u16 {
+        start_server_mode(true, mode)
+    }
+
+    fn start_server_mode(accept_keys: bool, sftp: SftpTestMode) -> u16 {
         let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let port = listener.local_addr().unwrap().port();
         listener.set_nonblocking(true).unwrap();
@@ -1798,7 +3266,7 @@ qOnGpoSygkYrQItZKAGrAAAAEnNjYW5saW5lLXRlc3QtaG9zdAECAw==
                 config.keys = vec![decode_secret_key(HOST_KEY, None).unwrap()];
                 config.auth_rejection_time = Duration::from_millis(10);
                 config.auth_rejection_time_initial = Some(Duration::from_millis(0));
-                let mut server = TestServer { accept_keys };
+                let mut server = TestServer { accept_keys, sftp };
                 let _ = server.run_on_socket(Arc::new(config), &socket).await;
             });
         });
@@ -2347,4 +3815,395 @@ qOnGpoSygkYrQItZKAGrAAAAEnNjYW5saW5lLXRlc3QtaG9zdAECAw==
         }
     }
 
+    async fn connect_sftp(mode: SftpTestMode) -> Arc<SshInner> {
+        let port = start_sftp_server(mode);
+        let inner = Arc::new(SshInner::new());
+        inner
+            .do_connect("127.0.0.1".into(), port as u32)
+            .await
+            .unwrap();
+        assert!(inner.do_decide_host_key(true).await.unwrap());
+        inner
+            .do_authenticate_password("deploy".into(), "s3cret".into())
+            .await
+            .unwrap();
+        inner
+    }
+
+    #[test]
+    fn sftp_session_lists_reads_writes_and_edits_remote_files() {
+        let rt = runtime();
+        rt.block_on(async {
+            let inner = connect_sftp(SftpTestMode::Normal).await;
+            let home = inner.do_sftp_open(String::new()).await.unwrap();
+            assert_eq!(home, "/home/deploy");
+            // Idempotent open keeps the same connection.
+            assert_eq!(
+                inner.do_sftp_open("/srv/app".into()).await.unwrap(),
+                "/srv/app"
+            );
+
+            let listed = inner.do_sftp_open("/srv".into()).await.unwrap();
+            assert_eq!(listed, "/srv");
+            let listing = inner.do_sftp_read_dir("/srv/app".into()).await.unwrap();
+            assert!(listing.contains("\"path\":\"/srv/app\""), "{listing}");
+            assert!(listing.contains("\"name\":\"dist.tar.gz\""), "{listing}");
+            assert!(listing.contains("\"dir\":false"), "{listing}");
+            assert!(listing.contains("\"size\":150000"), "{listing}");
+
+            let stat = inner.do_sftp_stat("/home/deploy/notes.txt".into(), true).await.unwrap();
+            assert!(stat.contains("\"size\":11"), "{stat}");
+            assert!(stat.contains("\"dir\":false"), "{stat}");
+            let missing = inner.do_sftp_stat("/home/deploy/nope".into(), true).await;
+            assert_eq!(missing.unwrap_err(), "sftp: not-found");
+            assert!(
+                inner.do_sftp_stat("relative/path".into(), true).await.is_err()
+            );
+            assert!(
+                inner.do_sftp_stat("/home/../etc/passwd".into(), true).await.is_err()
+            );
+            assert!(
+                inner.do_sftp_stat("/home\n/x".into(), true).await.is_err()
+            );
+
+            // Remote handles: read the whole small file in chunks.
+            let opened = inner
+                .do_sftp_open_read("/home/deploy/notes.txt".into())
+                .await
+                .unwrap();
+            let handle = json_field(&opened, "handle");
+            let mut content = Vec::new();
+            let mut offset = 0u64;
+            loop {
+                let chunk = inner
+                    .do_sftp_read_chunk(handle.clone(), offset, 64 * 1024)
+                    .await
+                    .unwrap();
+                if chunk.is_empty() {
+                    break;
+                }
+                offset += chunk.len() as u64;
+                content.extend_from_slice(&chunk);
+            }
+            assert_eq!(content, b"hello sftp\n");
+            inner.do_sftp_close_handle(handle).await.unwrap();
+            // Closing an unknown handle is idempotent.
+            inner.do_sftp_close_handle("h-missing".into()).await.unwrap();
+            assert_eq!(
+                inner
+                    .do_sftp_read_chunk("h-missing".into(), 0, 16)
+                    .await
+                    .unwrap_err(),
+                "sftp: invalid-handle"
+            );
+
+            // Read range validation.
+            let opened = inner
+                .do_sftp_open_read("/home/deploy/notes.txt".into())
+                .await
+                .unwrap();
+            let handle = json_field(&opened, "handle");
+            assert_eq!(
+                inner
+                    .do_sftp_read_chunk(handle.clone(), 0, 0)
+                    .await
+                    .unwrap_err(),
+                "sftp: out-of-range"
+            );
+            assert_eq!(
+                inner
+                    .do_sftp_read_chunk(handle.clone(), 0, 65 * 1024)
+                    .await
+                    .unwrap_err(),
+                "sftp: out-of-range"
+            );
+            inner.do_sftp_close_handle(handle).await.unwrap();
+            assert_eq!(
+                inner
+                    .do_sftp_open_read("/srv/app".into())
+                    .await
+                    .unwrap_err(),
+                "sftp: is-directory"
+            );
+
+            // Write a file chunk-by-chunk and read it back.
+            let handle = inner
+                .do_sftp_open_write("/srv/app/upload.bin".into())
+                .await
+                .unwrap();
+            let payload: Vec<u8> = (0..40_000u32).map(|value| (value % 199) as u8).collect();
+            let mut offset = 0u64;
+            for chunk in payload.chunks(16 * 1024) {
+                inner
+                    .do_sftp_write_chunk(handle.clone(), offset, chunk.to_vec())
+                    .await
+                    .unwrap();
+                offset += chunk.len() as u64;
+            }
+            assert_eq!(
+                inner
+                    .do_sftp_write_chunk(handle.clone(), 0, vec![0u8; 16 * 1024 + 1])
+                    .await
+                    .unwrap_err(),
+                "sftp: out-of-range"
+            );
+            inner.do_sftp_close_handle(handle).await.unwrap();
+            let stat = inner
+                .do_sftp_stat("/srv/app/upload.bin".into(), true)
+                .await
+                .unwrap();
+            assert!(stat.contains("\"size\":40000"), "{stat}");
+
+            // mkdir / rename / remove / rmdir and their error paths.
+            inner.do_sftp_simple_op("/srv/app/tmp-dir".into(), "mkdir").await.unwrap();
+            assert!(inner.do_sftp_simple_op("/srv/app/tmp-dir".into(), "mkdir").await.is_err());
+            inner
+                .do_sftp_rename("/srv/app/upload.bin".into(), "/srv/app/tmp-dir/moved.bin".into())
+                .await
+                .unwrap();
+            assert_eq!(
+                inner
+                    .do_sftp_simple_op("/srv/app/tmp-dir".into(), "rmdir")
+                    .await
+                    .unwrap_err(),
+                "sftp: failed: not empty"
+            );
+            inner
+                .do_sftp_simple_op("/srv/app/tmp-dir/moved.bin".into(), "remove")
+                .await
+                .unwrap();
+            inner.do_sftp_simple_op("/srv/app/tmp-dir".into(), "rmdir").await.unwrap();
+            assert_eq!(
+                inner
+                    .do_sftp_simple_op("/srv/app/tmp-dir".into(), "rmdir")
+                    .await
+                    .unwrap_err(),
+                "sftp: not-found"
+            );
+
+            inner.close();
+        });
+    }
+
+    #[test]
+    fn sftp_downloads_to_a_private_temp_file_and_renames_on_finish() {
+        let rt = runtime();
+        let dir = std::env::temp_dir().join(format!(
+            "scanline-sftp-dl-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        rt.block_on(async {
+            let inner = connect_sftp(SftpTestMode::Normal).await;
+            inner.do_sftp_open(String::new()).await.unwrap();
+
+            let begun = inner
+                .do_sftp_download_begin(
+                    "/srv/app/dist.tar.gz".into(),
+                    dir.to_string_lossy().into_owned(),
+                    "dist.tar.gz".into(),
+                )
+                .await
+                .unwrap();
+            let handle = json_field(&begun, "handle");
+            assert!(begun.contains("\"size\":150000"), "{begun}");
+            let mut total = 0u64;
+            loop {
+                let written = inner.do_sftp_download_step(handle.clone()).await.unwrap();
+                if written == 0 {
+                    break;
+                }
+                total += written as u64;
+            }
+            assert_eq!(total, 150_000);
+            inner
+                .do_sftp_download_finish(handle, false)
+                .await
+                .unwrap();
+            let target = dir.join("dist.tar.gz");
+            let bytes = std::fs::read(&target).unwrap();
+            assert_eq!(bytes.len(), 150_000);
+            assert_eq!(bytes[0], 0);
+            assert_eq!(bytes[149_999], (149_999 % 251) as u8);
+            // No temp file left behind.
+            let leftovers: Vec<_> = std::fs::read_dir(&dir)
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name())
+                .collect();
+            assert_eq!(leftovers.len(), 1, "{leftovers:?}");
+
+            // Existing destination: refuse without replace, then overwrite.
+            let begun = inner
+                .do_sftp_download_begin(
+                    "/home/deploy/notes.txt".into(),
+                    dir.to_string_lossy().into_owned(),
+                    "dist.tar.gz".into(),
+                )
+                .await
+                .unwrap();
+            let handle = json_field(&begun, "handle");
+            assert_eq!(inner.do_sftp_download_step(handle.clone()).await.unwrap(), 11);
+            assert_eq!(inner.do_sftp_download_step(handle.clone()).await.unwrap(), 0);
+            assert_eq!(
+                inner
+                    .do_sftp_download_finish(handle, false)
+                    .await
+                    .unwrap_err(),
+                "sftp: exists"
+            );
+            assert_eq!(std::fs::read(&target).unwrap().len(), 150_000);
+
+            let begun = inner
+                .do_sftp_download_begin(
+                    "/home/deploy/notes.txt".into(),
+                    dir.to_string_lossy().into_owned(),
+                    "dist.tar.gz".into(),
+                )
+                .await
+                .unwrap();
+            let handle = json_field(&begun, "handle");
+            assert_eq!(inner.do_sftp_download_step(handle.clone()).await.unwrap(), 11);
+            inner.do_sftp_download_finish(handle, true).await.unwrap();
+            assert_eq!(std::fs::read(&target).unwrap(), b"hello sftp\n");
+
+            // Abandoned download removes its temp file and rejects bad names.
+            let begun = inner
+                .do_sftp_download_begin(
+                    "/home/deploy/notes.txt".into(),
+                    dir.to_string_lossy().into_owned(),
+                    "cancel.bin".into(),
+                )
+                .await
+                .unwrap();
+            let handle = json_field(&begun, "handle");
+            inner.do_sftp_close_handle(handle).await.unwrap();
+            assert!(!dir.join("cancel.bin").exists());
+            assert_eq!(
+                inner
+                    .do_sftp_download_begin(
+                        "/home/deploy/notes.txt".into(),
+                        dir.to_string_lossy().into_owned(),
+                        "../escape".into(),
+                    )
+                    .await
+                    .unwrap_err(),
+                "sftp: invalid-name"
+            );
+            assert_eq!(
+                inner
+                    .do_sftp_download_begin(
+                        "/home/deploy/notes.txt".into(),
+                        "/nonexistent-dir-scanline".into(),
+                        "a.txt".into(),
+                    )
+                    .await
+                    .unwrap_err(),
+                "sftp: invalid-local-path"
+            );
+            assert_eq!(
+                inner
+                    .do_sftp_download_begin(
+                        "/srv/app".into(),
+                        dir.to_string_lossy().into_owned(),
+                        "a.txt".into(),
+                    )
+                    .await
+                    .unwrap_err(),
+                "sftp: is-directory"
+            );
+
+            inner.close();
+        });
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sftp_drop_handles_removes_unfinished_download_temp_files_and_caps_handles() {
+        let dir = std::env::temp_dir().join(format!(
+            "scanline-sftp-drop-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (temp, file) = fs_private::create_temp(&dir, "sftp-download").unwrap();
+        let mut state = SftpState::new();
+        state
+            .insert_handle(
+                b"remote",
+                SftpHandleKind::Download {
+                    temp: temp.clone(),
+                    target: dir.join("out.bin"),
+                    file: Arc::new(Mutex::new(file)),
+                    offset: 12,
+                },
+            )
+            .unwrap();
+        assert!(temp.exists());
+        for _ in 1..sftp::MAX_HANDLES {
+            state
+                .insert_handle(b"remote", SftpHandleKind::Read)
+                .unwrap();
+        }
+        assert_eq!(
+            state
+                .insert_handle(b"remote", SftpHandleKind::Read)
+                .unwrap_err(),
+            "sftp: too-many-handles"
+        );
+        // Inserting past the cap must leave the map untouched.
+        assert_eq!(state.handles.len(), sftp::MAX_HANDLES);
+        // Dropping every handle (disconnect) removes the unfinished temp file.
+        state.drop_handles();
+        assert!(!temp.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sftp_reports_subsystem_errors_and_clears_waiter_on_close() {
+        let rt = runtime();
+        rt.block_on(async {
+            let rejected = connect_sftp(SftpTestMode::RejectSubsystem).await;
+            assert_eq!(
+                rejected.do_sftp_open(String::new()).await.unwrap_err(),
+                "sftp: subsystem-unavailable"
+            );
+            rejected.close();
+
+            let old = connect_sftp(SftpTestMode::OldVersion).await;
+            assert_eq!(
+                old.do_sftp_open(String::new()).await.unwrap_err(),
+                "sftp: unsupported-version"
+            );
+            old.close();
+
+            // A closed connection fails the next request instead of hanging.
+            let inner = connect_sftp(SftpTestMode::Normal).await;
+            inner.do_sftp_open(String::new()).await.unwrap();
+            inner.close();
+            let error = inner
+                .do_sftp_read_dir("/srv".into())
+                .await
+                .unwrap_err();
+            assert!(
+                error == "sftp: closed" || error == "sftp: channel-failed",
+                "{error}"
+            );
+        });
+    }
+
+    fn json_field(json: &str, key: &str) -> String {
+        let prefix = format!("\"{key}\":\"");
+        let start = json.find(&prefix).unwrap() + prefix.len();
+        let rest = &json[start..];
+        let end = rest.find('"').unwrap();
+        rest[..end].to_owned()
+    }
 }
+

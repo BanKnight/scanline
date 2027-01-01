@@ -11,6 +11,8 @@ mod pty;
 mod pty;
 mod shell;
 #[cfg(not(target_arch = "wasm32"))]
+mod sftp;
+#[cfg(not(target_arch = "wasm32"))]
 mod ssh;
 #[cfg(target_arch = "wasm32")]
 #[path = "ssh_web.rs"]

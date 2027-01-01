@@ -122,6 +122,129 @@ impl SshClient {
         Err("SSH is not available on this platform".to_owned())
     }
 
+    /// Opens the SFTP subsystem (unavailable on the web).
+    pub async fn sftp_open(this: Instance<Self>, path: String) -> Result<String, String> {
+        let _ = (this, path);
+        Err("SSH is not available on this platform".to_owned())
+    }
+
+    /// Resolves a remote path (unavailable on the web).
+    pub async fn sftp_realpath(this: Instance<Self>, path: String) -> Result<String, String> {
+        let _ = (this, path);
+        Err("SSH is not available on this platform".to_owned())
+    }
+
+    /// Lists a remote directory (unavailable on the web).
+    pub async fn sftp_read_dir(this: Instance<Self>, path: String) -> Result<String, String> {
+        let _ = (this, path);
+        Err("SSH is not available on this platform".to_owned())
+    }
+
+    /// Stats a remote path (unavailable on the web).
+    pub async fn sftp_stat(
+        this: Instance<Self>,
+        path: String,
+        follow: bool,
+    ) -> Result<String, String> {
+        let _ = (this, path, follow);
+        Err("SSH is not available on this platform".to_owned())
+    }
+
+    /// Creates a remote directory (unavailable on the web).
+    pub async fn sftp_mkdir(this: Instance<Self>, path: String) -> Result<(), String> {
+        let _ = (this, path);
+        Err("SSH is not available on this platform".to_owned())
+    }
+
+    /// Removes a remote directory (unavailable on the web).
+    pub async fn sftp_rmdir(this: Instance<Self>, path: String) -> Result<(), String> {
+        let _ = (this, path);
+        Err("SSH is not available on this platform".to_owned())
+    }
+
+    /// Removes a remote file (unavailable on the web).
+    pub async fn sftp_remove(this: Instance<Self>, path: String) -> Result<(), String> {
+        let _ = (this, path);
+        Err("SSH is not available on this platform".to_owned())
+    }
+
+    /// Renames a remote path (unavailable on the web).
+    pub async fn sftp_rename(
+        this: Instance<Self>,
+        from: String,
+        to: String,
+    ) -> Result<(), String> {
+        let _ = (this, from, to);
+        Err("SSH is not available on this platform".to_owned())
+    }
+
+    /// Opens a remote file for reading (unavailable on the web).
+    pub async fn sftp_open_read(this: Instance<Self>, path: String) -> Result<String, String> {
+        let _ = (this, path);
+        Err("SSH is not available on this platform".to_owned())
+    }
+
+    /// Reads a remote chunk (unavailable on the web).
+    pub async fn sftp_read_chunk(
+        this: Instance<Self>,
+        handle: String,
+        offset: u64,
+        len: u32,
+    ) -> Result<Vec<u8>, String> {
+        let _ = (this, handle, offset, len);
+        Err("SSH is not available on this platform".to_owned())
+    }
+
+    /// Opens a remote file for writing (unavailable on the web).
+    pub async fn sftp_open_write(this: Instance<Self>, path: String) -> Result<String, String> {
+        let _ = (this, path);
+        Err("SSH is not available on this platform".to_owned())
+    }
+
+    /// Writes a remote chunk (unavailable on the web).
+    pub async fn sftp_write_chunk(
+        this: Instance<Self>,
+        handle: String,
+        offset: u64,
+        data: Vec<u8>,
+    ) -> Result<(), String> {
+        let _ = (this, handle, offset, data);
+        Err("SSH is not available on this platform".to_owned())
+    }
+
+    /// Closes an open remote handle (unavailable on the web).
+    pub async fn sftp_close_handle(this: Instance<Self>, handle: String) -> Result<(), String> {
+        let _ = (this, handle);
+        Err("SSH is not available on this platform".to_owned())
+    }
+
+    /// Starts a large download (unavailable on the web).
+    pub async fn sftp_download_begin(
+        this: Instance<Self>,
+        remote_path: String,
+        local_dir: String,
+        local_name: String,
+    ) -> Result<String, String> {
+        let _ = (this, remote_path, local_dir, local_name);
+        Err("SSH is not available on this platform".to_owned())
+    }
+
+    /// Downloads one chunk (unavailable on the web).
+    pub async fn sftp_download_step(this: Instance<Self>, handle: String) -> Result<u32, String> {
+        let _ = (this, handle);
+        Err("SSH is not available on this platform".to_owned())
+    }
+
+    /// Finishes a download (unavailable on the web).
+    pub async fn sftp_download_finish(
+        this: Instance<Self>,
+        handle: String,
+        replace: bool,
+    ) -> Result<(), String> {
+        let _ = (this, handle, replace);
+        Err("SSH is not available on this platform".to_owned())
+    }
+
     /// Closes the SSH session. Safe to call more than once.
     pub fn close(&mut self) {}
 }
