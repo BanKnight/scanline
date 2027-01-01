@@ -1881,6 +1881,7 @@ dependencies = [
  "portable-pty",
  "rsa",
  "russh",
+ "serde_json",
  "sha2",
  "tokio",
 ]

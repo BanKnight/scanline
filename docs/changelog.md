@@ -3,6 +3,13 @@
 > 项目变更 / 交付 / 规则进化的**唯一流水账**（倒序追加）。
 > 当前状态快照见 [STATUS.md](STATUS.md)；待办见 [gtd/next-actions.md](gtd/next-actions.md)；会话交接见 [handoff/current.md](handoff/current.md)。
 
+## 2027-01-01 — 🧩 特性 29（NSH Extensions 端到端对齐验证与配置契约）
+
+- **配置契约测试（`app/ext/scanline-native/tests/host_config.rs`、`Cargo.toml` dev-dependency `serde_json`）**：读取 `app/nsh.json` 断言 `extensions.api` 为 `MAJOR.MINOR`、`extensions.roots` 为非空 44 字符 base64 Ed25519 根公钥、`capabilities.fs.read/write` 非绝对路径/不含 `..` 且全部位于 `${dataDir}`、无自定义 `dataDir`（保证运行时 `data_dir/updates` 与 `updates_dir(support_dir, app_id)` 同名对齐）；随 `nsh test` 的 `cargo test` 运行 1 项。
+- **打包宿主端到端验证（临时产物，不入库）**：`nsh package --target linux --offline` 生成 `nsh-updater.json`（含 `id`/`version`/`build` 与 `extensions.api`/`roots`）；用 dev-only 占位根私钥（`/tmp/scanline-extroot/extroot.secret`）签发临时 release 证书与 `com.example.demoext` 扩展（`nsh publish --extension --app app`）。把扩展包放入打包资源 `nsh/assets/extensions/` 后以 `XDG_DATA_HOME=/tmp/scanline-e2e-data` 启动打包 runner（`xvfb-run`）：launcher 经 `updates::launch` → `extensions_to_run` 校验签名并安装到 `<dataDir>/updates/extensions/com.example.demoext/current.nshpkg`（信任楼层写入 `updates/trust/nsh-trust.json`），`Extensions.activate` 调用应用 `NshExtensionLoader` 注入的受限 API，扩展成功执行 `host.commands.register` 并在 `${dataDir}` 写入标记文件；再放置 build 2 的 `next.nshpkg` 重启，launcher 以 trial 运行并在健康后晋升 `current.nshpkg`（日志 `running extension ... on trial` → `build 2 is healthy: installed`）。据此确认默认 dataDir 下 `updates_dir(support_dir, app_id)` 与运行期安装目录一致、扩展 `${dataDir}` 能力上限校验通过。
+- **测试与门禁**：`nsh check` 通过、`nsh build` 通过（1.4 MB js / 4.2 MB bytecode / 38 assets）、`nsh test` **482 项（481 通过 + 0 失败 + 1 跳过 release 延迟基准）**（新增 Rust `host_config` 1 项；Rust `cargo test` 45 项 44 通过 + 1 跳过）；链接阶段再次遭遇已知共享缓存页缓存问题，只读 `posix_fadvise(POSIX_FADV_DONTNEED)` 驱逐后重试通过。
+- **限制**：端到端使用 dev-only 占位根密钥与临时 `/tmp` 扩展/数据目录，不提交私钥、扩展包或数据；打包 runner 的 GUI 安装按钮（经 `Picker` 选文件触发 `Extensions.install`）未在真实打包宿主中点击验证，由 NSH 引擎安装路径与 `ExtensionControl`/`NshExtensionLoader` 自动化测试覆盖；`nsh.json` 的 dev-only 扩展根公钥仍在发布前替换；第一方功能迁移与其余业务命名空间敏感写待后续。
+
 ## 2027-01-01 — 🧩 特性 29（插件包安装/升级/卸载入口）
 
 - **控制面（`app/kernel/extensionControl.ts`）**：`ExtensionControl.install(source: Uint8Array | ArrayBuffer | string)` 把签名包字节/暂存 id 路由到 `NshExtensionLoader.install` 并返回 `{id, ok, error}`；无 NSH loader 时返回拒绝结果而不抛错；与既有 mutator 一样在 `finally` 通知 `onChange` 刷新宿主。
