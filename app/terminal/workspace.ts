@@ -130,6 +130,12 @@ import type {
   HostTerminalWriteRequest,
 } from "../kernel/namespaces";
 import {
+  buildCompositionReport,
+  serializeCompositionReport,
+  type CompositionReportExtension,
+  type ProfileLayer,
+} from "../kernel/profile";
+import {
   readStatusSlots,
   runStatusItem,
   type PluginStatusItem,
@@ -4872,6 +4878,91 @@ export class TerminalWorkspace {
   /** Waits for queued plugin-setting writes (tests and shutdown). */
   async flushPluginSettings(): Promise<void> {
     await this.pluginSettingsSaveTail;
+  }
+
+  /**
+   * Profile layers derived from the live catalog: the base bundle lists every
+   * known owner (kernel owners plus the extension control catalog), the user
+   * bundle disables extensions the user turned off, and the workspace layer
+   * carries no overrides yet.
+   */
+  private compositionLayers(): ProfileLayer[] {
+    const statuses = this.extensionControl.list();
+    const base = new Set<string>();
+    for (const owner of this.plugins.kernel.owners()) base.add(owner.id);
+    for (const status of statuses) base.add(status.id);
+    const sortIds = (ids: Iterable<string>) =>
+      [...ids].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    return [
+      {
+        id: "base",
+        kind: "base",
+        label: "base",
+        extensions: sortIds(base).map((id) => ({ id, enabled: true })),
+      },
+      {
+        id: "user",
+        kind: "user",
+        label: "user",
+        extensions: sortIds(
+          statuses
+            .filter((status) => status.state === "disabled")
+            .map((status) => status.id),
+        ).map((id) => ({ id, enabled: false })),
+      },
+      { id: "workspace", kind: "workspace", label: "workspace", extensions: [] },
+    ];
+  }
+
+  private compositionExtensionStates(): CompositionReportExtension[] {
+    const statuses = this.extensionControl.list();
+    const rows: CompositionReportExtension[] = statuses.map((status) => ({
+      id: status.id,
+      source: status.source,
+      version: status.version,
+      trusted: status.trusted,
+      state: status.state,
+      ...(status.error === undefined ? {} : { error: status.error }),
+    }));
+    const seen = new Set(statuses.map((status) => status.id));
+    for (const owner of this.plugins.kernel.owners()) {
+      if (seen.has(owner.id)) continue;
+      rows.push({
+        id: owner.id,
+        source: "host",
+        version: "",
+        trusted: owner.trusted,
+        state: "running",
+      });
+    }
+    return rows;
+  }
+
+  /**
+   * Builds the bounded composition diagnostics report (ADR 0001 §4/§7):
+   * profile layers, resolved extension states, service providers, event
+   * subscribers, contributions, extension states and recent plugin errors.
+   * Only keys and metadata are included — never setting values, secrets,
+   * commands, output, endpoints or audit payloads.
+   */
+  compositionReport(now: number = Date.now()): string {
+    return serializeCompositionReport(
+      buildCompositionReport({
+        generatedAt: now,
+        layers: this.compositionLayers(),
+        kernel: this.plugins.kernel.snapshot(),
+        composition: this.plugins.composition.snapshot(),
+        diagnostics: this.plugins.kernel.diagnostics(),
+        extensions: this.compositionExtensionStates(),
+      }),
+    );
+  }
+
+  /** Copies the composition diagnostics report to the clipboard. */
+  exportCompositionDiagnostics(): boolean {
+    if (this.disposed) return false;
+    this.copyText(this.compositionReport());
+    return true;
   }
 
   /** Activates installed NSH extension packages once (idempotent). */

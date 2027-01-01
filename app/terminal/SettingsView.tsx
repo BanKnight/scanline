@@ -438,7 +438,7 @@ function SettingsGroupDetail(props: SettingsGroupDetailProps) {
         <SecurityGroup />
       </If>
       <If when={props.group() === "about"}>
-        <AboutGroup />
+        <AboutGroup workspace={workspace} />
       </If>
       <If when={props.group() === "config"}>
         <SettingGroup
@@ -2352,7 +2352,7 @@ function SecurityGroup() {
   );
 }
 
-function AboutGroup() {
+function AboutGroup(props: { workspace: TerminalWorkspace }) {
   const info = appInfo();
   const versionText = t("settings.aboutVersionBuild", {
     version: info.version ?? "0.0.0",
@@ -2361,6 +2361,13 @@ function AboutGroup() {
   const updateStatus = signal("");
   const updateBusy = signal(false);
   const actionStatus = signal("");
+  const exportComposition = () => {
+    actionStatus.set(
+      props.workspace.exportCompositionDiagnostics()
+        ? t("settings.exportCompositionDone")
+        : t("settings.exportCompositionFailed"),
+    );
+  };
   const checkUpdates = () => {
     updateStatus.set("");
     updateBusy.set(true);
@@ -2505,6 +2512,13 @@ function AboutGroup() {
           chevron
           testID="settings-about-open-config"
           onPress={openConfigDir}
+        />
+        <SettingButtonRow
+          label={t("settings.exportComposition")}
+          hint={t("settings.exportCompositionHint")}
+          icon="export"
+          testID="settings-about-export-composition"
+          onPress={exportComposition}
         />
         <SettingRow
           label={t("settings.exportLogsNote")}

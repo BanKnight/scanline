@@ -256,6 +256,41 @@ test("plugin, sync, security and about groups show honest states and actions", a
   expect(app.texts("id:settings-about-open-config-value").join("")).toContain(
     "scanline.toml",
   );
+
+  // The diagnostics group copies a bounded composition report to the clipboard.
+  await app.press("id:settings-about-export-composition");
+  await app.waitUntil(
+    () => (app.clipboard() ?? "").includes("scanline-composition-report"),
+    { timeout: 5000 },
+  );
+  expect(app.texts("id:settings-about-action-status").join("")).toBe(
+    "Composition report copied to clipboard",
+  );
+  const report = JSON.parse(app.clipboard() ?? "") as {
+    kind: string;
+    profile: {
+      layers: { id: string; kind: string; extensions: { id: string; enabled?: boolean }[] }[];
+    };
+    commands: { id: string; owner: string }[];
+    extensions: { id: string; source: string; state: string }[];
+  };
+  expect(report.kind).toBe("scanline-composition-report");
+  expect(report.profile.layers.map((layer) => layer.kind)).toEqual([
+    "base",
+    "user",
+    "workspace",
+  ]);
+  expect(
+    report.profile.layers[0]!.extensions.some(
+      (entry) => entry.id === "core" && entry.enabled === true,
+    ),
+  ).toBe(true);
+  expect(report.commands).toContainEqual({ id: "new-tab", owner: "core" });
+  expect(
+    report.extensions.some(
+      (entry) => entry.id === "core" && entry.state === "running",
+    ),
+  ).toBe(true);
 });
 
 test("mobile settings lists every group and edits through pushed details", async () => {

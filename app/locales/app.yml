@@ -3151,6 +3151,22 @@ settings.openConfigDirHint:
   en: Folder holding scanline.toml
   zh-CN: 存放 scanline.toml 的目录
 
+settings.exportComposition:
+  en: Copy composition report
+  zh-CN: 复制组合诊断报告
+
+settings.exportCompositionHint:
+  en: Profile layers, service providers, event subscribers and plugin errors; no setting values or command output
+  zh-CN: 包含 profile 分层、service 提供者、事件订阅者与插件错误；不含设置值与命令输出
+
+settings.exportCompositionDone:
+  en: Composition report copied to clipboard
+  zh-CN: 组合诊断报告已复制到剪贴板
+
+settings.exportCompositionFailed:
+  en: Could not build the composition report
+  zh-CN: 无法生成组合诊断报告
+
 settings.exportLogsNote:
   en: Exporting diagnostic logs (last 7 days, no command output) is not available in this build.
   zh-CN: 导出最近 7 天诊断日志（不含命令输出内容）在当前版本暂不可用。
