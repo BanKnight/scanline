@@ -14,7 +14,15 @@ import {
   type AuthorizationContext,
 } from "./authorization";
 import { KernelError } from "./registry";
-import { WRITE_UNSAFE_CHAR, hasWriteUnsafe } from "./safeChars";
+import {
+  clipTextEnd,
+  CONTROL_OR_INVISIBLE_BODY_SOURCE,
+  hasControlOrInvisible,
+  hasWriteUnsafe,
+  INVISIBLE_BODY_SOURCE,
+  UNICODE_SPACE_BODY_SOURCE,
+  WRITE_UNSAFE_CHAR,
+} from "./safeChars";
 
 export const NAMESPACE_LIMITS = {
   sessions: 32,
@@ -167,6 +175,8 @@ export interface HostAiExplainRequest {
   blockId: number;
   /** Optional task label shown in the confirmation overlay and audit detail. */
   task: string;
+  /** True when the task label was clipped to the 160-char bound. */
+  taskTruncated: boolean;
 }
 
 /**
@@ -293,11 +303,14 @@ export const EMPTY_NAMESPACE_PROVIDER: HostNamespaceProvider = {
 };
 
 const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
-const INVISIBLE =
-  /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2064\ufeff]/g;
-const HAS_INVISIBLE = new RegExp(INVISIBLE.source);
-const INVISIBLE_KEEP_LINES =
-  /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2064\ufeff]/g;
+// Shared character-safety set (kernel/safeChars): every value crossing into
+// extension code is cleaned with the same invisible/format ranges that gate
+// raw terminal writes and AI prompt payloads.
+const INVISIBLE = new RegExp(`[${CONTROL_OR_INVISIBLE_BODY_SOURCE}]`, "gu");
+const INVISIBLE_KEEP_LINES = new RegExp(
+  `[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f${INVISIBLE_BODY_SOURCE}]`,
+  "gu",
+);
 const BLOCK_STATES = new Set(["prompt", "command", "running", "done"]);
 const SESSION_STATES = new Set(["starting", "running", "exited", "failed"]);
 const RULE_SCOPES = new Set(["global", "terminal"]);
@@ -322,29 +335,56 @@ const MAX_COUNTER = 1_000_000_000;
 const WRITE_UNSAFE_ALL = new RegExp(WRITE_UNSAFE_CHAR.source, "gu");
 // Space separators in WRITE_UNSAFE_CHAR collapse to a plain space first so
 // cleaning keeps word boundaries (e.g. full-width spaces in CJK text).
-const UNICODE_SPACES =
-  /[\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]/g;
+const UNICODE_SPACES = new RegExp(`[${UNICODE_SPACE_BODY_SOURCE}]`, "g");
+const AUDIT_CONTROL_OR_INVISIBLE = new RegExp(
+  `[${CONTROL_OR_INVISIBLE_BODY_SOURCE}]`,
+  "gu",
+);
 
-function cleanLine(text: string, max: number): string {
-  return text
+function cleanLineBounded(
+  text: string,
+  max: number,
+): { text: string; truncated: boolean } {
+  const clean = text
     .replace(INVISIBLE, "")
     .replace(UNICODE_SPACES, " ")
     .replace(WRITE_UNSAFE_ALL, "")
     .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, max);
+    .trim();
+  if (clean.length <= max) return { text: clean, truncated: false };
+  return { text: clipTextEnd(clean, max), truncated: true };
+}
+
+function cleanLine(text: string, max: number): string {
+  return cleanLineBounded(text, max).text;
 }
 
 function cleanOutput(text: string, max: number): string {
-  return text.replace(INVISIBLE_KEEP_LINES, "").slice(0, max);
+  return clipTextEnd(
+    text
+      .replace(/\r\n|\r/g, "\n")
+      .replace(UNICODE_SPACES, " ")
+      .replace(INVISIBLE_KEEP_LINES, ""),
+    max,
+  );
+}
+
+/** Same audit-command canonicalization as the trust store (edge blanks kept, `…` marker). */
+function cleanAuditCommand(text: string, max: number): string {
+  const clean = text
+    .replace(AUDIT_CONTROL_OR_INVISIBLE, "")
+    .replace(UNICODE_SPACES, " ");
+  if (clean.length === 0) return "";
+  if (clean.length <= max) return clean;
+  return `${clipTextEnd(clean, Math.max(0, max - 1))}…`;
 }
 
 /** Strips invisible controls and collapses line breaks to spaces. */
 function cleanPattern(text: string, max: number): string {
-  return text
-    .replace(/\r\n|\r|\n/g, " ")
-    .replace(INVISIBLE, "")
-    .slice(0, max);
+  return clipTextEnd(
+    text.replace(/\r\n|\r|\n/g, " ").replace(INVISIBLE, ""),
+    max,
+  );
 }
 
 function clampInt(value: unknown, fallback: number, min: number, max: number): number {
@@ -603,7 +643,11 @@ export class NamespaceHost {
             : null,
       };
       if (typeof entry.command === "string") {
-        next.command = cleanLine(entry.command, NAMESPACE_LIMITS.auditCommandChars);
+        const command = cleanAuditCommand(
+          entry.command,
+          NAMESPACE_LIMITS.auditCommandChars,
+        );
+        if (command.length > 0) next.command = command;
       }
       if (typeof entry.decision === "string" && AUDIT_DECISIONS.has(entry.decision)) {
         next.decision = entry.decision;
@@ -763,7 +807,7 @@ export class NamespaceHost {
     if (
       trimmed.length === 0 ||
       trimmed.length > NAMESPACE_LIMITS.commandChars ||
-      HAS_INVISIBLE.test(trimmed)
+      hasControlOrInvisible(trimmed)
     ) {
       throw new KernelError(
         "ERR_KERNEL_INVALID",
@@ -887,15 +931,16 @@ export class NamespaceHost {
     this.require(owner, "ai.explain", `session:${sessionId}`, context);
     this.requireBlockId(blockId);
     const label = typeof task === "string"
-      ? cleanLine(task, NAMESPACE_LIMITS.detailChars)
-      : "";
+      ? cleanLineBounded(task, NAMESPACE_LIMITS.detailChars)
+      : { text: "", truncated: false };
     let outcome: unknown;
     try {
       outcome = this.provider.requestAiExplain?.({
         owner,
         sessionId,
         blockId,
-        task: label,
+        task: label.text,
+        taskTruncated: label.truncated,
       });
     } catch {
       outcome = undefined;
@@ -931,7 +976,8 @@ export class NamespaceHost {
     if (
       trimmed.length === 0 ||
       trimmed.length > NAMESPACE_LIMITS.patternChars ||
-      HAS_INVISIBLE.test(trimmed)
+      hasControlOrInvisible(trimmed) ||
+      hasWriteUnsafe(trimmed)
     ) {
       throw new KernelError(
         "ERR_KERNEL_INVALID",
@@ -980,7 +1026,7 @@ export class NamespaceHost {
       ruleId.length === 0 ||
       ruleId.length > NAMESPACE_LIMITS.idChars ||
       !SESSION_ID.test(ruleId) ||
-      HAS_INVISIBLE.test(ruleId)
+      hasControlOrInvisible(ruleId)
     ) {
       throw new KernelError(
         "ERR_KERNEL_INVALID",

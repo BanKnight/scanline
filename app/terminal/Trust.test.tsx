@@ -260,6 +260,41 @@ test("audit persistence validates events and keeps the newest bounded window", (
   const backLong = parseAudit(longText);
   expect(backLong.length).toBe(MAX_AUDIT_EVENTS);
   expect(backLong[0]!.command!.length).toBeLessThanOrEqual(512);
+  // A clipped audit command ends with an explicit marker, not a silent cut.
+  expect(backLong[0]!.command!.endsWith("…")).toBe(true);
+
+  // Audit commands keep edge and whitespace-only content (sanitized) so a
+  // replay matches what the user approved.
+  const spaced = parseAudit(
+    serializeAudit([
+      {
+        id: "e-sp",
+        at: 1,
+        kind: "approval",
+        blockId: null,
+        command: "  echo hi  ",
+      },
+      {
+        id: "e-ws",
+        at: 2,
+        kind: "approval",
+        blockId: null,
+        command: "   ",
+      },
+      {
+        id: "e-long",
+        at: 3,
+        kind: "approval",
+        blockId: null,
+        command: `echo ${"z".repeat(700)}`,
+      },
+    ]),
+  );
+  expect(spaced[0]!.command).toBe("  echo hi  ");
+  expect(spaced[1]!.command).toBe("   ");
+  expect(spaced[2]!.command!.length).toBe(512);
+  expect(spaced[2]!.command!.endsWith("…")).toBe(true);
+  expect(spaced[2]!.command!.startsWith("echo zzzz")).toBe(true);
 
   // Control and bidi characters are stripped from persisted audit strings.
   const dirty = parseAudit(

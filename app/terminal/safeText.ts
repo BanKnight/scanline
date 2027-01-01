@@ -2,60 +2,59 @@
 // commands and output come from in-band OSC 133 markers, so a program can
 // forge commands containing controls, bidi overrides or zero-width marks
 // that reorder or hide what the card/paste overlay appears to show.
-import { WRITE_UNSAFE_CHAR } from "../kernel/safeChars";
+import {
+  clipTextEnd,
+  INVISIBLE_BODY_SOURCE,
+  UNICODE_SPACE_BODY_SOURCE,
+  WRITE_UNSAFE_CHAR,
+} from "../kernel/safeChars";
+
+export { clipTextEnd };
 
 function range(start: number, end: number): string {
   return `${String.fromCodePoint(start)}-${String.fromCodePoint(end)}`;
 }
 
-// Arabic Letter Mark, bidi controls/isolates, line/paragraph separators,
-// zero-width marks, invisible operators/word joiner and BOM.
-const INVISIBLE_BODY =
-  String.fromCodePoint(0x061c) +
-  range(0x200b, 0x200f) +
-  range(0x2028, 0x202e) +
-  range(0x2060, 0x2064) +
-  range(0x2066, 0x2069) +
-  String.fromCodePoint(0xfeff);
-
+// The invisible/format set is shared with raw terminal writes so a prompt,
+// preview or pasted byte stream never keeps a mark the write gate rejects.
 function charset(keepTabAndLf: boolean): string {
   const ascii = keepTabAndLf
     ? `${range(0x00, 0x08)}${range(0x0b, 0x1f)}`
     : range(0x00, 0x1f);
-  return "[" + ascii + range(0x7f, 0x9f) + INVISIBLE_BODY + "]";
+  return "[" + ascii + range(0x7f, 0x9f) + INVISIBLE_BODY_SOURCE + "]";
 }
 
 const TAB = new RegExp(String.fromCodePoint(0x09), "g");
+// Lookalike blank separators normalize to an ASCII space for display and
+// prompt text so a hidden U+00A0/U+3000 never masquerades as a real space.
+const LOOKALIKE_SPACES = new RegExp(`[${UNICODE_SPACE_BODY_SOURCE}]`, "g");
 // Multi-line display keeps tab (0x09) and LF (0x0a); everything else in these
 // ranges is a control, bidi override/isolate/line separator, zero-width mark
 // or BOM.
-const UNSAFE_MULTILINE = new RegExp(charset(true), "g");
+const UNSAFE_MULTILINE = new RegExp(charset(true), "gu");
 // One display line: strip tab too (callers replace it with a space first).
-const UNSAFE_INLINE = new RegExp(charset(false), "g");
-// Everything unsafe for a single-line rerun, including tab and line breaks.
-const UNSAFE_RERUN = new RegExp(charset(false));
+const UNSAFE_INLINE = new RegExp(charset(false), "gu");
+// Everything unsafe for a single-line rerun, including tab, line breaks,
+// invisible marks and lookalike blanks (the preview normalizes blanks, so a
+// rerun must not send a visually different byte sequence).
+const UNSAFE_RERUN = new RegExp(
+  `${charset(false)}|${WRITE_UNSAFE_CHAR.source}`,
+  "u",
+);
 // Invisible formatting marks only (no C0/C1 controls), for paste encoding:
 // preview strips them, so the bytes sent must not keep them either.
-const INVISIBLE_SOURCE = `[${INVISIBLE_BODY}]`;
-const INVISIBLE = new RegExp(INVISIBLE_SOURCE, "g");
-const HAS_INVISIBLE = new RegExp(INVISIBLE_SOURCE);
+const INVISIBLE_SOURCE = `[${INVISIBLE_BODY_SOURCE}]`;
+const INVISIBLE = new RegExp(INVISIBLE_SOURCE, "gu");
+const HAS_INVISIBLE = new RegExp(INVISIBLE_SOURCE, "u");
 
-/** Removes bidi overrides/isolates/separators, zero-width marks and BOM. */
-export function stripInvisibleMarks(text: string): string {
-  return HAS_INVISIBLE.test(text) ? text.replace(INVISIBLE, "") : text;
+/** Replaces lookalike blank separators (NBSP, ideographic space, …) with ASCII space. */
+export function normalizeLookalikeSpaces(text: string): string {
+  return text.replace(LOOKALIKE_SPACES, " ");
 }
 
-/**
- * Truncates display text to at most `end` UTF-16 code units without leaving a
- * dangling high surrogate (which would render as a replacement glyph).
- */
-export function clipTextEnd(text: string, end: number): string {
-  let limit = Math.max(0, Math.min(Math.trunc(end), text.length));
-  if (limit > 0) {
-    const code = text.charCodeAt(limit - 1);
-    if (code >= 0xd800 && code <= 0xdbff) limit -= 1;
-  }
-  return text.slice(0, limit);
+/** Removes invisible formatting marks (no C0/C1 controls or lookalike spaces). */
+export function stripInvisibleMarks(text: string): string {
+  return HAS_INVISIBLE.test(text) ? text.replace(INVISIBLE, "") : text;
 }
 
 /** Clips a display slice without cutting a surrogate pair at either edge. */
@@ -73,19 +72,24 @@ export function clipTextRange(text: string, start: number, end: number): string 
   return text.slice(from, to);
 }
 
-/** Sanitizes one display line: tabs become spaces, unsafe controls/marks are dropped. */
+/** Sanitizes one display line: tabs and lookalike blanks become spaces, controls/marks are dropped. */
 export function sanitizeInlineText(text: string): string {
-  return text.replace(TAB, " ").replace(UNSAFE_INLINE, "");
+  return text
+    .replace(TAB, " ")
+    .replace(LOOKALIKE_SPACES, " ")
+    .replace(UNSAFE_INLINE, "");
 }
 
 /**
  * Sanitizes block text shown on multiple lines: normalizes CRLF/CR to LF,
- * keeps LF and tab, and strips C0/C1 (other than tab/LF), bidi and
- * zero-width controls plus BOM.
+ * replaces lookalike blank separators with ASCII spaces, keeps LF and tab,
+ * and strips C0/C1 (other than tab/LF), bidi and zero-width controls plus
+ * BOM.
  */
 export function sanitizeMultilineText(text: string): string {
   return text
     .replace(/\r\n|\r/g, "\n")
+    .replace(LOOKALIKE_SPACES, " ")
     .replace(UNSAFE_MULTILINE, "");
 }
 

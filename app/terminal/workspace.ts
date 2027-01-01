@@ -14,6 +14,7 @@ import {
   buildExplainMessages,
   buildGhostMessages,
   explainBlockPreview,
+  explainTaskInfo,
   extractCommandCandidate,
   MAX_GHOST_PREFIX_CHARS,
 } from "../ai/prompts";
@@ -57,7 +58,12 @@ import {
   type AgentId,
   type ProgramStatus,
 } from "./agent";
-import type { BlockAiExplain, BlockApproval, CommandBlock } from "./blocks";
+import {
+  MAX_AI_EXPLAIN_CHARS,
+  type BlockAiExplain,
+  type BlockApproval,
+  type CommandBlock,
+} from "./blocks";
 import { BUILTIN_COMMANDS } from "./commands";
 import { CORE_CRT_THEME_DEFS } from "./crt";
 import {
@@ -167,6 +173,7 @@ import {
   allowlistPatternForCommand,
   analyzeCommand,
   boundAuditEvent,
+  clipAuditCommand,
   isIrreversibleImpact,
   isWideMatchPattern,
   matchTrustRule,
@@ -383,6 +390,8 @@ export interface AiExplainRequest {
   /** True when the command or output preview was clipped for the prompt. */
   commandTruncated: boolean;
   outputTruncated: boolean;
+  /** True when the task hint was clipped to the 160-char bound. */
+  taskTruncated: boolean;
   /** Set when approving failed (block/session left or AI request failed). */
   error?: "unavailable";
   /** Localized AI error message (code-mapped, never raw provider text). */
@@ -3824,12 +3833,13 @@ export class TerminalWorkspace {
     const now = Date.now();
     const detail =
       request.task.length > 0 ? request.task : request.sessionLabel;
+    const auditCommand = clipAuditCommand(request.command);
     if (decision === "deny") {
       this.aiExplainRequest.set(null);
       this.recordAudit({
         kind: "deny",
         blockId: request.blockId,
-        command: request.command,
+        command: auditCommand,
         decision: "deny",
         source: "plugin",
         actor: request.actor,
@@ -3842,7 +3852,12 @@ export class TerminalWorkspace {
     const session = this.sessions.get(request.sessionId);
     const panelId = this.panelForSession(request.sessionId);
     const layout = this.layout();
-    const block = session?.blockById(request.blockId) ?? null;
+    // Request the block inside this session, not the workspace-wide first
+    // match: block ids restart at 1 per session.
+    const block =
+      session === undefined || session.id !== request.sessionId
+        ? null
+        : session.blockById(request.blockId);
     if (
       session === undefined ||
       panelId === null ||
@@ -3869,10 +3884,30 @@ export class TerminalWorkspace {
         aiErrorMessage(details.code, details.status),
       );
     }
+    // The overlay showed the provider scope when the request opened; if the
+    // configuration changed meanwhile (e.g. local -> remote), require the user
+    // to dismiss and confirm again instead of sending under new settings.
+    if (
+      aiProviderName(resolved.provider) !== request.provider ||
+      isLocalAiConfig(ai) !== request.local
+    ) {
+      return this.failAiExplain(
+        request,
+        undefined,
+        t("aiExplain.configChanged"),
+      );
+    }
+    let messages: ReturnType<typeof buildExplainMessages>;
+    try {
+      messages = buildExplainMessages(block, this.aiLocale, request.task);
+    } catch {
+      // Never leave the overlay stuck in a loading state without a request.
+      return this.failAiExplain(request, undefined, aiErrorMessage("invalid-response"));
+    }
     this.recordAudit({
       kind: "approval",
       blockId: request.blockId,
-      command: request.command,
+      command: auditCommand,
       decision: "allow",
       source: "plugin",
       actor: request.actor,
@@ -3890,7 +3925,7 @@ export class TerminalWorkspace {
       provider: aiProviderName(resolved.provider),
       local: isLocalAiConfig(ai),
     });
-    void chatComplete(ai, buildExplainMessages(block, this.aiLocale, request.task), {
+    void chatComplete(ai, messages, {
       signal: controller.signal,
       fetchImpl: this.aiFetch,
       env: this.aiEnv,
@@ -3900,8 +3935,23 @@ export class TerminalWorkspace {
         if (active) this.aiCall = null;
         if (!active || this.disposed) return;
         this.aiExplainPhase = "idle";
+        const text = clipTextEnd(
+          sanitizeMultilineText(result.text).trim(),
+          MAX_AI_EXPLAIN_CHARS,
+        );
+        if (text.length === 0) {
+          const current = this.aiExplainRequest();
+          if (current !== null) {
+            this.aiExplainRequest.set({
+              ...current,
+              loading: false,
+              errorText: aiErrorMessage("invalid-response"),
+              retryable: true,
+            });
+          }
+          return;
+        }
         this.aiExplainRequest.set(null);
-        const text = sanitizeMultilineText(result.text);
         this.recordAiExplain(
           request.panelId,
           request.blockId,
@@ -5284,7 +5334,7 @@ export class TerminalWorkspace {
       blockId: request.blockId,
       sessionLabel: session.title().trim() || "terminal",
       command:
-        clipTextEnd(sanitizeInlineText(block.command), 512) ||
+        clipAuditCommand(sanitizeInlineText(block.command)) ||
         `#${request.blockId}`,
       actor: pluginActor(request.owner),
       task: request.task,
@@ -5314,7 +5364,9 @@ export class TerminalWorkspace {
       return "refused";
     }
     const session = this.sessions.get(request.sessionId);
-    if (session === undefined) return "refused";
+    if (session === undefined || session.id !== request.sessionId) {
+      return "refused";
+    }
     const block = session.blockById(request.blockId);
     if (block === null || block.state !== "done") return "refused";
     const panelId = this.panelForSession(request.sessionId);
@@ -5322,17 +5374,24 @@ export class TerminalWorkspace {
     if (this.agentRadarOpen()) this.agentRadarOpen.set(false);
     this.resetGhost();
     const preview = explainBlockPreview(block);
+    const task = explainTaskInfo(request.task);
     this.aiExplainRequest.set({
       sessionId: request.sessionId,
       panelId,
       blockId: request.blockId,
-      sessionLabel: session.title().trim() || "terminal",
-      command: sanitizeInlineText(preview.command),
-      output: sanitizeMultilineText(preview.output),
+      sessionLabel: sanitizeInlineText(session.title().trim()) || "terminal",
+      // `explainBlockPreview` is already sanitized (inline command, multiline
+      // output) and clipped to the prompt limits; store it verbatim so the
+      // overlay and the provider payload stay byte-for-byte equal. The audit
+      // command reuses the same sanitized source, keeps edge whitespace and
+      // marks clipping past the 512-char audit bound.
+      command: preview.command,
+      output: preview.output,
       commandTruncated: preview.commandTruncated,
       outputTruncated: preview.outputTruncated,
       actor: pluginActor(request.owner),
-      task: request.task,
+      task: task.text,
+      taskTruncated: request.taskTruncated || task.truncated,
       requestedAt: Date.now(),
       provider: aiProviderName(resolved.provider),
       local: isLocalAiConfig(ai),

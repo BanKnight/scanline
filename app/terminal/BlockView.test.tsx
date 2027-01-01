@@ -90,6 +90,18 @@ test("block display helpers bound huge untrusted text", () => {
   expect(clipped.length).toBe(6);
   const preview = blockOutputPreview(emoji, 1, 1);
   expect(preview.includes(String.fromCharCode(0xd83d))).toBe(false);
+  // A surrogate pair straddling the 64KiB scan boundary is skipped instead of
+  // leaving an orphaned high surrogate in the preview.
+  const boundary = blockOutputPreview(
+    `${"a".repeat(64 * 1024 - 1)}${emoji}b`,
+    2,
+    240,
+  );
+  const high = String.fromCharCode(0xd83d);
+  expect(boundary.includes(high)).toBe(false);
+  expect(boundary.endsWith("…")).toBe(true);
+  // Lookalike spaces and CR normalize the same way as sanitizeMultilineText.
+  expect(blockOutputPreview(`a\u00a0b\u3000c\r\nd`)).toBe("a b c\nd");
 });
 
 test("block dot, duration and failure helpers follow block state", () => {

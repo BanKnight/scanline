@@ -257,7 +257,10 @@ test("block delete request clips long commands and falls back to the block id", 
     const longRequest = workspace.blockDeleteRequest();
     expect(longRequest?.command.length).toBe(512);
     expect(longRequest?.command.startsWith("echo aaaa")).toBe(true);
+    expect(longRequest?.command.endsWith("…")).toBe(true);
     expect(workspace.resolveBlockDelete("deny")).toBe(true);
+    const longDenied = workspace.auditEvents().at(-1)!;
+    expect(longDenied.command).toBe(longRequest?.command);
 
     const empty = await seedDoneBlock(workspace, "");
     expect(empty.command).toBe("");

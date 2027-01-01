@@ -1,5 +1,6 @@
 import {
   clipTextEnd,
+  normalizeLookalikeSpaces,
   sanitizeInlineText,
   stripInvisibleMarks,
 } from "./safeText";
@@ -283,9 +284,9 @@ function stripPasteMarkers(body: string): string {
  * paste path: line breaks become Enter (`\r`), pasted bracketed-paste
  * markers are dropped so clipboard content cannot end the paste early,
  * stray control characters (ESC, Ctrl-C, DEL, C1) are dropped so an
- * unbracketed paste cannot execute hidden keys, and invisible bidi/zero-width
- * marks are dropped so the sent bytes match the sanitized confirmation
- * preview.
+ * unbracketed paste cannot execute hidden keys, invisible bidi/zero-width
+ * marks are dropped and lookalike blanks normalize to spaces so the sent
+ * bytes match the sanitized confirmation preview.
  */
 export function encodePaste(text: string, bracketed: boolean): string {
   // Match the original sequential behavior: line breaks are normalized
@@ -302,7 +303,7 @@ export function encodePaste(text: string, bracketed: boolean): string {
   const filtered = HAS_DROPPED_CONTROLS.test(body)
     ? body.replace(DROPPED_CONTROLS, "")
     : body;
-  const clean = stripInvisibleMarks(filtered);
+  const clean = normalizeLookalikeSpaces(stripInvisibleMarks(filtered));
   return bracketed ? PASTE_START + clean + PASTE_END : clean;
 }
 

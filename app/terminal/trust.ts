@@ -10,6 +10,12 @@
 // `TrustStore` (private 0700/0600 atomic files); everything read back is
 // treated as untrusted input and re-validated.
 
+import {
+  clipTextEnd,
+  CONTROL_OR_INVISIBLE_CHAR,
+  UNICODE_SPACE_CHAR,
+} from "../kernel/safeChars";
+
 export type TrustScope = "global" | "terminal";
 export type TrustOrigin = "approval" | "manual";
 export type ApprovalDecision = "allow" | "allowlist" | "deny";
@@ -77,8 +83,7 @@ export type RulePatternCheck =
   | { ok: true }
   | { ok: false; error: RulePatternError };
 
-const CONTROL_OR_INVISIBLE =
-  /[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/;
+const CONTROL_OR_INVISIBLE = CONTROL_OR_INVISIBLE_CHAR;
 
 /**
  * Heuristic guard against catastrophic backtracking (ReDoS) in user-supplied
@@ -214,7 +219,12 @@ function hasNestedQuantifier(pattern: string): boolean {
 function patternProblem(pattern: string): RulePatternError | null {
   if (pattern.length === 0) return "empty";
   if (pattern.length > MAX_RULE_PATTERN_CHARS) return "too-long";
-  if (CONTROL_OR_INVISIBLE.test(pattern)) return "unsafe";
+  if (
+    CONTROL_OR_INVISIBLE.test(pattern) ||
+    UNICODE_SPACE_CHAR.test(pattern)
+  ) {
+    return "unsafe";
+  }
   if (hasNestedQuantifier(pattern)) return "unsafe";
   return null;
 }
@@ -444,8 +454,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 const CONTROL_OR_INVISIBLE_ALL = new RegExp(
   CONTROL_OR_INVISIBLE.source,
-  "g",
+  "gu",
 );
+const UNICODE_SPACE_ALL = new RegExp(UNICODE_SPACE_CHAR.source, "gu");
 
 function boundedString(
   value: unknown,
@@ -454,7 +465,34 @@ function boundedString(
   if (typeof value !== "string") return undefined;
   const trimmed = value.replace(CONTROL_OR_INVISIBLE_ALL, "").trim();
   if (trimmed.length === 0) return undefined;
-  return trimmed.length > max ? trimmed.slice(0, max) : trimmed;
+  return trimmed.length > max ? clipTextEnd(trimmed, max) : trimmed;
+}
+
+/**
+ * Bounds an audit `command` without trimming: leading/trailing or
+ * whitespace-only commands are preserved verbatim so the audit trail matches
+ * what the user approved, and clipping past `max` appends an explicit `…`
+ * marker within the same bound instead of silently dropping bytes.
+ */
+function boundedAuditCommand(
+  value: unknown,
+  max: number = MAX_AUDIT_COMMAND_CHARS,
+): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const clean = value
+    .replace(CONTROL_OR_INVISIBLE_ALL, "")
+    .replace(UNICODE_SPACE_ALL, " ");
+  if (clean.length === 0) return undefined;
+  if (clean.length <= max) return clean;
+  return `${clipTextEnd(clean, Math.max(0, max - 1))}…`;
+}
+
+/** Canonical bounded audit command string (empty when unavailable). */
+export function clipAuditCommand(
+  text: string,
+  max: number = MAX_AUDIT_COMMAND_CHARS,
+): string {
+  return boundedAuditCommand(text, max) ?? "";
 }
 
 /** Validates one parsed rule; returns null for anything malformed. */
@@ -570,7 +608,7 @@ export function parseAuditEvent(value: unknown): AuditEvent | null {
         : undefined;
   if (blockId === undefined) return null;
   const event: AuditEvent = { id, at: Math.trunc(value.at), kind, blockId };
-  const command = boundedString(value.command, MAX_AUDIT_COMMAND_CHARS);
+  const command = boundedAuditCommand(value.command);
   if (command !== undefined) event.command = command;
   const decision = value.decision;
   if (
@@ -655,7 +693,9 @@ export function parseAudit(text: string | null): AuditEvent[] {
  */
 export function boundAuditEvent(event: AuditEvent): AuditEvent {
   const bounded: AuditEvent = {
-    id: boundedString(event.id, MAX_RULE_ID_CHARS) ?? event.id.slice(0, MAX_RULE_ID_CHARS),
+    id:
+      boundedString(event.id, MAX_RULE_ID_CHARS) ??
+      clipTextEnd(event.id, MAX_RULE_ID_CHARS),
     at: Math.max(0, Math.trunc(event.at)),
     kind: event.kind,
     blockId:
@@ -663,7 +703,7 @@ export function boundAuditEvent(event: AuditEvent): AuditEvent {
         ? Math.trunc(event.blockId)
         : null,
   };
-  const command = boundedString(event.command, MAX_AUDIT_COMMAND_CHARS);
+  const command = boundedAuditCommand(event.command);
   if (command !== undefined) bounded.command = command;
   if (event.decision !== undefined) bounded.decision = event.decision;
   if (event.source !== undefined) bounded.source = event.source;

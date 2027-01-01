@@ -2,6 +2,10 @@
 // `.block` / `.blk-h` / `.blk-cmd` / `.blk-out`). Kept free of signals and
 // NSH imports so they can be unit tested directly.
 
+import {
+  isInvisibleCodePoint,
+  isUnicodeSpaceCodePoint,
+} from "../kernel/safeChars";
 import type { CommandBlock, BlockState } from "./blocks";
 import {
   clipTextEnd,
@@ -25,10 +29,7 @@ function isUnsafeMultilineCode(code: number): boolean {
   return (
     code <= 0x1f ||
     (code >= 0x7f && code <= 0x9f) ||
-    (code >= 0x200b && code <= 0x200f) ||
-    (code >= 0x2028 && code <= 0x202e) ||
-    (code >= 0x2066 && code <= 0x2069) ||
-    code === 0xfeff
+    isInvisibleCodePoint(code)
   );
 }
 
@@ -36,15 +37,8 @@ function isSpaceCode(code: number): boolean {
   return (
     code === 0x20 ||
     (code >= 0x09 && code <= 0x0d) ||
-    code === 0xa0 ||
-    code === 0x1680 ||
-    (code >= 0x2000 && code <= 0x200a) ||
-    code === 0x2028 ||
-    code === 0x2029 ||
-    code === 0x202f ||
-    code === 0x205f ||
-    code === 0x3000 ||
-    code === 0xfeff
+    isUnicodeSpaceCodePoint(code) ||
+    isInvisibleCodePoint(code)
   );
 }
 
@@ -156,13 +150,16 @@ export function blockOutputPreview(
   let lines = 1;
   let i = 0;
   while (i < limit) {
-    const code = output.charCodeAt(i);
+    const code = output.codePointAt(i) ?? 0;
+    const charLength = code > 0xffff ? 2 : 1;
+    // A surrogate pair straddling the scan boundary is skipped rather than
+    // sliced into an orphaned high surrogate.
+    if (charLength === 2 && i + charLength > limit) break;
     if (code === 0x0d && i + 1 < limit && output.charCodeAt(i + 1) === 0x0a) {
       // CRLF -> one line break.
       i += 1;
     }
-    const isBreak =
-      code === 0x0a || code === 0x0d;
+    const isBreak = code === 0x0a || code === 0x0d;
     if (isBreak) {
       if (lines >= maxLines) return `${parts.join("")}…`;
       if (used + 1 > maxChars) {
@@ -177,17 +174,27 @@ export function blockOutputPreview(
       i += 1;
       continue;
     }
-    if (code === 0x09 || !isUnsafeMultilineCode(code)) {
-      if (used + 1 > maxChars) {
+    // Tabs stay for alignment; lookalike blanks become ASCII spaces (same as
+    // `sanitizeMultilineText`) and controls/invisible marks are dropped.
+    const shown =
+      code === 0x09
+        ? "\t"
+        : isUnicodeSpaceCodePoint(code)
+          ? " "
+          : isUnsafeMultilineCode(code)
+            ? ""
+            : output.slice(i, i + charLength);
+    if (shown.length > 0) {
+      if (used + shown.length > maxChars) {
         const out = parts.join("");
         return maxChars > 1
           ? `${clipTextEnd(out, maxChars - 1)}…`
           : clipTextEnd(out, maxChars);
       }
-      parts.push(output[i]!);
-      used += 1;
+      parts.push(shown);
+      used += shown.length;
     }
-    i += 1;
+    i += charLength;
   }
   const text = parts.join("");
   return output.length > limit ? `${clipTextEnd(text, text.length)}…` : text;

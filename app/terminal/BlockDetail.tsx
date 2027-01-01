@@ -174,6 +174,8 @@ export function BlockDetail(props: BlockDetailProps) {
   });
   const aiConfig = computed(() => config().ai);
   const aiUnconfigured = computed(() => aiConfig().provider === null);
+  const aiDisabled = computed(() => !aiConfig().explain);
+  const aiUnavailable = computed(() => aiUnconfigured() || aiDisabled());
 
   const aiLoading = signal(false);
   const aiErrorCode = signal("");
@@ -196,7 +198,8 @@ export function BlockDetail(props: BlockDetailProps) {
       aiLoading() ||
       currentTarget === null ||
       current === null ||
-      ai.provider === null
+      ai.provider === null ||
+      !ai.explain
     ) {
       return;
     }
@@ -594,7 +597,7 @@ export function BlockDetail(props: BlockDetailProps) {
                 compactTouch
                 variant="ghost"
                 busy={aiLoading()}
-                disabled={aiUnconfigured()}
+                disabled={aiUnavailable()}
                 testID="block-detail-ai-regenerate"
                 onPress={startExplain}
               />
@@ -603,18 +606,22 @@ export function BlockDetail(props: BlockDetailProps) {
               when={aiExplain() !== null}
               else={
                 <If
-                  when={!aiUnconfigured()}
+                  when={!aiUnavailable()}
                   else={
                     <View
                       class="flex-col gap-1 rounded-(--r-input) border border-sep bg-card px-3.5 py-3"
                       testID="block-detail-ai-hint"
                     >
                       <Text class="text-(length:--text-caption) text-ink-2">
-                        {t("blocks.aiUnavailable")}
+                        {aiDisabled()
+                          ? t("aiExplain.disabled")
+                          : t("blocks.aiUnavailable")}
                       </Text>
-                      <Text class="text-(length:--text-micro) text-ink-3">
-                        {t("ai.guideHint")}
-                      </Text>
+                      <If when={!aiDisabled()}>
+                        <Text class="text-(length:--text-micro) text-ink-3">
+                          {t("ai.guideHint")}
+                        </Text>
+                      </If>
                     </View>
                   }
                 >

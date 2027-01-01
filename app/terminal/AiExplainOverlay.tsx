@@ -3,7 +3,7 @@ import { t } from "nsh/i18n";
 
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
-import { sanitizeInlineText, sanitizeMultilineText } from "./safeText";
+import { sanitizeInlineText } from "./safeText";
 import type { AiExplainRequest, TerminalWorkspace } from "./workspace";
 
 export interface AiExplainOverlayProps {
@@ -40,15 +40,18 @@ export function AiExplainOverlay(props: AiExplainOverlayProps) {
       block: String(current.blockId),
     });
   });
+  // `request.command` / `request.output` are already sanitized and clipped by
+  // the shared prompt payload (`explainBlockPreview`) exactly as they will be
+  // sent to the provider; keep them verbatim so the preview equals the body.
   const command = computed(() => {
     const current = request();
     if (current === null) return "";
-    return sanitizeInlineText(current.command) || `#${current.blockId}`;
+    return current.command || `#${current.blockId}`;
   });
   const output = computed(() => {
     const current = request();
     if (current === null) return "";
-    return sanitizeMultilineText(current.output);
+    return current.output;
   });
   const truncated = computed(() => {
     const current = request();
@@ -57,6 +60,7 @@ export function AiExplainOverlay(props: AiExplainOverlayProps) {
       (current.commandTruncated || current.outputTruncated)
     );
   });
+  const taskTruncated = computed(() => request()?.taskTruncated === true);
   const taskLine = computed(() => {
     const current = request();
     if (current === null || current.task.length === 0) return "";
@@ -84,6 +88,12 @@ export function AiExplainOverlay(props: AiExplainOverlayProps) {
     if (current.error === "unavailable") return t("aiExplain.unavailable");
     return current.errorText ?? "";
   });
+  // Non-retryable failures (block gone, AI explain disabled, provider
+  // configuration invalid) cannot succeed by approving again, so keep the
+  // button disabled; retryable provider errors stay enabled and say Retry.
+  const approveDisabled = computed(
+    () => unavailable() || (errorMessage() !== "" && !retryable()),
+  );
 
   keymap.bind("escape", () => workspace.dismissAiExplain(), {
     when: "always",
@@ -211,6 +221,13 @@ export function AiExplainOverlay(props: AiExplainOverlayProps) {
             </Text>
           </View>
         </If>
+        <If when={taskTruncated()}>
+          <View class="px-4 pb-2" testID="ai-explain-task-truncated">
+            <Text class="text-(length:--text-caption) text-ink-2">
+              {t("aiExplain.taskTruncated")}
+            </Text>
+          </View>
+        </If>
         <If when={loading()}>
           <View
             role="status"
@@ -253,7 +270,7 @@ export function AiExplainOverlay(props: AiExplainOverlayProps) {
               variant="success"
               compactTouch
               busy={loading()}
-              disabled={unavailable()}
+              disabled={approveDisabled()}
               testID="ai-explain-approve"
               onPress={() => workspace.resolveAiExplain("allow")}
             />

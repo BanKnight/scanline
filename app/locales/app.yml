@@ -824,6 +824,10 @@ aiExplain.truncated:
   en: Preview clipped for the prompt; the rest of the block is not sent.
   zh-CN: 预览已按提示词上限截断；块的其余内容不会发送。
 
+aiExplain.taskTruncated:
+  en: Task hint clipped to its length limit.
+  zh-CN: 任务说明已按长度上限截断。
+
 aiExplain.retry:
   en: Retry
   zh-CN: 重试
@@ -863,6 +867,10 @@ aiExplain.unavailable:
 aiExplain.disabled:
   en: AI explanation is turned off in settings; nothing was sent to AI.
   zh-CN: AI 解释已在设置中关闭；未向 AI 发送任何内容。
+
+aiExplain.configChanged:
+  en: AI settings changed while waiting; deny and request again so the new provider and scope can be reviewed.
+  zh-CN: 等待确认期间 AI 设置已变更；请拒绝并重新发起请求，以重新确认新的提供方与范围。
 
 aiExplain.cancel:
   en: Cancel request
@@ -1037,8 +1045,8 @@ rules.errorTooLong:
   zh-CN: 命令模式过长。
 
 rules.errorUnsafe:
-  en: The pattern contains invisible or control characters.
-  zh-CN: 命令模式包含不可见或控制字符。
+  en: The pattern contains invisible, control or lookalike space characters.
+  zh-CN: 命令模式包含不可见、控制或仿冒空格字符。
 
 rules.errorInvalid:
   en: Invalid regular expression.

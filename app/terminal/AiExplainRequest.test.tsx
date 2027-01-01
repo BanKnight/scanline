@@ -536,14 +536,162 @@ test("cancelling an in-flight AI explain aborts silently and panel close denies 
   }
 });
 
+test("disposing a workspace aborts an in-flight AI explain and clears a pending request without auditing", async () => {
+  let aborted = false;
+  const inFlight = pluginWorkspace({
+    aiEnv: {},
+    aiFetch: (_input, init) => {
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => {
+          aborted = true;
+          reject(new DOMException("Aborted", "AbortError"));
+        });
+      });
+    },
+  });
+  const block = await seedDoneBlock(inFlight, "echo DISPOSE");
+  expect(
+    inFlight.plugins.api.ai.explain("demo", "s1", block.id, "dispose"),
+  ).toBe("pending");
+  expect(inFlight.resolveAiExplain("allow")).toBe(true);
+  await waitFor(() => inFlight.aiExplainRequest()?.loading === true);
+  const auditBeforeDispose = inFlight.auditEvents().length;
+  inFlight.dispose();
+  expect(aborted).toBe(true);
+  expect(inFlight.aiExplainRequest()).toBeNull();
+  expect(inFlight.hasGlobalApproval()).toBe(false);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(inFlight.auditEvents().length).toBe(auditBeforeDispose);
+  // Calls after dispose are refused and never touch the provider again.
+  expect(inFlight.resolveAiExplain("allow")).toBe(false);
+
+  // A pending (unapproved) request is dropped without a deny audit on dispose.
+  const pendingWorkspace = pluginWorkspace({ aiEnv: {}, aiFetch: () => {
+    throw new Error("provider must not be called");
+  } });
+  try {
+    const pendingBlock = await seedDoneBlock(pendingWorkspace, "echo PENDING");
+    expect(
+      pendingWorkspace.plugins.api.ai.explain("demo", "s1", pendingBlock.id),
+    ).toBe("pending");
+    expect(pendingWorkspace.auditEvents().length).toBe(0);
+    pendingWorkspace.dispose();
+    expect(pendingWorkspace.aiExplainRequest()).toBeNull();
+    expect(pendingWorkspace.auditEvents().length).toBe(0);
+  } finally {
+    pendingWorkspace.dispose();
+  }
+});
+
+test("closing a panel with a pending AI explain request records a deny audit and skips the provider", async () => {
+  let calls = 0;
+  const workspace = pluginWorkspace({
+    aiEnv: {},
+    aiFetch: () => {
+      calls += 1;
+      return Promise.resolve(new Response(JSON.stringify({})));
+    },
+  });
+  try {
+    const block = await seedDoneBlock(workspace, "echo CLOSE_PENDING");
+    expect(
+      workspace.plugins.api.ai.explain("demo", "s1", block.id, "pending close"),
+    ).toBe("pending");
+    expect(workspace.aiExplainRequest()).not.toBeNull();
+    expect(workspace.auditEvents().length).toBe(0);
+    workspace.handlePanelRemove("terminal");
+    expect(workspace.aiExplainRequest()).toBeNull();
+    expect(workspace.hasGlobalApproval()).toBe(false);
+    expect(calls).toBe(0);
+    const denied = workspace.auditEvents().at(-1)!;
+    expect(denied.kind).toBe("deny");
+    expect(denied.blockId).toBe(block.id);
+    expect(denied.command).toBe("echo CLOSE_PENDING");
+    expect(denied.decision).toBe("deny");
+    expect(denied.source).toBe("plugin");
+    expect(denied.actor).toBe("plugin:demo");
+    expect(denied.detail).toBe("pending close");
+  } finally {
+    workspace.dispose();
+  }
+});
+
+test("provider responses are sanitized and default-looking output stays retryable", async () => {
+  let reply = "";
+  const workspace = pluginWorkspace({
+    aiEnv: {},
+    aiFetch: () =>
+      Promise.resolve(
+        new Response(JSON.stringify(ollamaBody(reply)), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      ),
+  });
+  try {
+    const api = workspace.plugins.api;
+    const block = await seedDoneBlock(workspace, "echo RESPONSE");
+    const bidi = String.fromCodePoint(0x202e);
+    const zeroWidth = String.fromCodePoint(0x200b);
+    const tag = String.fromCodePoint(0xe0041);
+    const nbsp = String.fromCodePoint(0x00a0);
+    const softHyphen = String.fromCodePoint(0x00ad);
+
+    // A response carrying bidi/zero-width/tag marks and lookalike blanks is
+    // sanitized before it is stored on the block.
+    reply = `Cause${bidi}:${zeroWidth} ${tag}missing${nbsp}file${softHyphen}`;
+    expect(api.ai.explain("demo", "s1", block.id)).toBe("pending");
+    expect(workspace.resolveAiExplain("allow")).toBe(true);
+    await waitFor(() => workspace.aiExplainRequest() === null);
+    const stored = workspace
+      .sessionFor(workspace.focusedPanel())!
+      .blockById(block.id);
+    expect(stored?.aiExplain?.text).toBe("Cause: missing file");
+
+    // A response made only of invisible marks is an invalid response: the
+    // overlay stays open and retryable instead of storing an empty block.
+    reply = `${bidi}${zeroWidth}${tag}${softHyphen}   `;
+    expect(api.ai.explain("demo", "s1", block.id)).toBe("pending");
+    expect(workspace.resolveAiExplain("allow")).toBe(true);
+    await waitFor(() => workspace.aiExplainRequest()?.loading === false);
+    const failed = workspace.aiExplainRequest();
+    expect(failed).not.toBeNull();
+    expect(failed?.errorText).not.toBe("");
+    expect(failed?.retryable).toBe(true);
+    expect(
+      workspace.sessionFor(workspace.focusedPanel())!.blockById(block.id)
+        ?.aiExplain?.text,
+    ).toBe("Cause: missing file");
+
+    // Retrying with a real reply stores the replacement explanation.
+    reply = `${bidi}Fixed.${zeroWidth}`;
+    expect(workspace.resolveAiExplain("allow")).toBe(true);
+    await waitFor(() => workspace.aiExplainRequest() === null);
+    expect(
+      workspace.sessionFor(workspace.focusedPanel())!.blockById(block.id)
+        ?.aiExplain?.text,
+    ).toBe("Fixed.");
+  } finally {
+    workspace.dispose();
+  }
+});
+
 test("AI explain request falls back to the provider name and sanitizes bidi", async () => {
-  const conversation: { url: string; headers: Record<string, string> }[] = [];
+  const conversation: {
+    url: string;
+    headers: Record<string, string>;
+    body: Record<string, unknown>;
+    rawBody: string;
+  }[] = [];
   const workspace = pluginWorkspace({
     aiEnv: { OPENAI_API_KEY: "sk-test-secret" },
     aiFetch: (input, init) => {
+      const rawBody = String(init?.body ?? "{}");
       conversation.push({
         url: String(input),
         headers: (init?.headers ?? {}) as Record<string, string>,
+        body: JSON.parse(rawBody) as Record<string, unknown>,
+        rawBody,
       });
       return Promise.resolve(
         new Response(
@@ -567,12 +715,20 @@ test("AI explain request falls back to the provider name and sanitizes bidi", as
     });
     const api = workspace.plugins.api;
     const isolate = String.fromCharCode(0x2066);
+    const bidi = String.fromCharCode(0x202e);
+    const zeroWidth = String.fromCharCode(0x200b);
+    const tag = String.fromCodePoint(0xe0041);
+    const softHyphen = String.fromCharCode(0x00ad);
+    const variation = String.fromCharCode(0xfe0f);
+    const nbsp = String.fromCharCode(0x00a0);
     const block = await seedDoneBlock(workspace, `echo ${isolate}REMOTE`);
-    expect(api.ai.explain("demo", "s1", block.id, " remote")).toBe("pending");
-    const request = workspace.aiExplainRequest();
-    expect(request?.provider).toBe("OpenAI");
-    expect(request?.local).toBe(false);
-    expect(request?.command).not.toContain(isolate);
+    const task = `goal ${bidi}${zeroWidth}${tag}${softHyphen}${variation}${nbsp}hint`;
+    expect(api.ai.explain("demo", "s1", block.id, task)).toBe("pending");
+    const request = workspace.aiExplainRequest()!;
+    expect(request.provider).toBe("OpenAI");
+    expect(request.local).toBe(false);
+    expect(request.command).not.toContain(isolate);
+    expect(request.task).toBe("goal hint");
     expect(workspace.resolveAiExplain("allow")).toBe(true);
     await waitFor(() => workspace.aiExplainRequest() === null);
     const stored = workspace
@@ -581,8 +737,32 @@ test("AI explain request falls back to the provider name and sanitizes bidi", as
     expect(stored?.aiExplain?.local).toBe(false);
     expect(stored?.aiExplain?.text).toBe("Remote explanation.");
     expect(conversation.length).toBe(1);
-    expect(conversation[0]!.url).toBe("https://api.openai.com/v1/chat/completions");
-    expect(conversation[0]!.headers.authorization).toBe("Bearer sk-test-secret");
+    const sent = conversation[0]!;
+    expect(sent.url).toBe("https://api.openai.com/v1/chat/completions");
+    expect(sent.headers.authorization).toBe("Bearer sk-test-secret");
+
+    // The provider body carries exactly what the approval overlay and audit
+    // command showed — no bidi/zero-width/tag/variation/lookalike blank marks.
+    const messages = sent.body.messages as { content: string }[];
+    const userText = messages[1]!.content;
+    const data = JSON.parse(userText.slice(userText.indexOf("{")));
+    expect(data.command).toBe(request.command);
+    expect(data.output).toBe(request.output);
+    expect(data.task).toBe(request.task);
+    for (const mark of [isolate, bidi, zeroWidth, tag, softHyphen, variation, nbsp]) {
+      expect(sent.rawBody.includes(mark)).toBe(false);
+      expect(data.command.includes(mark)).toBe(false);
+      expect(data.output.includes(mark)).toBe(false);
+      expect(data.task.includes(mark)).toBe(false);
+    }
+    // The approval audit command equals the preview and the sent command.
+    const approval = workspace
+      .auditEvents()
+      .filter((event) => event.kind === "approval")
+      .at(-1)!;
+    expect(approval.command).toBe(request.command);
+    expect(approval.command).toBe(data.command);
+    expect(approval.detail).toBe(request.task);
     expect(workspace.auditEvents().at(-1)?.kind).toBe("ai");
     expect(workspace.auditEvents().at(-1)?.detail).toBe("OpenAI");
     expect(workspace.auditEvents().some((e) => e.kind === "rule-hit")).toBe(
@@ -759,6 +939,113 @@ test("ai explain request overlay asks first, approves into a block explanation, 
     await app.press("id:fixture-ai-explain");
     expect(app.texts("id:fixture-ai-outcome").join("")).toBe("refused");
     expect(app.shows("id:ai-explain-overlay")).toBe(false);
+});
+
+test("ai explain non-retryable errors disable approval and the preview matches the sent body", async () => {
+  const app = await open("./PluginExecFixture.tsx", {
+    ...DESKTOP,
+    network: {
+      [OLLAMA_CHAT]: () => ollamaResponse("SHOULD_NOT_BE_SENT"),
+    },
+  });
+  await app.waitUntil(() => app.texts().includes("Running"), {
+    timeout: 10000,
+  });
+  await app.wait(300);
+  const bidi = String.fromCodePoint(0x202e);
+  const zeroWidth = String.fromCodePoint(0x200b);
+  const isolate = String.fromCodePoint(0x2066);
+  const nbsp = String.fromCodePoint(0x00a0);
+  // Build the dangerous characters without embedding escapes in the command.
+  const command = `echo ${isolate}PREVIEW${bidi}OK${zeroWidth}`;
+  await app.type(
+    "id:terminal",
+    `${fakeBlock(command, `OUT${bidi}PUT${zeroWidth}${nbsp}END`, 0)}${NL}`,
+  );
+  await app.waitUntil(
+    () => app.texts().some((text) => text.includes("PREVIEW")),
+    { timeout: 5000 },
+  );
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    await app.press("id:fixture-audit-refresh");
+    if (app.texts("id:fixture-block-count").join("") === "blocks:1") break;
+    await app.wait(100);
+  }
+  expect(app.texts("id:fixture-block-count").join("")).toBe("blocks:1");
+  await app.press("id:fixture-ai-explain");
+  await app.waitUntil(() => app.shows("id:ai-explain-overlay"), {
+    timeout: 5000,
+  });
+  // Preview shows the sanitized text that would be sent (no bidi marks).
+  const previewCommand = app.texts("id:ai-explain-command").join("");
+  const previewOutput = app.texts("id:ai-explain-output").join("");
+  expect(previewCommand).toContain("echo PREVIEWOK");
+  expect(previewOutput).toContain("OUTPUT END");
+  expect(previewCommand.includes(bidi)).toBe(false);
+  expect(previewCommand.includes(zeroWidth)).toBe(false);
+  expect(previewCommand.includes(isolate)).toBe(false);
+  expect(previewOutput.includes(bidi)).toBe(false);
+  expect(previewOutput.includes(zeroWidth)).toBe(false);
+  expect(previewOutput.includes(nbsp)).toBe(false);
+  await app.press("id:ai-explain-approve");
+  await app.waitUntil(() => !app.shows("id:ai-explain-overlay"), {
+    timeout: 5000,
+  });
+  expect(app.requests().length).toBe(1);
+  const rawBody = app.requests()[0]!.body ?? "";
+  const body = JSON.parse(rawBody) as { messages: { content: string }[] };
+  const userContent = body.messages[1]!.content;
+  const sent = JSON.parse(userContent.slice(userContent.indexOf("{"))) as {
+    command: string;
+    output: string;
+  };
+  expect(sent.command).toBe(previewCommand);
+  expect(sent.output).toBe(previewOutput);
+  expect(rawBody.includes(bidi)).toBe(false);
+  expect(rawBody.includes(zeroWidth)).toBe(false);
+  expect(rawBody.includes(isolate)).toBe(false);
+  expect(rawBody.includes(nbsp)).toBe(false);
+  await refreshAudit(app, (audit) => audit.includes("approval|plugin|plugin:demo|allow|echo PREVIEWOK"));
+
+  // Disabling explain after a request is pending makes approval non-retryable
+  // and disables the approve button.
+  await app.type(
+    "id:terminal",
+    `${fakeBlock("echo SECOND_AI", "SECOND_AI", 0)}${NL}`,
+  );
+  await app.waitUntil(
+    () => app.texts().some((text) => text.includes("SECOND_AI")),
+    { timeout: 5000 },
+  );
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    await app.press("id:fixture-audit-refresh");
+    if (app.texts("id:fixture-block-count").join("") === "blocks:2") break;
+    await app.wait(100);
+  }
+  expect(app.texts("id:fixture-block-count").join("")).toBe("blocks:2");
+  await app.press("id:fixture-ai-explain");
+  await app.waitUntil(() => app.shows("id:ai-explain-overlay"), {
+    timeout: 5000,
+  });
+  await app.press("id:fixture-ai-off");
+  await app.wait(100);
+  await app.press("id:ai-explain-approve");
+  await app.waitUntil(() => app.shows("id:ai-explain-error"), {
+    timeout: 5000,
+  });
+  expect(app.texts("id:ai-explain-error").join("")).toContain(
+    "turned off in settings",
+  );
+  const disabledApprove = app.accessibility("id:ai-explain-approve")?.disabled;
+  const disabledLabel = app.texts("id:ai-explain-approve").join("");
+  const callsBefore = app.requests().length;
+  expect(disabledApprove).toBe(true);
+  expect(disabledLabel).not.toContain("Retry");
+  expect(callsBefore).toBe(1);
+  await app.press("id:ai-explain-deny");
+  await app.waitUntil(() => !app.shows("id:ai-explain-overlay"), {
+    timeout: 5000,
+  });
 });
 
 test("ai explain provider failure keeps the overlay retryable from the UI", async () => {
@@ -947,4 +1234,131 @@ test("ai explain overlay is localized in Chinese and fits a compact window", asy
     await app.waitUntil(() => !app.shows("id:ai-explain-overlay"), {
       timeout: 5000,
     });
+});
+
+test("ai explain approvals preserve the full command in the audit within its 512-char bound", async () => {
+  const sent: string[] = [];
+  const workspace = pluginWorkspace({
+    aiEnv: {},
+    aiFetch: (_input, init) => {
+      const body = String(init?.body ?? "{}");
+      sent.push(body);
+      return Promise.resolve(
+        new Response(JSON.stringify(ollamaBody("Audit explanation.")), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    },
+  });
+  try {
+    const api = workspace.plugins.api;
+
+    // Leading/trailing and whitespace-only commands stay in the audit log.
+    const spaced = await seedDoneBlock(workspace, "  echo SPACED  ");
+    expect(api.ai.explain("demo", "s1", spaced.id)).toBe("pending");
+    expect(workspace.aiExplainRequest()?.command).toBe("  echo SPACED  ");
+    expect(workspace.resolveAiExplain("allow")).toBe(true);
+    await waitFor(() => workspace.aiExplainRequest() === null);
+    const spacedApproval = workspace
+      .auditEvents()
+      .filter((event) => event.kind === "approval")
+      .at(-1)!;
+    expect(spacedApproval.command).toBe("  echo SPACED  ");
+    const spacedPayload = JSON.parse(sent.at(-1) ?? "{}") as {
+      messages: { content: string }[];
+    };
+    const spacedUser = spacedPayload.messages[1]!.content;
+    expect(spacedUser).toContain(
+      JSON.stringify({ untrusted: true, command: "  echo SPACED  " }).slice(1, -1),
+    );
+
+    // A long command: the preview/sent payload keeps the 2000-char prompt
+    // form, while the audit entry holds the 512-char canonical form with an
+    // explicit clipping marker.
+    const longCommand = `echo ${"a".repeat(900)}`;
+    const longBlock = await seedDoneBlock(workspace, longCommand);
+    expect(api.ai.explain("demo", "s1", longBlock.id)).toBe("pending");
+    const preview = workspace.aiExplainRequest()?.command ?? "";
+    expect(preview).toBe(longCommand);
+    expect(workspace.resolveAiExplain("allow")).toBe(true);
+    await waitFor(() => workspace.aiExplainRequest() === null);
+    const longApproval = workspace
+      .auditEvents()
+      .filter((event) => event.kind === "approval")
+      .at(-1)!;
+    expect(longApproval.command?.length).toBe(512);
+    expect(longApproval.command?.startsWith("echo aaaa")).toBe(true);
+    expect(longApproval.command?.endsWith("…")).toBe(true);
+    const longPayload = JSON.parse(sent.at(-1) ?? "{}") as {
+      messages: { content: string }[];
+    };
+    const longUser = longPayload.messages[1]!.content;
+    expect(longUser).toContain(
+      JSON.stringify({ untrusted: true, command: preview }).slice(1, -1),
+    );
+
+    // The extension-facing audit copy matches the stored canonical form.
+    workspace.plugins.authorization.allow("demo", "audit.read");
+    const apiAudit = api.audit.recent("demo", 10);
+    expect(
+      apiAudit.find((event) => event.kind === "approval")?.command,
+    ).toBe(longApproval.command);
+  } finally {
+    workspace.dispose();
+  }
+});
+
+test("ai explain rejects approval when the provider or scope changed while pending", async () => {
+  let calls = 0;
+  const workspace = pluginWorkspace({
+    aiEnv: { OPENAI_API_KEY: "sk-test-secret" },
+    aiFetch: () => {
+      calls += 1;
+      return Promise.resolve(
+        new Response(JSON.stringify(ollamaBody("Never sent.")), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    },
+  });
+  try {
+    const api = workspace.plugins.api;
+    const block = await seedDoneBlock(workspace, "echo CONFIG");
+    expect(api.ai.explain("demo", "s1", block.id)).toBe("pending");
+    expect(workspace.aiExplainRequest()?.provider).toBe("Ollama");
+    expect(workspace.aiExplainRequest()?.local).toBe(true);
+    // Switch from local Ollama to remote OpenAI while the request waits.
+    workspace.configure({
+      ...DEFAULT_CONFIG,
+      ai: {
+        ...DEFAULT_AI_CONFIG,
+        provider: "openai",
+        model: "gpt-4o-mini",
+        apiKeyEnv: "OPENAI_API_KEY",
+      },
+    });
+    const before = workspace.auditEvents().length;
+    expect(workspace.resolveAiExplain("allow")).toBe(false);
+    const failed = workspace.aiExplainRequest();
+    expect(failed?.errorText ?? "").toContain("AI settings changed");
+    expect(failed?.retryable).toBe(false);
+    expect(calls).toBe(0);
+    expect(workspace.auditEvents().length).toBe(before);
+    expect(workspace.auditEvents().some((event) => event.kind === "approval")).toBe(false);
+    expect(workspace.resolveAiExplain("deny")).toBe(true);
+    expect(workspace.aiExplainRequest()).toBeNull();
+
+    // Changing only the task hint length is also surfaced as clipped in the
+    // overlay request state.
+    expect(
+      api.ai.explain("demo", "s1", block.id, "t".repeat(200)),
+    ).toBe("pending");
+    expect(workspace.aiExplainRequest()?.taskTruncated).toBe(true);
+    expect(workspace.aiExplainRequest()?.task.length).toBe(160);
+    expect(workspace.resolveAiExplain("deny")).toBe(true);
+  } finally {
+    workspace.dispose();
+  }
 });

@@ -105,6 +105,12 @@ test("rule requests write only after consent, record audit and block concurrent 
   expect(backDenied.kind).toBe("deny");
   expect(backDenied.rulePattern).toBe("echo back");
 
+  // Lookalike blank spaces are rejected before any overlay opens.
+  expect(() => api.trust.requestRule("demo", "echo\u00a0hi")).toThrow();
+  expect(() => api.trust.requestRule("demo", "echo\u3000hi")).toThrow();
+  expect(workspace.addTrustRule("echo\u00a0hi", "global").ok).toBe(false);
+  expect(workspace.ruleApprovalRequest()).toBeNull();
+
   // Dispose clears a pending request without writing or auditing.
   expect(api.trust.requestRule("demo", "echo late")).toBe("pending");
   const before = workspace.auditEvents().length;

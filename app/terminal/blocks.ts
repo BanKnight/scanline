@@ -19,6 +19,7 @@ import {
   type ProtocolEvent,
 } from "./agent";
 import type { ApprovalDecision, BlockOrigin } from "./trust";
+import { clipTextEnd } from "./safeText";
 
 /** Approval recorded for a block created through the trust gate. */
 export interface BlockApproval {
@@ -660,7 +661,7 @@ export class BlockStore {
         const previous = slot.aiExplain === null ? 0 : slot.aiExplain.text.length;
         const text =
           next.text.length > MAX_AI_EXPLAIN_CHARS
-            ? next.text.slice(0, MAX_AI_EXPLAIN_CHARS)
+            ? clipTextEnd(next.text, MAX_AI_EXPLAIN_CHARS)
             : next.text;
         slot.aiExplain = { ...next, text };
         this.totalChars += text.length - previous;
@@ -890,7 +891,7 @@ export interface BlockContextEntry {
 }
 
 function clipText(text: string, limit: number): string {
-  return text.length > limit ? `${text.slice(0, limit)}…` : text;
+  return text.length > limit ? `${clipTextEnd(text, limit)}…` : text;
 }
 
 /**

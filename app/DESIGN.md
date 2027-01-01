@@ -461,8 +461,8 @@ M4 trust views follow the existing design system and the HTML prototypes (`trust
   (`blockDelete.source` / `blockDelete.target` / `blockDelete.task`, `text-footnote ink-2`, each `px-4 pb-2`
   row); captured command in a `border-sep bg-term` mono box with label (`blockDelete.command`, `text-micro
   term-ink-2`) and single-line sanitized command inside a bounded `Scroll` (`max-h-[140px] min-h-0`, matching the
-  terminal write preview; `block-delete` `text-footnote term-ink`, clipped 512 chars by the workspace, `#<id>`
-  fallback when empty); an error strip (`blockDelete.unavailable`) appears when approval
+  terminal write preview; `block-delete` `text-footnote term-ink`, canonical command sanitized by the workspace and
+  clipped to 512 chars with an explicit `…` marker (matching the audit entry), `#<id>` fallback when empty); an error strip (`blockDelete.unavailable`) appears when approval
   finds the block/session gone or the block no longer finished and disables Delete block; warning box
   (`border-warning/40 bg-warning/10`, `blockDelete.warning`) states deleting removes the finished block from the
   session history so its command and output can no longer be viewed, starred or re-run. Action row has two equal
@@ -479,19 +479,24 @@ M4 trust views follow the existing design system and the HTML prototypes (`trust
   / `aiExplain.target` / `aiExplain.task` / `aiExplain.providerLocal` / `aiExplain.providerRemote`,
   `text-footnote ink-2`, each `px-4 pb-2` row; source shows `plugin:<owner>`, provider states whether the
   request stays on this machine); captured command in a `border-sep bg-term` mono box with label
-  (`aiExplain.command`, `text-micro term-ink-2`) inside a bounded `Scroll` (`max-h-[140px] min-h-0`, clipped
-  512 chars by the workspace, `#<id>` fallback when empty); captured output in a matching box
-  (`aiExplain.output`, `Scroll max-h-[120px] min-h-0`, `aiExplain.outputEmpty` when empty); a truncation hint
-  (`aiExplain.truncated`, `text-caption ink-2`) appears when the prompt clipper shortened the command or output;
+  (`aiExplain.command`, `text-micro term-ink-2`) inside a bounded `Scroll` (`max-h-[140px] min-h-0`, already
+  sanitized and clipped to the 2000-char prompt limit by `explainBlockPreview`, `#<id>` fallback when empty);
+  captured output in a matching box (`aiExplain.output`, `Scroll max-h-[120px] min-h-0`,
+  `aiExplain.outputEmpty` when empty, clipped to the 4000-char prompt limit from the same shared payload); a
+  truncation hint (`aiExplain.truncated`, `text-caption ink-2`, `testID="ai-explain-truncated"`) appears when
+  the shared sanitize-then-clip pipeline shortened the command or output, and a task-length hint
+  (`aiExplain.taskTruncated`, `testID="ai-explain-task-truncated"`) appears when `taskTruncated` is set; the preview strings equal the provider body fields byte-for-byte;
   a working strip (`role="status"` `accessibilityLiveRegion="polite"`, `border-brand/35 bg-brand-tint`,
   `aiExplain.working`) appears in place while the host-side request is in flight; an error strip
   (`role="alert"` `accessibilityLiveRegion="polite"`, `border-danger/40 bg-danger/10`, `text-ink-1`,
-  `aiExplain.unavailable` or the localized `aiErrorMessage`) appears when approval finds the block/session gone,
-  `ai.explain` disabled (`aiExplain.disabled`) or the provider misconfigured; only `unavailable` disables
-  Explain with AI, while provider errors keep it enabled and relabel it `aiExplain.retry`; warning box
-  (`shrink-0 border-warning/40 bg-warning/10`, `aiExplain.warning`) states approving sends the command and output
-  to the configured provider and the explanation is stored on the block. Action row has two equal columns:
-  Explain with AI (`success lg`, `sparkles`, busy while loading, disabled only on `unavailable`) and Deny
+  `aiExplain.unavailable` or the localized `aiErrorMessage`, including `aiExplain.configChanged` when the AI
+  provider or scope changed while the request was pending) appears when approval finds the block/session gone,
+  `ai.explain` disabled (`aiExplain.disabled`) or the provider misconfigured; `unavailable` and any
+  non-retryable error disable Explain with AI (deny and request again after a config change), while provider
+  errors keep it enabled and relabel it `aiExplain.retry`; warning box (`shrink-0 border-warning/40 bg-warning/10`, `aiExplain.warning`) states
+  approving sends the command and output to the configured provider and the explanation is stored on the
+  block. Action row has two equal columns: Explain with AI (`success lg`, `sparkles`, busy while loading,
+  disabled when unavailable or on a non-retryable error) and Deny
   (`secondary lg`, `check` idle / `close` while loading, label `aiExplain.cancel` while loading to abort the
   in-flight request); note `aiExplain.note` (`shrink-0 text-micro ink-2`); there is no allowlist button because
   AI explanation is never added to the allowlist and either choice is audited. Esc/back deny
@@ -521,8 +526,8 @@ M4 trust views follow the existing design system and the HTML prototypes (`trust
   `Approved by allowlist · actor` / `Denied`, relative age), command box `bg-term` mono, output section
   (`bg-term`, mono `text-caption` `term-ink-2`, failure's last line `term-danger`; empty `blockDetail.noOutput`),
   AI explanation section (`sparkles` `brand` + `AI explanation` + `Only this block` chip + source
-  `Ollama local` / remote, loading/error/hint/body, Regenerate button; persisted `aiExplain` is shown without
-  re-requesting), audit timeline (`blockDetail.sectionAudit`): chronological rows with `clockTime` mono
+  `Ollama local` / remote, loading/error/hint/body, Regenerate button gated by `ai.explain` with a disabled
+  hint when turned off; persisted `aiExplain` is shown without re-requesting), audit timeline (`blockDetail.sectionAudit`): chronological rows with `clockTime` mono
   `ink-3`, `ink-3` dot, label `text-caption` `ink-2` (Block created, Local execution / Approval recorded /
   Denied / Allowlist hit, Running / Exit code N · duration, AI explanation generated · source). Object menu
   actions: star toggle, copy sanitized command, export sanitized command+output to clipboard, delete block
@@ -677,7 +682,7 @@ request still passes the feature-20 trust gate. The surfaces follow the design a
 | Terminal write request overlay open / close / decision | Global overlay and card mount/unmount in place over the dimmed terminal; newline/error strips swap in place with the request state; approve writes the raw input only while the session runs, deny/Esc/back closes without writing | instant (`If` mount/unmount); scrim `term` at 0.45; buttons share `Button` transitions; reduced motion unaffected |
 | Session close request overlay open / close / decision | Global overlay and card mount/unmount in place over the dimmed terminal; error strip swaps in place when the session is gone; approve closes the session only while it is still open, deny/Esc/back closes without closing | instant (`If` mount/unmount); scrim `term` at 0.45; buttons share `Button` transitions; reduced motion unaffected |
 | Block delete request overlay open / close / decision | Global overlay and card mount/unmount in place over the dimmed terminal; error strip swaps in place when the block/session is gone or no longer finished; approve deletes the block only while it is still finished, deny/Esc/back closes without deleting | instant (`If` mount/unmount); scrim `term` at 0.45; buttons share `Button` transitions; reduced motion unaffected |
-| AI explain request overlay open / close / decision | Global overlay and card mount/unmount in place over the dimmed terminal; working/error strips swap in place while the host-side request runs or fails; approve starts the host AI request and closes once the explanation is stored (or keeps the overlay with a localized error and a `Retry` label for retry), deny/Esc/back closes without sending, and the Deny button swaps to `Cancel request` with a `close` icon while an approved call is in flight | instant (`If` mount/unmount); scrim `term` at 0.45; buttons share `Button` transitions; reduced motion unaffected |
+| AI explain request overlay open / close / decision | Global overlay and card mount/unmount in place over the dimmed terminal; task/command/output truncation hints and working/error strips swap in place while the host-side request runs or fails; approve starts the host AI request and closes once the explanation is stored (or keeps the overlay with a localized error and a `Retry` label for retry; a config change while pending shows `aiExplain.configChanged` and disables approval), deny/Esc/back closes without sending, and the Deny button swaps to `Cancel request` with a `close` icon while an approved call is in flight | instant (`If` mount/unmount); scrim `term` at 0.45; buttons share `Button` transitions; reduced motion unaffected |
 | Host key overlay open / close / decision | Global overlay and card mount/unmount in place over the dimmed terminal (zIndex 21); new vs changed key swaps title, fingerprint card and action rows in place; remember/update/reject closes the overlay and records the decision | instant (`If` mount/unmount); scrim `term` at 0.45; buttons share `Button` transitions; reduced motion unaffected |
 | Host credential overlay open / close / error | Global overlay and card mount/unmount in place (zIndex 22); password vs passphrase swaps title/label/note/placeholder in place; wrong passphrase shows the error line and keeps the mask focused; submit/cancel/Esc/back closes it | instant (`If` mount/unmount); scrim `term` at 0.45; inputs are native; buttons share `Button` transitions; reduced motion unaffected |
 | Host library connect pending / error strip | Connect clears the previous error; the error strip mounts in place at the list end and Dismiss removes it; Connect disables while pending or unavailable | instant (`If` bindings); strip/button hover/active `transition-colors`/`transition-opacity duration-[120ms]`; `motion-reduce:transition-none` |
@@ -1073,6 +1078,11 @@ native `ShellIntegration` (no TSX `fs.write` capability).
   shadow (no shadow token).
 - Output preview clamp: the prototype `.blk-out` uses CSS `-webkit-line-clamp: 2`; NSH has no equivalent,
   so the preview is clamped in TS to 2 lines / 240 chars with `…`.
+- AI explain request audit: the audit `command` uses the same sanitized source as the preview (leading/trailing
+  and all-whitespace commands kept, lookalike blanks normalized, controls/invisibles stripped), clipped to 512
+  chars with an explicit `…` marker so it fits the audit budget; the preview and provider payload use the
+  2000/4000-char prompt bounds instead. Trust rule patterns reject lookalike blanks so the preview and stored
+  pattern cannot differ by a visually identical space.
 - Terminal write request preview: the write limit is 256 code points (not an arbitrary display truncation) so
   the injective `terminalWritePreview` (worst case 2× expansion = 512) shows every byte the user can approve and
   matches the audit `command` cap; the preview scrolls inside a 140px box rather than clipping the tail.

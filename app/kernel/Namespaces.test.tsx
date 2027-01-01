@@ -32,7 +32,7 @@ test("session and block namespaces default deny, check policies and audit decisi
           state: "done",
           exitCode: 0,
           command: "echo\u0007 hi",
-          output: "line1\u0007​\nline2\tend‮",
+          output: "line1\u0007\u200b\nline2\u00a0\u3000\u202e\tend\r\nnext",
           startedAt: 100,
           endedAt: 250,
         },
@@ -94,7 +94,7 @@ test("session and block namespaces default deny, check policies and audit decisi
     state: "done",
     exitCode: 0,
     command: "echo hi",
-    output: "line1\nline2\tend",
+    output: "line1\nline2  \tend\nnext",
     startedAt: 100,
     endedAt: 250,
   });
@@ -317,6 +317,7 @@ test("trust rules and audit namespaces authorize, sanitize and bound host data",
     channel: "in-band",
   });
   expect(audit[1].command?.length).toBe(NAMESPACE_LIMITS.auditCommandChars);
+  expect(audit[1].command?.endsWith("…")).toBe(true);
   expect(audit[1].actor?.length).toBe(NAMESPACE_LIMITS.detailChars);
   expect(audit[1].detail?.length).toBe(NAMESPACE_LIMITS.detailChars);
   expect(audit[1].blockId).toBe(null);
@@ -993,6 +994,12 @@ test("trust rule requests require scoped policy, validate patterns and only retu
   expect(codeOf(() => host.api.trust.requestRule("demo", "a\u0007b"))).toBe(
     "ERR_KERNEL_INVALID",
   );
+  expect(
+    codeOf(() => host.api.trust.requestRule("demo", "echo\u00a0hi")),
+  ).toBe("ERR_KERNEL_INVALID");
+  expect(
+    codeOf(() => host.api.trust.requestRule("demo", "echo\u3000hi")),
+  ).toBe("ERR_KERNEL_INVALID");
   expect(calls).toEqual([]);
 
   expect(host.api.trust.requestRule("demo", "  echo ask  ")).toBe("pending");
@@ -1258,6 +1265,7 @@ test("AI explain requests require policy, validate input and only return pending
     sessionId: string;
     blockId: number;
     task: string;
+    taskTruncated: boolean;
   }[] = [];
   const provider: HostNamespaceProvider = {
     listSessions: () => [],
@@ -1315,9 +1323,27 @@ test("AI explain requests require policy, validate input and only return pending
   ).toBe("pending");
   expect(host.api.ai.explain("demo", "s1", 8)).toBe("refused");
   expect(calls).toEqual([
-    { owner: "demo", sessionId: "s1", blockId: 7, task: "task label" },
-    { owner: "demo", sessionId: "s1", blockId: 8, task: "" },
+    {
+      owner: "demo",
+      sessionId: "s1",
+      blockId: 7,
+      task: "task label",
+      taskTruncated: false,
+    },
+    {
+      owner: "demo",
+      sessionId: "s1",
+      blockId: 8,
+      task: "",
+      taskTruncated: false,
+    },
   ]);
+  // A task longer than the 160-char bound is clipped and flagged for the host.
+  expect(
+    host.api.ai.explain("demo", "s1", 7, ` ${"t".repeat(180)} `),
+  ).toBe("pending");
+  expect(calls[2]!.task.length).toBe(NAMESPACE_LIMITS.detailChars);
+  expect(calls[2]!.taskTruncated).toBe(true);
 
   host.authorization.allow("other", "ai.explain", "session:s1");
   expect(

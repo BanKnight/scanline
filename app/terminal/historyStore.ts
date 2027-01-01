@@ -9,6 +9,7 @@
 import { platform, Storage } from "nsh";
 
 import type { BlockAiExplain, BlockApproval, CommandBlock } from "./blocks";
+import { clipTextEnd } from "./safeText";
 import type { BlockOrigin } from "./trust";
 
 /** NSH Storage key; on web this is localStorage (per origin, plain text). */
@@ -94,7 +95,7 @@ export function historyKeyFromPanelId(panelId: string): string | null {
 }
 
 function clip(text: string, max: number): string {
-  return text.length > max ? text.slice(0, max) : text;
+  return text.length > max ? clipTextEnd(text, max) : text;
 }
 
 /** Builds a bounded record from a finished live block. */
