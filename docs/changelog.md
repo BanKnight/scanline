@@ -3,6 +3,13 @@
 > 项目变更 / 交付 / 规则进化的**唯一流水账**（倒序追加）。
 > 当前状态快照见 [STATUS.md](STATUS.md)；待办见 [gtd/next-actions.md](gtd/next-actions.md)；会话交接见 [handoff/current.md](handoff/current.md)。
 
+## 2027-01-01 — 🧪 测试分档（快速 / 正常 / 稳健）
+
+- **背景**：全量 `nsh test` 约 1 分 35 秒（487 项，71 文件；打开应用的 `*Ui.test.tsx` 占绝大部分耗时，如 `HostsUi` 23s、`MobileLayout` 23s、`HostConnectUi` 22s、`TunnelUi` 21s），堆特性阶段每次迭代跑全量拖慢开发（2027-01-01 用户反馈）。
+- **入口 `app/test-tier.sh`**：`fast` = `nsh check` + 纯逻辑/无界面测试（排除 `*Ui.test.tsx` 与 `App.test.tsx`、`MobileLayout`、`Workspace`、`TerminalWrite`、`TrustRuleRequest`、`Latency`、`Settings`、`HistoryStorage`、`AgentBlocks`、`Clipboard`、`PluginExec`、`Scrollback`、`vault/sshKey` 等慢文件；可附目标 UI 测试文件），实测 275 项约 9–10 秒；`normal` = `nsh check && nsh build && nsh test` 全量（提交前门禁）；`robust` = `normal` + `nsh test --retry 1` + GTK `Capture.test.tsx` 截图采集（里程碑出口/发布前）。
+- **规则同步**：`AGENTS.md` 全局质量门、`docs/STATUS.md` 开发环境、`.claude/skills/dev-loop/SKILL.md`（新增「测试分档」章节并重排编号）、`app/README.md` 常用命令更新为三档；堆特性阶段默认 `fast`，提交前 `normal`，里程碑出口/发布前 `robust`。
+- **限制**：`fast` 依赖文件名清单维护（新增非 UI 测试自动纳入，新增 UI 测试需作为参数传入或归入 `normal`）；不改变全量门禁内容。
+
 ## 2027-01-01 — 🧩 特性 29（信任规则移除请求命名空间接入确认与审计）
 
 - **授权与命名空间（`app/kernel/namespaces.ts`、`app/kernel/hostApi.ts`）**：新增 `HostTrustRuleRemovalRequest { owner, ruleId }` 与 `AUDIT_DECISIONS` 的 `"remove"`；`ExtensionApi.trust` 新增 `requestRuleRemoval(owner, ruleId)`（绑定 owner 校验 + 已加载 owner 检查）；`trustRequestRuleRemoval` 从 provider `listTrustRules` 查找规则的 `scope` 决定授权资源（`scope:global` / `scope:terminal`，未知规则按 `scope:global`），经 `trust.write` 授权检查后再校验 `ruleId`（非空、长度上限、id 格式、无不可见字符），未知规则返回 `"refused"` 而不触碰 provider，provider 抛错或缺少方法回落 `"refused"`；扩展不能直接写白名单。

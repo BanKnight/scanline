@@ -15,7 +15,7 @@
 
 1. **上下文不丢**：到达里程碑、阶段收尾、或感知即将 compact 时，主动 `/handoff save`。
 2. **确认后才动**：初始化、部署、删除、外发等不可逆动作先征得用户确认；一次授权不跨场景延续。开发期直接开发并推送 `main` 属已授权例外（2026-12-28 用户要求），不适用于上述其他动作。
-3. **质量门**：改动按既有门禁验证；commit 前相关门禁全过；实现完成后按需由相关 reviewer 审查。当前 UI 设计包改动走既有 `.zcode/workflows/uiux-regression-qa.dwf.ts` 工作流，**不改动该工作流本体**。
+3. **质量门**：改动按既有门禁验证；开发迭代默认用快速档（`app/test-tier.sh fast` + 目标 UI 测试），commit 前跑正常档（`nsh check && nsh build && nsh test`）全过，里程碑出口/发布前跑稳健档（`app/test-tier.sh robust`）；实现完成后按需由相关 reviewer 审查。当前 UI 设计包改动走既有 `.zcode/workflows/uiux-regression-qa.dwf.ts` 工作流，**不改动该工作流本体**。
 4. **安全边界**：密钥/凭证不入库、不回显；系统命令一律 argv 数组；文件/路径输入按不可信处理。
 5. **持续进化**：教训经 `reflect` 分流沉淀；过时内容及时删除；非平凡变更与规则进化记入 `docs/changelog.md`。
 6. **中文交流**：面向用户一律中文；代码标识符保持原样。

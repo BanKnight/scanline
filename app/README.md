@@ -34,7 +34,10 @@ export RUSTC=/home/deploy/.rust-toolchains/rust-1.101.0-repaired/rustc-bin/rustc
 export PATH="/home/deploy/.rust-toolchains/rust-1.101.0-repaired/rustc-bin:$PATH"
 nsh check                    # cargo check + TypeScript 类型检查（唯一类型门）
 nsh build                    # 打包 App.tsx；unknown class / 未文档化导出会告警
-nsh test                     # Rust 单测 + *.test.tsx（headless）；当前 281 项（280 通过 + 1 跳过基准）
+nsh test                     # Rust 单测 + *.test.tsx（headless）全量
+./test-tier.sh fast [file]   # 快速档（开发迭代默认）：nsh check + 纯逻辑/无界面测试，约 10 秒；可附目标 UI 测试文件
+./test-tier.sh normal        # 正常档（提交前）：nsh check + nsh build + 全量 nsh test
+./test-tier.sh robust        # 稳健档（里程碑出口/发布前）：normal + --retry 1 + GTK 截图采集
 xvfb-run -a nsh test --target linux --headless   # Linux 无头 GTK 截图/交互验证
 nsh run                      # 本机桌面后端；--target linux / macos / windows
 nsh package --target windows # 或 linux / macos（发布前按平台处理）
