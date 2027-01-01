@@ -3348,6 +3348,13 @@ export class TerminalWorkspace {
     }
     this.terminalWriteRequest.set(null);
     session.send(request.data);
+    // Raw writes bypass the shell line editor, so the tracked prompt line is
+    // no longer known to be empty. Mark it unknown and refresh the input
+    // gates so a subsequent allowlisted request/rerun cannot append to the
+    // unsubmitted bytes with a misleading command in the overlay/audit.
+    session.inputLine.resetLine();
+    this.resetGhost();
+    this.bumpInputRevision();
     this.recordAudit({
       kind: "approval",
       blockId: null,
@@ -4867,6 +4874,9 @@ export class TerminalWorkspace {
     if (this.blocksPanel() === panelId) this.closeBlocksPanel(false);
     if (this.pasteConfirmPanel() === panelId) this.cancelPaste(false);
     if (this.approvalRequest()?.panelId === panelId) this.clearApproval();
+    if (this.terminalWriteRequest()?.panelId === panelId) {
+      this.dismissTerminalWrite();
+    }
     if (this.blockDetail()?.panelId === panelId) this.blockDetail.set(null);
     if (this.ghostPanel() === panelId) this.resetGhost();
     const sessionId = this.panelSessions.get(panelId);

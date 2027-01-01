@@ -104,16 +104,28 @@ export function isRerunAllowed(command: string): boolean {
 
 /**
  * Escapes raw terminal input into a single-line display/audit preview:
- * CR/LF/TAB, literal backslashes and any control/invisible code point become
- * visible escapes, so the preview is injective and reversible. The default
- * `max` matches NAMESPACE_LIMITS.writeChars: every allowed character expands
- * to at most 2 chars, so the whole approved payload is always shown in the
- * confirmation overlay and recorded in the 512-char audit command field.
+ * leading/trailing spaces, CR/LF/TAB, literal backslashes and any
+ * control/invisible code point become visible escapes, so the preview is
+ * injective and reversible. Escaping edge spaces keeps the audit trail from
+ * trimming or dropping whitespace-only payloads. The default `max` matches
+ * NAMESPACE_LIMITS.writeChars: every allowed character expands to at most 2
+ * chars, so the whole approved payload is always shown in the confirmation
+ * overlay and recorded in the 512-char audit command field.
  */
 export function terminalWritePreview(text: string, max = 256): string {
+  const chars = Array.from(text);
+  let firstNonSpace = 0;
+  while (firstNonSpace < chars.length && chars[firstNonSpace] === " ") {
+    firstNonSpace += 1;
+  }
+  let lastNonSpace = chars.length - 1;
+  while (lastNonSpace >= 0 && chars[lastNonSpace] === " ") {
+    lastNonSpace -= 1;
+  }
   let out = "";
   let count = 0;
-  for (const char of text) {
+  for (let index = 0; index < chars.length; index += 1) {
+    const char = chars[index]!;
     if (count >= max) {
       out += "...";
       break;
@@ -123,7 +135,12 @@ export function terminalWritePreview(text: string, max = 256): string {
     else if (char === "\r") out += "\\r";
     else if (char === "\n") out += "\\n";
     else if (char === "\t") out += "\\t";
-    else if (WRITE_UNSAFE_CHAR.test(char)) {
+    else if (
+      char === " " &&
+      (index < firstNonSpace || index > lastNonSpace)
+    ) {
+      out += "\\s";
+    } else if (WRITE_UNSAFE_CHAR.test(char)) {
       out +=
         code > 0xffff
           ? `\\u{${code.toString(16)}}`

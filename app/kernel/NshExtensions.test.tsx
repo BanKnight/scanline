@@ -761,3 +761,153 @@ test("malformed install results and backend rejections are sanitized", async () 
   expect(rejected.error?.includes(esc)).toBe(false);
   host.dispose();
 });
+
+test("safe mode before start defers activation, blocks runtime installs and activates when turned off", async () => {
+  const host = new PluginHost();
+  host.syncOwners([{ id: "core", trusted: true }]);
+  let activations = 0;
+  let installs = 0;
+  const backend: NshExtensionsBackend = {
+    list: () => [info(ALPHA), info(BETA)],
+    activate: async (raw) => {
+      activations += 1;
+      const api = raw as ExtensionApi;
+      api.commands.register(ALPHA, {
+        id: "alpha.hello",
+        title: "Alpha hello",
+        run() {},
+      });
+      api.commands.register(BETA, {
+        id: "beta.hello",
+        title: "Beta hello",
+        run() {},
+      });
+      return [
+        { id: ALPHA, ok: true },
+        { id: BETA, ok: true },
+      ];
+    },
+    install: async () => {
+      installs += 1;
+      return { id: GAMMA, ok: true };
+    },
+  };
+  const loader = new NshExtensionLoader(host, backend);
+  await loader.setSafeMode(true);
+  expect(loader.safeMode).toBe(true);
+  await loader.start();
+  expect(activations).toBe(0);
+  expect(host.kernel.hasOwner(ALPHA)).toBe(false);
+  expect(loader.statuses().map((entry) => entry.state)).toEqual([
+    "blocked",
+    "blocked",
+  ]);
+
+  const blocked = await loader.install(ALPHA);
+  expect(blocked.ok).toBe(false);
+  expect(blocked.error).toContain("safe mode");
+  expect(installs).toBe(0);
+  expect(
+    host.kernel
+      .diagnostics(ALPHA)
+      .some((entry) => entry.code === "ERR_KERNEL_SAFE_MODE"),
+  ).toBe(true);
+
+  await loader.setSafeMode(false);
+  expect(loader.safeMode).toBe(false);
+  expect(activations).toBe(1);
+  expect(host.kernel.hasOwner(ALPHA)).toBe(true);
+  expect(host.kernel.listCommands().map((entry) => entry.id)).toEqual([
+    "alpha.hello",
+    "beta.hello",
+  ]);
+  expect(loader.statuses().map((entry) => entry.state)).toEqual([
+    "activated",
+    "activated",
+  ]);
+});
+
+test("safe mode after activation revokes the shared API and owner state; exiting needs a restart", async () => {
+  const host = new PluginHost();
+  host.syncOwners([{ id: "core", trusted: true }]);
+  let activations = 0;
+  let installs = 0;
+  let uninstalls = 0;
+  let captured: ExtensionApi | null = null;
+  const backend: NshExtensionsBackend = {
+    list: () => [info(ALPHA)],
+    activate: async (raw) => {
+      activations += 1;
+      captured = raw as ExtensionApi;
+      captured.commands.register(ALPHA, {
+        id: "alpha.hello",
+        title: "Alpha hello",
+        run() {},
+      });
+      return [{ id: ALPHA, ok: true }];
+    },
+    install: async () => {
+      installs += 1;
+      return { id: ALPHA, ok: true };
+    },
+    uninstall: async () => {
+      uninstalls += 1;
+    },
+  };
+  const loader = new NshExtensionLoader(host, backend);
+  await loader.start();
+  expect(host.kernel.hasOwner(ALPHA)).toBe(true);
+  expect(captured).not.toBeNull();
+
+  await loader.setSafeMode(true);
+  expect(loader.safeMode).toBe(true);
+  expect(host.kernel.hasOwner(ALPHA)).toBe(false);
+  expect(host.kernel.listCommands()).toEqual([]);
+  expect(loader.statuses().find((entry) => entry.id === ALPHA)?.state).toBe(
+    "blocked",
+  );
+  // The still-running package keeps its API reference, but the shared facade
+  // now denies calls from an owner outside the live allow-set.
+  let denied = "";
+  try {
+    captured!.settings.set(ALPHA, "mode", "fast");
+  } catch (cause) {
+    denied = cause instanceof KernelError ? cause.code : "non-kernel";
+  }
+  expect(denied).toBe("ERR_KERNEL_DENIED");
+
+  await loader.setSafeMode(false);
+  expect(loader.safeMode).toBe(false);
+  // NSH activates a package only once; the host asks for a restart instead of
+  // pretending the package is running again.
+  expect(activations).toBe(1);
+  expect(host.kernel.hasOwner(ALPHA)).toBe(false);
+  expect(loader.statuses().find((entry) => entry.id === ALPHA)?.state).toBe(
+    "blocked",
+  );
+  expect(
+    host.kernel
+      .diagnostics(ALPHA)
+      .some(
+        (entry) =>
+          entry.code === "ERR_KERNEL_SAFE_MODE" &&
+          entry.message.includes("restart"),
+      ),
+  ).toBe(true);
+
+  // A blocked owner cannot be re-admitted through a runtime install before
+  // the restart, whether the source names it or the backend resolves to it.
+  const reinstalled = await loader.install(ALPHA);
+  expect(reinstalled.ok).toBe(false);
+  expect(reinstalled.error).toContain("safe mode");
+  expect(installs).toBe(0);
+  const resolved = await loader.install("com.example.scanline.other");
+  expect(resolved.ok).toBe(false);
+  expect(resolved.error).toContain("safe mode");
+  expect(installs).toBe(1);
+  expect(uninstalls).toBe(1);
+  expect(host.kernel.hasOwner(ALPHA)).toBe(false);
+  expect(loader.statuses().find((entry) => entry.id === ALPHA)?.state).toBe(
+    "blocked",
+  );
+});

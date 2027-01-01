@@ -731,11 +731,14 @@ test("terminal write namespace requires policy, validates raw input and only ret
       "ERR_KERNEL_INVALID",
     );
   }
-  // Extended invisible/format ranges (soft hyphen, grapheme joiner, fillers,
-  // variation selectors, tag characters) are rejected as well.
+  // Extended invisible/format ranges (soft hyphen, grapheme joiner, Arabic
+  // signs, fillers, lookalike spaces, interlinear annotations, variation
+  // selectors, shorthand/musical/Egyptian/tag format controls) are rejected.
   for (const codePoint of [
-    0x00ad, 0x034f, 0x115f, 0x1160, 0x17b4, 0x180e, 0x3164, 0xfe00, 0xfe0f,
-    0xffa0, 0x1bca0, 0x1d173, 0xe0001, 0xe0020, 0xe0100,
+    0x00a0, 0x00ad, 0x034f, 0x0600, 0x06dd, 0x070f, 0x0890, 0x08e2, 0x115f,
+    0x1160, 0x1680, 0x17b4, 0x180e, 0x2000, 0x202f, 0x205f, 0x3000, 0x3164,
+    0xfe00, 0xfe0f, 0xffa0, 0xfff9, 0xfffa, 0xfffb, 0x110bd, 0x110cd, 0x13430,
+    0x1bca0, 0x1d173, 0xe0001, 0xe0020, 0xe0100,
   ]) {
     const bad = `a${String.fromCodePoint(codePoint)}b`;
     expect(codeOf(() => host.api.terminals.write("demo", "s1", bad))).toBe(

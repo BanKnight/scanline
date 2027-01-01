@@ -17,6 +17,13 @@
  * installed id the admission is kept only when it matches a successful
  * install and is dropped otherwise. Upgrades keep the existing owner state
  * because NSH restores the previous generation when the replacement throws.
+ *
+ * Safe mode mirrors `ExtensionManager`: while on, no NSH package is activated
+ * and runtime installs are refused. NSH activates a package at most once, so
+ * turning safe mode on after activation revokes the shared API and rolls back
+ * the host-side owner state; turning it off afterwards cannot re-run the
+ * package code (a diagnostic asks for a restart). Safe mode set before
+ * `start()` defers activation and `setSafeMode(false)` activates normally.
  */
 
 import { Extensions } from "nsh/extensions";
@@ -29,6 +36,12 @@ export type NshExtensionState =
   | "trial"
   | "incompatible"
   | "failed";
+
+export type NshExtensionRecordState =
+  | NshExtensionState
+  | "activated"
+  | "activation-failed"
+  | "blocked";
 
 /** Minimal `nsh/extensions` shape the loader consumes (injectable for tests). */
 export interface NshExtensionInfo {
@@ -66,7 +79,7 @@ export interface NshExtensionRecord {
   version: string;
   build: number;
   api: string;
-  state: NshExtensionState | "activated" | "activation-failed";
+  state: NshExtensionRecordState;
   error?: string;
 }
 
@@ -223,6 +236,8 @@ function normalizeActivations(
 export class NshExtensionLoader {
   private _started = false;
   private _disposed = false;
+  private _safeMode = false;
+  private activateAttempted = false;
   private apiReady = false;
   private _installing = false;
   private allowAdmitNew = false;
@@ -240,6 +255,10 @@ export class NshExtensionLoader {
   private readonly packageIds = new Set<string>();
   /** Live allow-set backing the shared API facade; clearing it revokes access. */
   private readonly allowedOwners = new Set<string>();
+  /** Listed packages whose activation is withheld by safe mode (or stopped by it). */
+  private readonly blockedOwners = new Set<string>();
+  /** Active owners stopped by turning safe mode on; reported on exit as restart-needed. */
+  private readonly stoppedBySafeMode = new Set<string>();
 
   constructor(
     private readonly host: PluginHost,
@@ -248,6 +267,10 @@ export class NshExtensionLoader {
 
   get started(): boolean {
     return this._started;
+  }
+
+  get safeMode(): boolean {
+    return this._safeMode;
   }
 
   /** Activates installed extensions once; later calls are no-ops. */
@@ -280,6 +303,53 @@ export class NshExtensionLoader {
   }
 
   /**
+   * Turns safe mode on/off. Enabling blocks activation/installation of every
+   * NSH package and, when packages already ran, revokes their shared API and
+   * rolls back their host owner state. Disabling before any activation pass
+   * activates the listed packages normally; disabling after a stop cannot
+   * re-run NSH package code, so those packages stay blocked with a diagnostic
+   * telling the user to restart.
+   */
+  async setSafeMode(on: boolean): Promise<void> {
+    if (this._disposed) return;
+    await this.enqueue(async () => {
+      if (this._disposed) return;
+      const next = on === true;
+      if (next === this._safeMode) return;
+      this._safeMode = next;
+      if (!this._started) return;
+      if (next) {
+        for (const id of [...this.nshOwners]) {
+          this.stoppedBySafeMode.add(id);
+          this.blockedOwners.add(id);
+          this.dropOwner(id);
+        }
+        if (!this.activateAttempted) {
+          // A blocked start recorded the listed packages; keep them blocked
+          // until safe mode is turned off.
+        }
+        this.refreshRecords();
+        return;
+      }
+      if (!this.activateAttempted) {
+        this.blockedOwners.clear();
+        await this.run();
+        return;
+      }
+      for (const id of [...this.stoppedBySafeMode]) {
+        this.host.kernel.report(
+          id,
+          "warn",
+          "extension remains blocked until restart; safe mode rollback cannot re-activate NSH packages",
+          "ERR_KERNEL_SAFE_MODE",
+        );
+      }
+      this.stoppedBySafeMode.clear();
+      this.refreshRecords();
+    });
+  }
+
+  /**
    * Installs/upgrades a signed NSH extension at runtime. Invalid source shape
    * rejects; installation or activation outcomes resolve with `{id, ok}`.
    */
@@ -305,6 +375,12 @@ export class NshExtensionLoader {
     }
     return this.enqueue(async () => {
       if (this._disposed) throw new Error("extension loader is disposed");
+      if (this._safeMode || (stagedId !== null && this.blockedOwners.has(stagedId))) {
+        const message = "extension blocked by safe mode";
+        const id = stagedId ?? "";
+        this.reportError(id || "core", message, "ERR_KERNEL_SAFE_MODE");
+        return { id, ok: false, error: message };
+      }
       if (!this.apiReady) {
         throw new Error("Extensions.install: call Extensions.activate(api) first");
       }
@@ -368,6 +444,17 @@ export class NshExtensionLoader {
       }
       const id = parsed.id;
       if (admitted !== null && admitted !== id) this.dropOwner(admitted);
+      if (this.blockedOwners.has(id)) {
+        // A package stopped by safe mode stays blocked until restart even if a
+        // runtime install reports the same id; drop anything admitted for it
+        // and undo the new package before it can keep running.
+        if (admitted === id) this.dropOwner(id);
+        await this.undoInstalled(id);
+        this.refreshRecords();
+        const message = "extension blocked by safe mode";
+        this.reportError(id, message, "ERR_KERNEL_SAFE_MODE");
+        return { id, ok: false, error: message };
+      }
       if (!parsed.ok) {
         if (admitted === id) this.dropOwner(id);
         const detail =
@@ -463,6 +550,8 @@ export class NshExtensionLoader {
       }
       this.dropOwner(id);
       this.packageIds.delete(id);
+      this.blockedOwners.delete(id);
+      this.stoppedBySafeMode.delete(id);
       this.recordErrors.delete(id);
       this.refreshRecords(id);
     });
@@ -570,6 +659,15 @@ export class NshExtensionLoader {
       candidates.push(info);
     }
 
+    if (this._safeMode) {
+      this.blockedOwners.clear();
+      for (const info of candidates) this.blockedOwners.add(info.id);
+      this.recordErrors = errors;
+      this.records = this.buildRecords(listed, errors, new Set());
+      return;
+    }
+    this.blockedOwners.clear();
+
     const okIds = new Set<string>();
     if (candidates.length > 0) {
       this.nshOwners = new Set(candidates.map((info) => info.id));
@@ -591,6 +689,7 @@ export class NshExtensionLoader {
     let rawActivations: unknown = [];
     // Always call activate, even with zero candidates: NSH saves the API on
     // the first call and requires it before any runtime Extensions.install.
+    this.activateAttempted = true;
     try {
       const pending = this.backend.activate(
         this.host.apiForOwners(this.allowedOwners, (owner) =>
@@ -650,6 +749,7 @@ export class NshExtensionLoader {
     if (this._disposed || !this._installing || !isValidOwnerId(owner)) {
       return false;
     }
+    if (this.blockedOwners.has(owner)) return false;
     if (this.allowedOwners.has(owner)) return true;
     if (!this.allowAdmitNew || this.pendingAdmitted !== null) return false;
     if (this.hostOwners.has(owner)) return false;
@@ -764,6 +864,15 @@ export class NshExtensionLoader {
           error,
         };
       }
+      if (this.blockedOwners.has(info.id)) {
+        return {
+          id: info.id,
+          version: info.version,
+          build: info.build,
+          api: info.api,
+          state: "blocked" as const,
+        };
+      }
       if (okIds.has(info.id)) {
         return {
           id: info.id,
@@ -857,7 +966,10 @@ export class NshExtensionLoader {
     this.allowAdmitNew = false;
     this.pendingAdmitted = null;
     this.apiReady = false;
+    this.activateAttempted = false;
     this.packageIds.clear();
+    this.blockedOwners.clear();
+    this.stoppedBySafeMode.clear();
     const ids = [...this.addedOwners];
     if (ids.length === 0) {
       this.nshOwners.clear();

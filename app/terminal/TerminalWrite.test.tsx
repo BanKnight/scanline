@@ -44,11 +44,25 @@ test("terminal write preview escapes controls and line breaks", () => {
   expect(terminalWritePreview(full)).toBe(full);
   expect(terminalWritePreview(`${full}y`)).toBe(`${full}...`);
   expect(terminalWritePreview(`${bs.repeat(256)}`)).toBe(bs.repeat(512));
+  // Edge spaces are escaped so audit trimming cannot alter or drop them;
+  // interior spaces stay readable; the 256-char bound still fits 512 chars.
+  expect(terminalWritePreview(" echo ")).toBe(`${bs}secho${bs}s`);
+  expect(terminalWritePreview("   ")).toBe(`${bs}s${bs}s${bs}s`);
+  expect(terminalWritePreview("echo a b")).toBe("echo a b");
+  expect(terminalWritePreview(" ".repeat(256))).toBe(`${bs}s`.repeat(256));
+  // Interlinear annotation controls and other Cf marks are escaped too.
+  expect(
+    terminalWritePreview(`a${String.fromCharCode(0xfff9)}b`),
+  ).toBe(`a${bs}ufff9b`);
+  expect(
+    terminalWritePreview(`a${String.fromCharCode(0x600)}b`),
+  ).toBe(`a${bs}u0600b`);
 });
 
 test("terminal writes need explicit consent, audit decisions and never bypass the overlay", () => {
   const workspace = pluginWorkspace();
   const api = workspace.plugins.api;
+  const bs = String.fromCharCode(92);
 
   // Another host overlay blocks the request without opening the prompt.
   workspace.openKeybarEditor();
@@ -132,6 +146,33 @@ test("terminal writes need explicit consent, audit decisions and never bypass th
   expect(approved.actor).toBe("plugin:demo");
   expect(approved.detail).toBe("run it");
 
+  // Edge and whitespace-only payloads survive audit trimming verbatim because
+  // the preview escapes edge spaces.
+  expect(api.terminals.write("demo", "s1", " echo ")).toBe("pending");
+  expect(workspace.terminalWriteRequest()?.preview).toBe(`${bs}secho${bs}s`);
+  expect(workspace.resolveTerminalWrite("deny")).toBe(true);
+  expect(workspace.auditEvents().at(-1)?.command).toBe(`${bs}secho${bs}s`);
+  expect(api.terminals.write("demo", "s1", " ")).toBe("pending");
+  expect(workspace.terminalWriteRequest()?.preview).toBe(`${bs}s`);
+  expect(workspace.resolveTerminalWrite("deny")).toBe(true);
+  expect(workspace.auditEvents().at(-1)?.command).toBe(`${bs}s`);
+
+  // A raw write without a newline leaves shell input pending: the tracked
+  // prompt is no longer known empty, so later plugin/agent/allowlisted
+  // requests must refuse instead of appending to unsubmitted bytes.
+  expect(api.terminals.write("demo", "s1", "sudo ")).toBe("pending");
+  expect(workspace.resolveTerminalWrite("allow")).toBe(true);
+  const promptSession = workspace.sessionFor(workspace.focusedPanel())!;
+  expect(promptSession.inputLine.isEmptyKnown()).toBe(false);
+  expect(workspace.commandGate(workspace.focusedPanel())).not.toBe("ok");
+  const beforeExec = workspace.auditEvents().length;
+  expect(api.terminals.exec("demo", "s1", "echo AFTER")).toBe("refused");
+  expect(workspace.approvalRequest()).toBeNull();
+  expect(workspace.auditEvents().length).toBe(beforeExec);
+  expect(
+    workspace.injectCommand(workspace.focusedPanel(), "echo AFTER"),
+  ).toBe(false);
+
   // If the target stopped meanwhile, approval keeps the prompt with an error
   // and records no approval; denying afterwards still records the deny.
   expect(api.terminals.write("demo", "s1", "echo late")).toBe("pending");
@@ -158,6 +199,29 @@ test("terminal writes need explicit consent, audit decisions and never bypass th
   workspace.dispose();
   expect(workspace.terminalWriteRequest()).toBeNull();
   expect(workspace.auditEvents().length).toBe(beforeDispose);
+});
+
+test("closing a panel denies its pending terminal write request", () => {
+  const workspace = pluginWorkspace();
+  const panel = workspace.focusedPanel();
+  expect(workspace.sessionFor(panel)).toBeDefined();
+  const api = workspace.plugins.api;
+  expect(api.terminals.write("demo", "s1", "echo closing")).toBe("pending");
+  expect(workspace.terminalWriteRequest()).not.toBeNull();
+  const before = workspace.auditEvents().length;
+  workspace.handlePanelRemove(panel);
+  expect(workspace.terminalWriteRequest()).toBeNull();
+  expect(workspace.auditEvents().length).toBe(before + 1);
+  const closed = workspace.auditEvents().at(-1)!;
+  expect(closed.kind).toBe("deny");
+  expect(closed.command).toBe("echo closing");
+  expect(closed.source).toBe("plugin");
+  expect(closed.actor).toBe("plugin:demo");
+  expect(closed.decision).toBe("deny");
+  // Idempotent: a second removal report changes nothing.
+  workspace.handlePanelRemove(panel);
+  expect(workspace.auditEvents().length).toBe(before + 1);
+  workspace.dispose();
 });
 
 test("terminal write overlay shows raw preview, warns on newlines and writes only after approval", async () => {
@@ -299,6 +363,20 @@ test("terminal write overlay shows raw preview, warns on newlines and writes onl
   );
   expect(app.texts("id:fixture-audit").join("")).not.toContain("rule-hit|");
   expect(app.texts("id:fixture-rules").join("")).toBe("");
+
+  // Approving a write without a newline leaves shell input pending; a later
+  // plugin exec must be refused instead of appending to unsubmitted bytes.
+  await app.press("id:fixture-plugin-write-text");
+  await app.waitUntil(() => app.shows("id:terminal-write-overlay"), {
+    timeout: 5000,
+  });
+  await app.press("id:terminal-write-approve");
+  await app.waitUntil(() => !app.shows("id:terminal-write-overlay"), {
+    timeout: 5000,
+  });
+  await app.press("id:fixture-plugin-exec");
+  expect(app.texts("id:fixture-outcome").join("")).toBe("refused");
+  expect(app.shows("id:approval-overlay")).toBe(false);
 
   // If the session stops while the prompt is open, approval keeps the prompt
   // with an error and writes/audits nothing.
