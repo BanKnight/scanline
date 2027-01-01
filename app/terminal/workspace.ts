@@ -697,6 +697,11 @@ export class TerminalWorkspace {
       host: this.plugins,
       manager: this.extensionManager,
       loader: this.nshExtensions,
+      onChange: () => {
+        if (!this.disposed) {
+          this.pluginRevision.update((revision) => revision + 1);
+        }
+      },
     });
     this.unsubscribePluginUi = this.plugins.kernel.subscribe(() => {
       this.hydratePluginSettings();
@@ -4538,15 +4543,22 @@ export class TerminalWorkspace {
   /** Activates installed NSH extension packages once (idempotent). */
   startNshExtensions(): Promise<void> {
     if (this.disposed || this.nshExtensions === null) return Promise.resolve();
-    return this.nshExtensions.start().catch(() => {
-      if (this.disposed) return;
-      this.plugins.kernel.report(
-        "core",
-        "error",
-        "extension loading failed",
-        "ERR_KERNEL_ACTIVATE_FAILED",
-      );
-    });
+    return this.nshExtensions
+      .start()
+      .catch(() => {
+        if (this.disposed) return;
+        this.plugins.kernel.report(
+          "core",
+          "error",
+          "extension loading failed",
+          "ERR_KERNEL_ACTIVATE_FAILED",
+        );
+      })
+      .finally(() => {
+        if (!this.disposed) {
+          this.pluginRevision.update((revision) => revision + 1);
+        }
+      });
   }
 
   /** Applies persisted values to owners that are already loaded. */

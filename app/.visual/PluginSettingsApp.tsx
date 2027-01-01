@@ -19,6 +19,12 @@ workspace.plugins.kernel.syncOwners([
   { id: "core", trusted: true },
   { id: "demo" },
 ]);
+// One disabled host module so the capture shows the management row actions.
+workspace.extensionManager.register({
+  id: "demo.host",
+  version: "2.0.0",
+  activate() {},
+});
 workspace.plugins.api.settings.register("demo", {
   key: "autoSync",
   label: "Auto sync",

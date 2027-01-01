@@ -2612,16 +2612,128 @@ settings.aiInvalid:
   zh-CN: "AI 设置校验失败：%{error}"
 
 settings.pluginGuide:
-  en: "Plugins extend Scanline through the signed extension API; settings they contribute are saved to scanline.toml under [plugin_settings] and restored on launch. Text values are stored in plain text, so use secret settings (memory only) for credentials. Installing, enabling, or disabling plugins isn't available in this build."
-  zh-CN: "插件通过签名扩展 API 扩展 Scanline；它们贡献的设置会保存到 scanline.toml 的 [plugin_settings] 并在启动时恢复。文本设置以明文保存，凭据请使用 secret 设置（仅保存在内存中）。当前版本不支持安装、启用或禁用插件。"
+  en: "Plugins extend Scanline through the signed extension API. Host modules can be enabled, disabled, or reloaded here; NSH packages activate only at startup, so re-enabling or reloading one requires restarting Scanline. Safe mode blocks untrusted plugins. Installing signed packages isn't available in this build. Plugin settings are saved to scanline.toml under [plugin_settings] and restored on launch; text values are plain text, so use secret settings (memory only) for credentials."
+  zh-CN: "插件通过签名扩展 API 扩展 Scanline。宿主模块可在此启用、禁用或重新加载；NSH 包仅在启动时激活，因此重新启用或重新加载需要重启 Scanline。安全模式会阻止未受信任的插件。当前版本不支持安装签名包。插件设置会保存到 scanline.toml 的 [plugin_settings] 并在启动时恢复；文本设置以明文保存，凭据请使用 secret 设置（仅保存在内存中）。"
+
+settings.pluginSafeMode:
+  en: Safe mode
+  zh-CN: 安全模式
+
+settings.pluginSafeModeHint:
+  en: Blocks untrusted plugins while trusted host modules keep running. Turning it off restores host modules; NSH packages rolled back by safe mode need a restart.
+  zh-CN: 阻止未受信任的插件运行，受信任的宿主模块不受影响。关闭后会恢复宿主模块，但被安全模式回滚的 NSH 包需要重启才能重新激活。
+
+settings.pluginSafeModeFailed:
+  en: Safe mode could not be changed.
+  zh-CN: 无法切换安全模式。
+
+settings.pluginMeta:
+  en: "%{source} · %{version} · %{trust}"
+  zh-CN: "%{source} · %{version} · %{trust}"
+
+settings.pluginSourceHost:
+  en: Host module
+  zh-CN: 宿主模块
+
+settings.pluginSourceNsh:
+  en: NSH package
+  zh-CN: NSH 包
+
+settings.pluginTrusted:
+  en: trusted
+  zh-CN: 受信任
+
+settings.pluginThirdParty:
+  en: third-party
+  zh-CN: 第三方
+
+settings.pluginStateRunning:
+  en: Running
+  zh-CN: 运行中
+
+settings.pluginStateActivated:
+  en: Active
+  zh-CN: 已激活
+
+settings.pluginStateTrial:
+  en: Trial
+  zh-CN: 试用中
+
+settings.pluginStateDisabled:
+  en: Disabled
+  zh-CN: 已禁用
+
+settings.pluginStateBlocked:
+  en: Blocked
+  zh-CN: 已阻止
+
+settings.pluginStateFailed:
+  en: Failed
+  zh-CN: 失败
+
+settings.pluginStateIncompatible:
+  en: Incompatible
+  zh-CN: 不兼容
+
+settings.pluginStateHintBlocked:
+  en: Blocked by safe mode; turn safe mode off to run this module.
+  zh-CN: 被安全模式阻止；关闭安全模式后可运行此模块。
+
+settings.pluginStateHintBlockedNsh:
+  en: Blocked by safe mode; turn safe mode off, then restart Scanline to activate this package.
+  zh-CN: 被安全模式阻止；请先关闭安全模式，再重启 Scanline 以激活此包。
+
+settings.pluginStateHintFailedRestart:
+  en: This package failed to activate; fix the issue and restart Scanline to try again.
+  zh-CN: 此包激活失败；请修复问题后重启 Scanline 重试。
+
+settings.pluginStateHintRestart:
+  en: NSH packages activate only at startup; restart Scanline to enable or reload this package.
+  zh-CN: NSH 包仅在启动时激活；请重启 Scanline 以启用或重新加载此包。
+
+settings.pluginStateHintIncompatible:
+  en: This package is incompatible with this version of Scanline.
+  zh-CN: 此包与当前 Scanline 版本不兼容。
+
+settings.pluginEnable:
+  en: Enable
+  zh-CN: 启用
+
+settings.pluginDisable:
+  en: Disable
+  zh-CN: 禁用
+
+settings.pluginReload:
+  en: Reload
+  zh-CN: 重新加载
+
+settings.pluginEnableLabel:
+  en: Enable %{id}
+  zh-CN: 启用 %{id}
+
+settings.pluginDisableLabel:
+  en: Disable %{id}
+  zh-CN: 禁用 %{id}
+
+settings.pluginReloadLabel:
+  en: Reload %{id}
+  zh-CN: 重新加载 %{id}
+
+settings.pluginActionRefused:
+  en: The plugin action was not applied.
+  zh-CN: 插件操作未生效。
+
+settings.pluginActionFailed:
+  en: The plugin action failed.
+  zh-CN: 插件操作失败。
 
 settings.pluginStorageWarning:
   en: "Plugin settings could not be saved to scanline.toml; changes stay in memory for this session."
   zh-CN: "插件设置无法保存到 scanline.toml，本次会话仅在内存中保留改动。"
 
 settings.pluginEmpty:
-  en: No plugin owners registered.
-  zh-CN: 暂无已注册的插件所有者。
+  en: No plugins or owners registered.
+  zh-CN: 暂无已注册的插件或所有者。
 
 settings.pluginCounts:
   en: "%{commands} commands · %{ui} UI · %{settings} settings · %{diagnostics} diagnostics"

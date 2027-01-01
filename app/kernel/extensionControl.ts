@@ -25,6 +25,7 @@ export type ManagedExtensionState = ExtensionState | NshExtensionRecordState;
 export interface ManagedExtensionContributions {
   commands: number;
   ui: number;
+  settings: number;
   diagnostics: number;
 }
 
@@ -44,17 +45,21 @@ export interface ExtensionControlOptions {
   host: PluginHost;
   manager?: ExtensionManager;
   loader?: NshExtensionLoader | null;
+  /** Called after any control action so host views can refresh. */
+  onChange?: () => void;
 }
 
 export class ExtensionControl {
   readonly host: PluginHost;
   private readonly manager: ExtensionManager | undefined;
   private readonly loader: NshExtensionLoader | null;
+  private readonly onChange: (() => void) | undefined;
 
   constructor(options: ExtensionControlOptions) {
     this.host = options.host;
     this.manager = options.manager;
     this.loader = options.loader ?? null;
+    this.onChange = options.onChange;
   }
 
   /** True when either source has safe mode enabled. */
@@ -71,6 +76,7 @@ export class ExtensionControl {
     const contributionsFor = (id: string): ManagedExtensionContributions => ({
       commands: snapshot.commands.filter((item) => item.owner === id).length,
       ui: snapshot.ui.filter((item) => item.owner === id).length,
+      settings: this.host.kernel.listSettingDefs(id).length,
       diagnostics: diagnostics.filter((item) => item.owner === id).length,
     });
     const statuses: ManagedExtensionStatus[] = [];
@@ -122,65 +128,85 @@ export class ExtensionControl {
     const next = on === true;
     let failure: unknown;
     try {
-      await this.manager?.setSafeMode(next);
-    } catch (cause) {
-      failure = cause;
-    }
-    try {
-      await this.loader?.setSafeMode(next);
-    } catch (cause) {
-      failure ??= cause;
+      try {
+        await this.manager?.setSafeMode(next);
+      } catch (cause) {
+        failure = cause;
+      }
+      try {
+        await this.loader?.setSafeMode(next);
+      } catch (cause) {
+        failure ??= cause;
+      }
+    } finally {
+      this.notify();
     }
     if (failure !== undefined) throw failure;
   }
 
   async enable(id: string): Promise<boolean> {
-    const source = this.sourceOf(id);
-    if (source === "host" && this.manager !== undefined) {
-      return this.manager.enable(id);
+    try {
+      const source = this.sourceOf(id);
+      if (source === "host" && this.manager !== undefined) {
+        return await this.manager.enable(id);
+      }
+      if (source === "nsh" && this.loader !== null) {
+        return await this.loader.enable(id);
+      }
+      return false;
+    } finally {
+      this.notify();
     }
-    if (source === "nsh" && this.loader !== null) {
-      return this.loader.enable(id);
-    }
-    return false;
   }
 
   async disable(id: string): Promise<boolean> {
-    const source = this.sourceOf(id);
-    if (source === "host" && this.manager !== undefined) {
-      return this.manager.disable(id);
+    try {
+      const source = this.sourceOf(id);
+      if (source === "host" && this.manager !== undefined) {
+        return await this.manager.disable(id);
+      }
+      if (source === "nsh" && this.loader !== null) {
+        return await this.loader.disable(id);
+      }
+      return false;
+    } finally {
+      this.notify();
     }
-    if (source === "nsh" && this.loader !== null) {
-      return this.loader.disable(id);
-    }
-    return false;
   }
 
   async reload(id: string): Promise<boolean> {
-    const source = this.sourceOf(id);
-    if (source === "host" && this.manager !== undefined) {
-      return this.manager.reload(id);
+    try {
+      const source = this.sourceOf(id);
+      if (source === "host" && this.manager !== undefined) {
+        return await this.manager.reload(id);
+      }
+      if (source === "nsh" && this.loader !== null) {
+        return await this.loader.reload(id);
+      }
+      return false;
+    } finally {
+      this.notify();
     }
-    if (source === "nsh" && this.loader !== null) {
-      return this.loader.reload(id);
-    }
-    return false;
   }
 
   async remove(id: string): Promise<boolean> {
-    const source = this.sourceOf(id);
-    if (source === "host" && this.manager !== undefined) {
-      return this.manager.remove(id);
-    }
-    if (source === "nsh" && this.loader !== null) {
-      try {
-        await this.loader.uninstall(id);
-        return true;
-      } catch {
-        return false;
+    try {
+      const source = this.sourceOf(id);
+      if (source === "host" && this.manager !== undefined) {
+        return await this.manager.remove(id);
       }
+      if (source === "nsh" && this.loader !== null) {
+        try {
+          await this.loader.uninstall(id);
+          return true;
+        } catch {
+          return false;
+        }
+      }
+      return false;
+    } finally {
+      this.notify();
     }
-    return false;
   }
 
   /** Disposes the NSH loader, then the host (through the manager if present). */
@@ -203,5 +229,13 @@ export class ExtensionControl {
       return "nsh";
     }
     return null;
+  }
+
+  private notify(): void {
+    try {
+      this.onChange?.();
+    } catch {
+      // A host view refresh must never fail a control action.
+    }
   }
 }

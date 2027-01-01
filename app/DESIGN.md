@@ -666,6 +666,7 @@ request still passes the feature-20 trust gate. The surfaces follow the design a
 | Desktop settings group nav | 200px left nav rows crossfade inactive (`text-ink-2`/`hover:bg-tint`) ↔ selected (`bg-tint`/`text-primary`/semibold); the right pane swaps group cards in place with the heading binding | `transition-colors duration-[120ms]` on nav rows; instant (`If`) group content; `motion-reduce:transition-none` |
 | Settings field editing (all nine groups) | Theme rows, switches, segmented controls, selects, text fields and shortcut recorder update the live app in place after `saveConfig` (`theme`/`colorScheme`/terminal/AI/`[keys]` write back to `scanline.toml`); the inline `Saving…`/`Saved` status swaps in place and clears after 1.8s; validation errors (AI, shortcut invalid/reserved/conflict, save failure) appear/disappear in place | theme row and nav-row hover/active washes `transition-colors duration-[120ms]`, theme preview block uses the theme palette; `Switch`/`Segmented`/`Select`/`ShortcutInput` share `Button` transitions (`duration-[120ms]`, `motion-reduce:transition-none`); status/error text instant (`If`) |
 | Plugin-contributed settings (feature 29) | The Plugins group reads `kernel.snapshot()` / `listSettingDefs()` and renders contributed toggle/select/text/secret rows in a `Plugin settings` group with label/description/placeholder/option text resolved through `localizedSettingText` for the active `locale()`; toggle/select write the owner's kernel namespace immediately and persist through `pluginSettingSave` into `scanline.toml` `[plugin_settings."<owner>"]`; text keeps a draft with `Apply` disabled while unchanged (Enter also applies); external writes discard a stale draft (even if the stored value later returns to the old text) and show the stored value; secret uses a masked write-only field that always renders empty, clears after Apply, is never persisted or hydrated once declared secret (a late secret declaration scrubs a previously hydrated text value and drops the in-memory file mirror; the on-disk value is left untouched; hint notes memory only), and rejects cross-owner API writes via the bound `apiFor(owner)` facade; write failures turn the row hint into a localized error and clear on edit or value change; a failed `scanline.toml` save shows a warning block above the owner list that clears on the next successful save; disposing a contribution removes its row without erasing persisted values | no new motion; `Switch`/`Select`/`TextField`/`Button` transitions (`duration-[120ms]`, `motion-reduce:transition-none`); row/hint/warning swaps instant (`If`/`Each` bindings); Android text fields use the `lg` 44px control and `compactTouch` Apply |
+| Plugin management (feature 29) | The Plugins group reads `ExtensionControl.list()` and renders a Safe mode `SettingRow` + `Switch` plus one row per managed host module / NSH package (unmanaged kernel owners stay read-only); each row shows id, state chip, source/version/trust meta, contribution counts, error, state hint and inline action error; Enable/Disable/Reload press `ExtensionControl` and the row swaps state, chip dot/label, counts, hint and button set in place when the control's `onChange` bumps `pluginRevision`; the pressed action shows busy while all row actions disable until it finishes; a blocked untrusted host module shows a disabled Enable with the safe-mode hint while trusted active modules keep Disable/Reload; state chip and inline action error are polite live regions; `settings.plugin*` strings resolve through `t()` for the active locale | no new motion; chip/row/hint swaps instant (`If`/`Each` bindings); `Switch`/`Button` transitions (`duration-[120ms]`, `motion-reduce:transition-none`); Android uses `compactTouch` buttons |
 | Tunnel session panel (feature 26 D) | Tunnel tab mounts in place (banner with status chip, `via <host>`, `up <duration>`, traffic, New rule / Disconnect; desktop rule table and 172px Recent events log; compact rule-card stack); rule rows swap state chip (`Starting`/`Active`/`Paused`/`Stopped`/`Failed`), path, bind/actual port, inline error and stats in place on each 1s tick and action; pause/resume disables its button while busy; delete opens an inline confirm bar (Cancel / Delete); compact cards expand in place on tap to show the up/down traffic detail; disconnecting swaps the chip to `Tunnel disconnected`, mounts the disconnected note with Close tunnel tab and disables New rule/Disconnect/pause; rule menus use the `Menu` popup transition; banner/table/log buttons share `Button`/`IconButton` transitions | instant (`If`/`Each`) bindings keyed by rule id; `Menu` popup transition; button hover/press/focus via `Button` (`duration-[120ms]`, `motion-reduce:transition-none`; status dot/chip `transition-colors duration-[120ms]`); status bar tunnel segment (`status-tunnel`) is a static `role="status"` reading (live region), dot `transition-colors duration-[120ms]` |
 | Tunnel rule form open / close | Root-level global overlay (`TerminalScreen`) mounts over the whole window: card `w-[480px]` (full width compact, scrollable inside) at top offset 110px, header with close `IconButton`, name/kind (`Segmented` Local L / Remote R / Dynamic SOCKS5 with SOCKS unauth note), listen host/port, target host/port (hidden for Dynamic), scope (`Segmented` This host / Global library), inline error (`role="alert"` live region) / wildcard warning block, Cancel / Save rule; wildcard listen addresses need a second confirming press (`Save on all interfaces`, danger); Enter in a field submits; Esc, scrim click or Cancel closes (blocked while saving) | instant (`If` mount/unmount); scrim `token("term")` at 0.45; `zIndex: 22`; inputs/segmented/buttons share `Button` transitions; `motion-reduce:transition-none` |
 | Session type menu (tabs + compact drawer) | The desktop tab-bar chevron after `+` opens the `Menu` list (new terminal, new SFTP, tunnel disabled with hint, new remote desktop, new agent pane; entries follow host services); on mobile the same type entries live in the `⋯` sessions drawer with the tunnel hint directly under the disabled tunnel item; selecting opens the tab/placeholder in place; the tunnel menu entry is disabled with a hint pointing to the host library's Open tunnel menu | `Menu` popup transition; instant (`If`/`Each`) bindings; `Menu` item hover/active `transition-colors duration-[120ms]`; `motion-reduce:transition-none` |
@@ -907,9 +908,24 @@ native `ShellIntegration` (no TSX `fs.write` capability).
   and security show their design structure with every control honestly disabled until those services
   exist; theme import, ligatures/follow-output/start-directory/session restore/update channel/export
   logs have no backing capability and are not rendered as fake controls (or shown disabled where the
-  prototype expects the row); the Plugins group lists owner summaries from the kernel snapshot
-  (commands / UI / settings / diagnostics counts) and, below them, a host `Plugin settings` group
-  rendering contributed `toggle` / `select` / `text` / `secret` controls
+  prototype expects the row); the Plugins group starts with a `Safe mode` `SettingRow` + `Switch`
+  driven by `ExtensionControl.setSafeMode` (updates both host and NSH sources; failures show in
+  the row hint), then one row per managed extension from `ExtensionControl.list()` sorted by id
+  plus unmanaged owners from the kernel snapshot (`core`, built-in demo owners) as read-only rows
+  with contribution counts (commands / UI / settings / diagnostics) and no actions; managed rows
+  show the id, a state chip (Running / Active / Trial / Disabled / Blocked / Failed /
+  Incompatible; host `activation-failed` maps to Failed), `source · version · trust` meta
+  (Host module / NSH package, trusted / third-party), contributions, any activation error, and
+  state hints (safe mode blocks untrusted host modules; NSH packages blocked by safe mode say to
+  turn safe mode off and restart; NSH packages disabled or failed at activation need a restart;
+  incompatible packages cannot be enabled); actions are `Enable` for non-active host modules
+  (`Enable` renders disabled with the safe-mode hint while safe mode blocks an untrusted host
+  module), `Disable` while active, and `Reload` for active host modules only (NSH packages
+  activate only at startup, so no stale Enable/Reload is offered; trusted active host modules keep
+  `Disable`/`Reload` under safe mode); action refusals and failures appear inline below the row
+  in a polite alert live region; state chips use the neutral chip with a semantic status dot and
+  announce state changes via a polite status live region; below the rows a host `Plugin settings` group
+  renders contributed `toggle` / `select` / `text` / `secret` controls
   (`ExtensionApi.settings.register`); contributed values persist in `scanline.toml` under
   `[plugin_settings."<owner>"]` (values are written as TOML strings through `savePluginSetting`,
   hydrated into the kernel namespace on configure and when an owner loads later, external file
@@ -918,14 +934,15 @@ native `ShellIntegration` (no TSX `fs.write` capability).
   hydrated from or written to `scanline.toml` once declared secret (a late secret definition
   scrubs a previously hydrated text value when it still equals the hydrated value and clears the
   in-memory file mirror, without rewriting the file), the field clears after Apply and its hint
-  says it is memory only; a failed save shows a warning block and leaves the session value live; the
-  guide banner states this, says text values are plain text and credentials should use secret
-  settings, and that installing, enabling or disabling plugins is not available yet;
+  says it is memory only; a failed save shows a warning block and leaves the session value live;
+  the guide banner states safe-mode / enable / disable / reload behavior, that NSH packages need a
+  restart, that installing signed packages is not available in this build, and that text values
+  are plain text while credentials should use secret settings;
   extension-supplied label/description/placeholder and
   option text accepts a plain string or a bounded locale map resolved by `localizedSettingText`
   for the active locale; contributions render in one host group rather than the spec's per-plugin
-  `settings_sections` model, and there is no trusted chip yet — the plugin manager UI awaits the
-  §3.4 prototype decision; about uses
+  `settings_sections` model, and management lives in this existing Plugins group rather than the
+  §3.4 exploratory prototype; about uses
   `appInfo`, `checkForUpdate`, `openUrl` and `openPath`; cursor-style overrides map onto NSH's native
   cursor box (`cursorStyleOverrides`). `HostsView` now implements feature 26 batch A: a local
   encrypted host/key vault (`vault/model.ts`, `vault/store.ts`, `vault/sshKey.ts`, native

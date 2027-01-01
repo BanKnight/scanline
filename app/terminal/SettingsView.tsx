@@ -20,6 +20,10 @@ import { t, type TranslationKey } from "nsh/i18n";
 import { checkForUpdate } from "nsh/updater";
 
 import { AI_DEFAULT_ENDPOINTS, aiProviderName } from "../ai/client";
+import type {
+  ManagedExtensionSource,
+  ManagedExtensionState,
+} from "../kernel/extensionControl";
 import {
   KernelError,
   localizedSettingText,
@@ -1299,20 +1303,322 @@ function PluginSettingRow(props: {
   );
 }
 
+interface PluginOwnerView {
+  id: string;
+  source: ManagedExtensionSource;
+  version: string;
+  build: number;
+  trusted: boolean;
+  state: ManagedExtensionState;
+  managed: boolean;
+  error?: string;
+  commands: number;
+  ui: number;
+  settings: number;
+  diagnostics: number;
+}
+
+const PLUGIN_STATE_KEY: Record<ManagedExtensionState, TranslationKey> = {
+  running: "settings.pluginStateRunning",
+  activated: "settings.pluginStateActivated",
+  trial: "settings.pluginStateTrial",
+  disabled: "settings.pluginStateDisabled",
+  blocked: "settings.pluginStateBlocked",
+  failed: "settings.pluginStateFailed",
+  "activation-failed": "settings.pluginStateFailed",
+  incompatible: "settings.pluginStateIncompatible",
+};
+
+const PLUGIN_STATE_DOT: Record<ManagedExtensionState, string> = {
+  running: "bg-success",
+  activated: "bg-success",
+  trial: "bg-warning",
+  disabled: "",
+  blocked: "bg-warning",
+  failed: "bg-danger",
+  "activation-failed": "bg-danger",
+  incompatible: "bg-danger",
+};
+
+function pluginIsActive(state: ManagedExtensionState): boolean {
+  return state === "running" || state === "activated" || state === "trial";
+}
+
+function PluginOwnerRow(props: {
+  workspace: TerminalWorkspace;
+  entry: Accessor<PluginOwnerView>;
+  mobile: boolean;
+  last?: boolean;
+}) {
+  const row = computed(() => props.entry());
+  const rowID = computed(() => `settings-plugin-owner-${row().id}`);
+  const busyAction = signal<"" | "enable" | "disable" | "reload">("");
+  const busy = computed(() => busyAction() !== "");
+  const actionError = signal("");
+  const safeMode = computed(() => {
+    props.workspace.pluginRevision();
+    return props.workspace.extensionControl.safeMode;
+  });
+  const active = computed(() => pluginIsActive(row().state));
+  const enableBlocked = computed(
+    () => safeMode() && !row().trusted && row().source === "host",
+  );
+  const canEnable = computed(
+    () =>
+      row().managed &&
+      !active() &&
+      row().source === "host" &&
+      row().state !== "incompatible",
+  );
+  const stateLabel = computed(() => t(PLUGIN_STATE_KEY[row().state]));
+  const stateDot = computed(() => PLUGIN_STATE_DOT[row().state]);
+  const meta = computed(() => {
+    const entry = row();
+    if (!entry.managed) return "";
+    const source =
+      entry.source === "nsh"
+        ? t("settings.pluginSourceNsh")
+        : t("settings.pluginSourceHost");
+    const trust = entry.trusted
+      ? t("settings.pluginTrusted")
+      : t("settings.pluginThirdParty");
+    return t("settings.pluginMeta", {
+      source,
+      version: `v${entry.version}`,
+      trust,
+    });
+  });
+  const counts = computed(() =>
+    t("settings.pluginCounts", {
+      commands: row().commands,
+      ui: row().ui,
+      settings: row().settings,
+      diagnostics: row().diagnostics,
+    }),
+  );
+  const stateHint = computed(() => {
+    const entry = row();
+    if (!entry.managed) return "";
+    if (entry.source === "nsh") {
+      if (entry.state === "incompatible") {
+        return t("settings.pluginStateHintIncompatible");
+      }
+      if (entry.state === "failed" || entry.state === "activation-failed") {
+        return t("settings.pluginStateHintFailedRestart");
+      }
+      if (entry.state === "blocked" && safeMode()) {
+        return t("settings.pluginStateHintBlockedNsh");
+      }
+      if (entry.state === "disabled" || entry.state === "blocked") {
+        return t("settings.pluginStateHintRestart");
+      }
+      return "";
+    }
+    if (entry.state === "blocked") {
+      return t("settings.pluginStateHintBlocked");
+    }
+    return "";
+  });
+  const runAction = (action: "enable" | "disable" | "reload") => {
+    if (busy()) return;
+    const id = row().id;
+    const control = props.workspace.extensionControl;
+    busyAction.set(action);
+    actionError.set("");
+    const pending =
+      action === "enable"
+        ? control.enable(id)
+        : action === "disable"
+          ? control.disable(id)
+          : control.reload(id);
+    void pending
+      .then((ok) => {
+        if (!ok) actionError.set(t("settings.pluginActionRefused"));
+      })
+      .catch(() => actionError.set(t("settings.pluginActionFailed")))
+      .finally(() => busyAction.set(""));
+  };
+  return (
+    <View
+      class={`flex-col gap-1.5 px-3 py-2.5 ${
+        props.last ? "" : "border-b border-sep-row"
+      }`}
+      testID={rowID()}
+    >
+      <View class="flex-row flex-wrap items-center gap-2">
+        <Text class="min-w-0 flex-1 truncate font-mono text-(length:--text-caption) text-ink-1">
+          {row().id}
+        </Text>
+        <If when={row().managed}>
+          <View
+            role="status"
+            accessibilityLiveRegion="polite"
+            class="shrink-0 flex-row items-center gap-1 rounded-(--r-chip) border border-sep bg-elevated px-2 py-0.5"
+          >
+            <If when={row().state !== "disabled"}>
+              <View
+                class={`size-1.5 shrink-0 rounded-(--r-capsule) ${stateDot()}`}
+              />
+            </If>
+            <Text
+              class="text-(length:--text-micro) font-semibold text-ink-2"
+              testID={`settings-plugin-state-${row().id}`}
+            >
+              {stateLabel()}
+            </Text>
+          </View>
+        </If>
+      </View>
+      <If when={row().managed}>
+        <Text
+          class="text-(length:--text-micro) text-ink-3"
+          testID={`settings-plugin-meta-${row().id}`}
+        >
+          {meta()}
+        </Text>
+      </If>
+      <Text
+        class="text-(length:--text-caption) text-ink-2"
+        testID={`${rowID()}-value`}
+      >
+        {counts()}
+      </Text>
+      <If when={row().error !== undefined}>
+        <Text
+          class="text-(length:--text-micro) text-danger-text"
+          testID={`settings-plugin-error-${row().id}`}
+        >
+          {row().error ?? ""}
+        </Text>
+      </If>
+      <If when={stateHint() !== ""}>
+        <Text
+          class="text-(length:--text-micro) text-ink-3"
+          testID={`settings-plugin-hint-${row().id}`}
+        >
+          {stateHint()}
+        </Text>
+      </If>
+      <If when={actionError() !== ""}>
+        <View role="alert" accessibilityLiveRegion="polite">
+          <Text
+            class="text-(length:--text-micro) text-danger-text"
+            testID={`settings-plugin-action-error-${row().id}`}
+          >
+            {actionError()}
+          </Text>
+        </View>
+      </If>
+      <If when={row().managed && (active() || canEnable())}>
+        <View class="flex-row flex-wrap items-center gap-2">
+          <If when={active()}>
+            <View class="flex-row flex-wrap items-center gap-2">
+              <Button
+                label={t("settings.pluginDisable")}
+                accessibilityLabel={t("settings.pluginDisableLabel", {
+                  id: row().id,
+                })}
+                variant="secondary"
+                size="sm"
+                compactTouch={props.mobile}
+                disabled={busy()}
+                busy={busyAction() === "disable"}
+                onPress={() => runAction("disable")}
+                testID={`settings-plugin-disable-${row().id}`}
+              />
+              <If when={row().source === "host"}>
+                <Button
+                  label={t("settings.pluginReload")}
+                  accessibilityLabel={t("settings.pluginReloadLabel", {
+                    id: row().id,
+                  })}
+                  variant="secondary"
+                  size="sm"
+                  compactTouch={props.mobile}
+                  disabled={busy()}
+                  busy={busyAction() === "reload"}
+                  onPress={() => runAction("reload")}
+                  testID={`settings-plugin-reload-${row().id}`}
+                />
+              </If>
+            </View>
+          </If>
+          <If when={!active()}>
+            <Button
+              label={t("settings.pluginEnable")}
+              accessibilityLabel={t("settings.pluginEnableLabel", {
+                id: row().id,
+              })}
+              variant="secondary"
+              size="sm"
+              compactTouch={props.mobile}
+              disabled={busy() || enableBlocked()}
+              busy={busyAction() === "enable"}
+              onPress={() => runAction("enable")}
+              testID={`settings-plugin-enable-${row().id}`}
+            />
+          </If>
+        </View>
+      </If>
+    </View>
+  );
+}
+
 function PluginGroup(props: { workspace: TerminalWorkspace; mobile: boolean }) {
-  const pluginRows = computed(() => {
+  const pluginRows = computed<PluginOwnerView[]>(() => {
     props.workspace.pluginRevision();
     const kernel = props.workspace.plugins.kernel;
     const snapshot = kernel.snapshot();
-    return snapshot.owners.map((owner) => ({
-      id: owner.id,
-      trusted: owner.trusted,
-      commands: snapshot.commands.filter((c) => c.owner === owner.id).length,
-      ui: snapshot.ui.filter((entry) => entry.owner === owner.id).length,
-      settings: kernel.listSettingDefs(owner.id).length,
-      diagnostics: kernel.diagnostics(owner.id).length,
+    const managed = props.workspace.extensionControl.list();
+    const seen = new Set(managed.map((entry) => entry.id));
+    const rows: PluginOwnerView[] = managed.map((entry) => ({
+      id: entry.id,
+      source: entry.source,
+      version: entry.version,
+      build: entry.build,
+      trusted: entry.trusted,
+      state: entry.state,
+      managed: true,
+      ...(entry.error === undefined ? {} : { error: entry.error }),
+      commands: entry.contributions.commands,
+      ui: entry.contributions.ui,
+      settings: entry.contributions.settings,
+      diagnostics: entry.contributions.diagnostics,
     }));
+    for (const owner of snapshot.owners) {
+      if (seen.has(owner.id)) continue;
+      rows.push({
+        id: owner.id,
+        source: "host",
+        version: "",
+        build: 0,
+        trusted: owner.trusted,
+        state: "running",
+        managed: false,
+        commands: snapshot.commands.filter((item) => item.owner === owner.id)
+          .length,
+        ui: snapshot.ui.filter((item) => item.owner === owner.id).length,
+        settings: kernel.listSettingDefs(owner.id).length,
+        diagnostics: kernel.diagnostics(owner.id).length,
+      });
+    }
+    return rows.sort((a, b) => a.id.localeCompare(b.id));
   });
+  const safeMode = computed(() => {
+    props.workspace.pluginRevision();
+    return props.workspace.extensionControl.safeMode;
+  });
+  const safeModeBusy = signal(false);
+  const safeModeError = signal("");
+  const toggleSafeMode = (on: boolean) => {
+    if (safeModeBusy()) return;
+    safeModeBusy.set(true);
+    safeModeError.set("");
+    void props.workspace.extensionControl
+      .setSafeMode(on)
+      .catch(() => safeModeError.set(t("settings.pluginSafeModeFailed")))
+      .finally(() => safeModeBusy.set(false));
+  };
   const settingDefs = computed(() => {
     props.workspace.pluginRevision();
     return props.workspace.plugins.kernel.listSettingDefs();
@@ -1337,6 +1643,24 @@ function PluginGroup(props: { workspace: TerminalWorkspace; mobile: boolean }) {
         title={t("settings.groupPlugin")}
         testID="settings-group-plugin"
       >
+        <SettingRow
+          label={t("settings.pluginSafeMode")}
+          hint={
+            safeModeError() !== ""
+              ? safeModeError()
+              : t("settings.pluginSafeModeHint")
+          }
+          error={safeModeError() !== ""}
+          testID="settings-plugin-safe-mode"
+        >
+          <Switch
+            checked={safeMode()}
+            disabled={safeModeBusy()}
+            accessibilityLabel={t("settings.pluginSafeMode")}
+            testID="settings-plugin-safe-mode-switch"
+            onChange={toggleSafeMode}
+          />
+        </SettingRow>
         <If when={pluginRows().length === 0}>
           <SettingRow
             label={t("settings.pluginEmpty")}
@@ -1346,15 +1670,10 @@ function PluginGroup(props: { workspace: TerminalWorkspace; mobile: boolean }) {
         </If>
         <Each of={pluginRows()} key={(row) => row.id}>
           {(row, index) => (
-            <SettingRow
-              label={row().id}
-              value={t("settings.pluginCounts", {
-                commands: row().commands,
-                ui: row().ui,
-                settings: row().settings,
-                diagnostics: row().diagnostics,
-              })}
-              testID={`settings-plugin-owner-${row().id}`}
+            <PluginOwnerRow
+              workspace={props.workspace}
+              entry={row}
+              mobile={props.mobile}
               last={index() === pluginRows().length - 1}
             />
           )}
