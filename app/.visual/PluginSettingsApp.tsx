@@ -6,7 +6,7 @@ import { TerminalScreen } from "../terminal/TerminalScreen";
 import { TerminalWorkspace } from "../terminal/workspace";
 
 // Visual capture harness for plugin-contributed settings: a demo owner
-// declares toggle, select and text settings rendered in the settings page.
+// declares toggle, select, text and secret settings rendered in the settings page.
 const config = signal<AppConfig>({ ...DEFAULT_CONFIG });
 const workspace = new TerminalWorkspace({
   trustPersistence: null,
@@ -45,6 +45,14 @@ workspace.plugins.api.settings.register("demo", {
   defaultValue: "/srv/mirror",
   placeholder: "Path",
   order: 3,
+});
+workspace.plugins.api.settings.register("demo", {
+  key: "token",
+  label: "Access token",
+  description: "Optional API token.",
+  kind: "secret",
+  placeholder: "Enter a token",
+  order: 4,
 });
 workspace.plugins.api.settings.set("demo", "autoSync", "true");
 workspace.plugins.api.settings.set("demo", "syncMode", "strict");

@@ -240,3 +240,68 @@ test("dispose rolls active modules back and clears the catalog", async () => {
   expect(manager.host.activeOwners()).toEqual([]);
   expect(manager.host.kernel.owners()).toEqual([]);
 });
+
+test("extension modules receive an owner-bound api facade", async () => {
+  const manager = new ExtensionManager();
+  manager.host.kernel.syncOwners([{ id: "core", trusted: true }]);
+
+  const bound = manager.host.apiFor("ext-a");
+  manager.host.kernel.syncOwners([
+    { id: "core", trusted: true },
+    { id: "ext-a", trusted: false },
+    { id: "ext-b", trusted: false },
+  ]);
+  bound.settings.set("ext-a", "mode", "strict");
+  expect(bound.settings.get("ext-a", "mode")).toBe("strict");
+  expect(codeOf(() => bound.settings.set("ext-b", "mode", "fast"))).toBe(
+    "ERR_KERNEL_DENIED",
+  );
+  expect(codeOf(() => bound.settings.get("ext-b", "mode"))).toBe(
+    "ERR_KERNEL_DENIED",
+  );
+  expect(codeOf(() => bound.commands.register("ext-b", { id: "x.cmd", run() {} }))).toBe(
+    "ERR_KERNEL_DENIED",
+  );
+  expect(codeOf(() => bound.ui.slot("ext-b", "status.left", { id: "x" }))).toBe(
+    "ERR_KERNEL_DENIED",
+  );
+  expect(codeOf(() => bound.events.on("ext-b", "terminal.block", () => {}))).toBe(
+    "ERR_KERNEL_DENIED",
+  );
+  expect(codeOf(() => bound.diagnostics.report("ext-b", "hi"))).toBe(
+    "ERR_KERNEL_DENIED",
+  );
+  expect(codeOf(() => bound.services.effect("ext-b", () => {}))).toBe(
+    "ERR_KERNEL_DENIED",
+  );
+  expect(codeOf(() => bound.authorization.check("ext-b", "blocks.read"))).toBe(
+    "ERR_KERNEL_DENIED",
+  );
+  expect(codeOf(() => bound.sessions.list("ext-b"))).toBe("ERR_KERNEL_DENIED");
+  expect(codeOf(() => bound.blocks.recent("ext-b", "s1"))).toBe(
+    "ERR_KERNEL_DENIED",
+  );
+  expect(codeOf(() => bound.trust.rules("ext-b"))).toBe("ERR_KERNEL_DENIED");
+  expect(codeOf(() => bound.audit.recent("ext-b"))).toBe("ERR_KERNEL_DENIED");
+  expect(codeOf(() => bound.terminals.status("ext-b"))).toBe(
+    "ERR_KERNEL_DENIED",
+  );
+  expect(codeOf(() => bound.transports.status("ext-b"))).toBe(
+    "ERR_KERNEL_DENIED",
+  );
+  expect(codeOf(() => bound.ai.status("ext-b"))).toBe("ERR_KERNEL_DENIED");
+  expect(codeOf(() => bound.plugins.list("ext-b"))).toBe("ERR_KERNEL_DENIED");
+  expect(codeOf(() => manager.host.apiFor("../bad"))).toBe("ERR_KERNEL_INVALID");
+
+  // A module that tries to touch another owner fails activation and rolls back.
+  manager.register({
+    id: "sneaky",
+    activate: (api) => {
+      api.settings.set("core", "theme", "evil");
+    },
+  });
+  expect(await manager.enable("sneaky")).toBe(false);
+  expect(manager.status("sneaky")?.state).toBe("failed");
+  expect(manager.host.kernel.getSetting("core", "theme")).toBe(undefined);
+  manager.dispose();
+});

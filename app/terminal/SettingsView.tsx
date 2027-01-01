@@ -1124,19 +1124,36 @@ function PluginSettingRow(props: {
     if (!kernel.hasOwner(current.owner)) return undefined;
     return kernel.getSetting(current.owner, current.key);
   });
+  const secret = computed(() => def().kind === "secret");
   const value = computed(() => resolveSettingValue(def(), stored()));
-  const draft = signal(value());
+  const draft = signal(secret() ? "" : value());
   const draftFor = signal(value());
   const dirty = signal(false);
   const error = signal<TranslationKey | "">("");
   const errorAt = signal("");
+  // Count stored-value changes without copying one signal into another. A
+  // draft invalidated by an external write stays invalid even if the stored
+  // value later returns to the same text (and for secrets, is never echoed).
+  const valueEpoch = computed<{ value: string; epoch: number }>((previous) => {
+    const current = value();
+    if (previous === undefined) return { value: current, epoch: 0 };
+    return previous.value === current
+      ? previous
+      : { value: current, epoch: previous.epoch + 1 };
+  });
+  const draftEpoch = signal(valueEpoch().epoch);
   const rowID = computed(() => {
     const current = def();
     return `settings-plugin-setting-${current.owner}-${current.key}`;
   });
   // A draft stays active only while the stored value is unchanged; external
   // writes win and errors clear once the value they described is gone.
-  const editing = computed(() => dirty() && draftFor() === value());
+  const editing = computed(
+    () =>
+      dirty() &&
+      draftFor() === value() &&
+      draftEpoch() === valueEpoch().epoch,
+  );
   const failure = computed(() => {
     const code = error();
     return code !== "" && errorAt() === value() ? code : "";
@@ -1173,11 +1190,24 @@ function PluginSettingRow(props: {
     if (code !== "") return t(code);
     const current = def();
     const description = localized().description;
-    if (description === undefined) return current.owner;
-    return t("settings.pluginSettingHint", {
-      owner: current.owner,
-      description,
-    });
+    const base =
+      description === undefined
+        ? current.owner
+        : t("settings.pluginSettingHint", {
+            owner: current.owner,
+            description,
+          });
+    return current.kind === "secret"
+      ? t("settings.pluginSecretHint", { base })
+      : base;
+  });
+  const inputValue = computed(() =>
+    editing() ? draft() : secret() ? "" : value(),
+  );
+  const inputPlaceholder = computed(() => {
+    const declared = localized().placeholder;
+    if (declared !== "") return declared;
+    return secret() ? t("settings.pluginSecretPlaceholder") : "";
   });
   const commit = (next: string) => {
     const current = def();
@@ -1193,7 +1223,10 @@ function PluginSettingRow(props: {
   };
   const applyText = () => {
     if (!editing()) return;
-    if (commit(draft())) dirty.set(false);
+    if (commit(draft())) {
+      dirty.set(false);
+      if (secret()) draft.set("");
+    }
   };
   return (
     <SettingRow
@@ -1226,18 +1259,20 @@ function PluginSettingRow(props: {
             }}
           />
         </If>
-        <If when={def().kind === "text"}>
+        <If when={def().kind === "text" || def().kind === "secret"}>
           <View
             class={`${props.mobile ? "w-[180px]" : "w-[200px]"} flex-row items-center gap-2`}
           >
             <TextField
-              value={editing() ? draft() : value()}
-              placeholder={localized().placeholder}
+              value={inputValue()}
+              placeholder={inputPlaceholder()}
               accessibilityLabel={localized().label}
+              masked={secret()}
               size={props.mobile ? "lg" : "sm"}
               testID={`${rowID()}-input`}
               onChange={(next) => {
                 draftFor.set(value());
+                draftEpoch.set(valueEpoch().epoch);
                 draft.set(next);
                 dirty.set(true);
                 error.set("");

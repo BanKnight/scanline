@@ -14,6 +14,7 @@ const state = (app: Awaited<ReturnType<typeof open>>) =>
     autoSync: string | null;
     syncMode: string | null;
     mirror: string | null;
+    hasToken: boolean;
   };
 
 async function openPluginSettings(
@@ -36,7 +37,7 @@ test("plugin settings render contributed controls and write the kernel namespace
 
   expect(
     app.texts("id:settings-plugin-owner-demo-value").join(""),
-  ).toContain("3 settings");
+  ).toContain("4 settings");
   expect(app.shows("id:settings-group-plugin-settings")).toBe(true);
   const toggleRow = "settings-plugin-setting-demo-autoSync";
   const selectRow = "settings-plugin-setting-demo-syncMode";
@@ -85,6 +86,14 @@ test("plugin settings render contributed controls and write the kernel namespace
   });
   expect(app.value(`id:${textRow}-input`)).toBe("/opt/mirror");
   expect(app.accessibility(`id:${textRow}-apply`)?.disabled).toBe(true);
+  // Returning the stored value to the draft's old base does not revive the
+  // stale draft after an external write.
+  await app.press("id:fixture-set-mirror");
+  await app.waitUntil(() => state(app).mirror === "/mnt/remote", {
+    timeout: 5000,
+  });
+  expect(app.value(`id:${textRow}-input`)).toBe("/mnt/remote");
+  expect(app.accessibility(`id:${textRow}-apply`)?.disabled).toBe(true);
 
   // Disposing the contribution removes its row through the kernel revision.
   await app.press("id:fixture-dispose-toggle");
@@ -95,7 +104,25 @@ test("plugin settings render contributed controls and write the kernel namespace
   expect(app.shows("id:settings-group-plugin-settings")).toBe(true);
   expect(
     app.texts("id:settings-plugin-owner-demo-value").join(""),
-  ).toContain("2 settings");
+  ).toContain("3 settings");
+});
+
+test("secret settings stay masked, in memory only, and are never persisted", async () => {
+  const app = await openPluginSettings("./SettingsPluginFixture.tsx", DESKTOP);
+  const row = "settings-plugin-setting-demo-token";
+  expect(app.texts(`id:${row}-hint`).join("")).toBe(
+    "demo · Optional API token. · Memory only, not saved to scanline.toml",
+  );
+  expect(app.value(`id:${row}-input`)).toBe("");
+  expect(app.accessibility(`id:${row}-apply`)?.disabled).toBe(true);
+
+  await app.type(`id:${row}-input`, "s3cret-token");
+  await app.press(`id:${row}-apply`);
+  await app.waitUntil(() => state(app).hasToken === true, { timeout: 5000 });
+  expect(app.value(`id:${row}-input`)).toBe("");
+  expect(app.accessibility(`id:${row}-apply`)?.disabled).toBe(true);
+  // No scanline.toml save is requested for a secret value.
+  expect(app.texts("id:fixture-saved").join("")).toBe("");
 });
 
 test("plugin setting write failures surface a localized error and keep the old value", async () => {
@@ -156,6 +183,9 @@ test("contributed setting text follows the active locale", async () => {
   );
   expect(app.accessibility(`id:${textRow}-input`)?.label).toBe("镜像路径");
   expect(app.accessibility(`id:${textRow}-apply`)?.label).toBe("应用 镜像路径");
+  expect(
+    app.accessibility("id:settings-plugin-setting-demo-token-input")?.label,
+  ).toBe("访问令牌");
   await app.press(`id:${selectRow}-select`);
   expect(app.shows("label:严格")).toBe(true);
   await app.press("label:严格");

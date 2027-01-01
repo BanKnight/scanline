@@ -184,3 +184,139 @@ test("config refreshes follow the file, keep local divergence and mirror deletio
   expect(calls.length).toBe(beforeDelete);
   workspace.dispose();
 });
+
+test("secret settings never hydrate from or write to scanline.toml", async () => {
+  const calls: unknown[] = [];
+  const workspace = openWorkspace(async (owner, key, value) => {
+    calls.push({ owner, key, value });
+    return { ok: true };
+  });
+  workspace.plugins.kernel.syncOwners([
+    { id: "core", trusted: true },
+    { id: "demo" },
+  ]);
+  workspace.plugins.kernel.registerSetting("demo", {
+    key: "token",
+    label: "Access token",
+    kind: "secret",
+  });
+  workspace.plugins.kernel.registerSetting("demo", {
+    key: "mirror",
+    label: "Mirror",
+    kind: "text",
+  });
+  workspace.configure(configWith({
+    demo: { token: "persisted-secret", mirror: "/srv/mirror" },
+  }));
+  expect(workspace.plugins.kernel.getSetting("demo", "token")).toBe(undefined);
+  expect(workspace.plugins.kernel.getSetting("demo", "mirror")).toBe(
+    "/srv/mirror",
+  );
+
+  // Explicit secret writes stay in memory; normal settings still persist.
+  workspace.plugins.kernel.setSetting("demo", "token", "session-secret");
+  workspace.plugins.kernel.setSetting("demo", "mirror", "/local");
+  await workspace.flushPluginSettings();
+  expect(calls).toEqual([
+    { owner: "demo", key: "mirror", value: "/local" },
+  ]);
+  expect(workspace.plugins.kernel.getSetting("demo", "token")).toBe(
+    "session-secret",
+  );
+
+  // External config refreshes neither apply nor overwrite the secret value.
+  workspace.configure(configWith({
+    demo: { token: "other-secret", mirror: "/other" },
+  }));
+  expect(workspace.plugins.kernel.getSetting("demo", "token")).toBe(
+    "session-secret",
+  );
+  expect(workspace.plugins.kernel.getSetting("demo", "mirror")).toBe("/other");
+  await workspace.flushPluginSettings();
+  expect(calls.length).toBe(1);
+  workspace.dispose();
+
+  // A secret definition registered after hydration scrubs the hydrated value.
+  const late = openWorkspace(async (owner, key, value) => {
+    calls.push({ owner, key, value });
+    return { ok: true };
+  });
+  late.plugins.kernel.syncOwners([
+    { id: "core", trusted: true },
+    { id: "demo" },
+  ]);
+  late.configure(configWith({ demo: { token: "persisted-secret" } }));
+  expect(late.plugins.kernel.getSetting("demo", "token")).toBe(
+    "persisted-secret",
+  );
+  const disposeSecret = late.plugins.kernel.registerSetting("demo", {
+    key: "token",
+    label: "Access token",
+    kind: "secret",
+  });
+  expect(late.plugins.kernel.getSetting("demo", "token")).toBe(undefined);
+  await late.flushPluginSettings();
+  expect(calls.length).toBe(1);
+
+  // A scrubbed secret is forgotten in memory too: re-declaring the key as
+  // text must not resurrect the old file value.
+  disposeSecret();
+  late.plugins.kernel.registerSetting("demo", {
+    key: "token",
+    label: "Access token",
+    kind: "text",
+  });
+  expect(late.plugins.kernel.getSetting("demo", "token")).toBe(undefined);
+  late.dispose();
+});
+
+test("secret writes equal to an old persisted value are kept, not scrubbed", async () => {
+  const calls: unknown[] = [];
+  const workspace = openWorkspace(async (owner, key, value) => {
+    calls.push({ owner, key, value });
+    return { ok: true };
+  });
+  workspace.plugins.kernel.syncOwners([
+    { id: "core", trusted: true },
+    { id: "demo" },
+  ]);
+  workspace.configure(configWith({ demo: { token: "persisted-secret" } }));
+  workspace.plugins.kernel.registerSetting("demo", {
+    key: "token",
+    label: "Access token",
+    kind: "secret",
+  });
+  // The hydrated copy was scrubbed; a later explicit write with the same
+  // text is session state and must survive.
+  workspace.plugins.kernel.setSetting("demo", "token", "persisted-secret");
+  expect(workspace.plugins.kernel.getSetting("demo", "token")).toBe(
+    "persisted-secret",
+  );
+  await workspace.flushPluginSettings();
+  expect(calls.length).toBe(0);
+  workspace.dispose();
+});
+
+test("a secret registered right after an explicit set never reaches disk", async () => {
+  const calls: unknown[] = [];
+  const workspace = openWorkspace(async (owner, key, value) => {
+    calls.push({ owner, key, value });
+    return { ok: true };
+  });
+  workspace.plugins.kernel.syncOwners([
+    { id: "core", trusted: true },
+    { id: "demo" },
+  ]);
+  workspace.plugins.kernel.setSetting("demo", "token", "early-secret");
+  workspace.plugins.kernel.registerSetting("demo", {
+    key: "token",
+    label: "Access token",
+    kind: "secret",
+  });
+  await workspace.flushPluginSettings();
+  expect(calls).toEqual([]);
+  expect(workspace.plugins.kernel.getSetting("demo", "token")).toBe(
+    "early-secret",
+  );
+  workspace.dispose();
+});

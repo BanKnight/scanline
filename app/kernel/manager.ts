@@ -8,9 +8,9 @@
  *
  * Actual disk loading (`updates::extensions_to_run`) and `nshpkg` install /
  * signature handling stay outside this module; a loaded module is handed in
- * as `{ id, version, trusted, activate(api) }`, mirroring the NSH contract
- * where one shared `api` object is passed to every extension and activation
- * may return a cleanup disposer.
+ * as `{ id, version, trusted, activate(api) }`. Each module receives an
+ * owner-bound facade from `PluginHost.apiFor(id)` so it cannot write another
+ * owner's namespace; activation may return a cleanup disposer.
  */
 
 import { PluginHost, type ActivateResult, type ExtensionApi } from "./hostApi";
@@ -24,7 +24,7 @@ export interface ExtensionModule {
   version?: string;
   /** Built-in / user-authorized modules may run in safe mode. */
   trusted?: boolean;
-  /** Called with the single shared host API; may return a cleanup disposer. */
+  /** Called with an owner-bound host API; may return a cleanup disposer. */
   activate: (api: ExtensionApi) => ActivateResult;
 }
 
@@ -261,7 +261,7 @@ export class ExtensionManager {
     const id = entry.module.id;
     const ok = await this.host.activate(
       { id, trusted: entry.trusted },
-      () => entry.module.activate(this.host.api),
+      () => entry.module.activate(this.host.apiFor(id)),
     );
     if (ok) {
       entry.state = "running";

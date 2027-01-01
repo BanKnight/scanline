@@ -550,3 +550,49 @@ test("setting change hook reports explicit writes and removals only", () => {
     codeOf(() => kernel.onSettingChange("nope" as unknown as () => void)),
   ).toBe("ERR_KERNEL_INVALID");
 });
+
+test("secret settings accept text metadata and are flagged memory-only", () => {
+  const kernel = new PluginKernel();
+  kernel.syncOwners([{ id: "core", trusted: true }, { id: "demo" }]);
+  const dispose = kernel.registerSetting("demo", {
+    key: "token",
+    label: "Access token",
+    description: "Optional API token.",
+    kind: "secret",
+    placeholder: "Enter a token",
+    order: 3,
+  });
+  kernel.registerSetting("demo", {
+    key: "mirror",
+    label: "Mirror",
+    kind: "text",
+  });
+  const defs = kernel.listSettingDefs("demo");
+  const secret = defs.find((def) => def.key === "token")!;
+  expect(secret).toMatchObject({
+    kind: "secret",
+    defaultValue: "",
+    placeholder: "Enter a token",
+  });
+  expect(kernel.isSecretSetting("demo", "token")).toBe(true);
+  expect(kernel.isSecretSetting("demo", "mirror")).toBe(false);
+  expect(kernel.isSecretSetting("demo", "missing")).toBe(false);
+  expect(kernel.isSecretSetting("bad owner", "token")).toBe(false);
+  expect(resolveSettingValue(secret, "s3cret")).toBe("s3cret");
+  expect(resolveSettingValue(secret, "a\u0000b")).toBe("");
+
+  // Placeholder is limited to text/secret kinds.
+  expect(
+    codeOf(() =>
+      kernel.registerSetting("demo", {
+        key: "flag",
+        label: "Flag",
+        kind: "toggle",
+        placeholder: "nope",
+      }),
+    ),
+  ).toBe("ERR_KERNEL_INVALID");
+  dispose();
+  expect(kernel.isSecretSetting("demo", "token")).toBe(false);
+  kernel.dispose();
+});

@@ -216,6 +216,11 @@ function pluginActor(owner: string): string {
   return `plugin:${owner}`.slice(0, 160);
 }
 
+/** Key for the workspace's hydrated plugin-setting provenance map. */
+function pluginSettingStorageKey(owner: string, key: string): string {
+  return `${owner}\u0000${key}`;
+}
+
 export type ApprovalSurface = "global" | "inline";
 
 export interface ApprovalRequest {
@@ -543,6 +548,12 @@ export class TerminalWorkspace {
     | ((owner: string, key: string, value: string | null) => Promise<ConfigSaveResult>)
     | null;
   private persistedPluginSettings: Record<string, Record<string, string>> = {};
+  /**
+   * Values this workspace copied from scanline.toml into the kernel, keyed
+   * `owner\0key`. Scrubbing a secret definition only drops values still equal
+   * to this provenance record, never a value a plugin or user wrote later.
+   */
+  private hydratedPluginSettings = new Map<string, string>();
   private pluginSettingsHydrating = false;
   private pluginSettingsSaveTail: Promise<void> = Promise.resolve();
   private readonly hostConnectorFactory: HostConnectorFactory | null;
@@ -625,6 +636,9 @@ export class TerminalWorkspace {
     this.unsubscribePluginSettings = this.plugins.kernel.onSettingChange(
       (change) => {
         if (this.disposed || this.pluginSettingsHydrating) return;
+        this.hydratedPluginSettings.delete(
+          pluginSettingStorageKey(change.owner, change.key),
+        );
         this.queuePluginSettingSave(change.owner, change.key, change.value);
       },
     );
@@ -4247,10 +4261,12 @@ export class TerminalWorkspace {
     const persisted = this.persistedPluginSettings;
     this.pluginSettingsHydrating = true;
     try {
+      this.scrubHydratedSecrets();
       for (const owner of Object.keys(persisted)) {
         if (!kernel.hasOwner(owner)) continue;
         const settings = persisted[owner]!;
         for (const key of Object.keys(settings)) {
+          if (kernel.isSecretSetting(owner, key)) continue;
           let current: string | undefined;
           try {
             current = kernel.getSetting(owner, key);
@@ -4258,8 +4274,13 @@ export class TerminalWorkspace {
             continue;
           }
           if (current !== undefined) continue;
+          const stored = settings[key]!;
           try {
-            kernel.setSetting(owner, key, settings[key]!);
+            kernel.setSetting(owner, key, stored);
+            this.hydratedPluginSettings.set(
+              pluginSettingStorageKey(owner, key),
+              stored,
+            );
           } catch {
             // Limits or validation reject out-of-range persisted values.
           }
@@ -4284,6 +4305,7 @@ export class TerminalWorkspace {
     const owners = new Set([...Object.keys(previous), ...Object.keys(next)]);
     this.pluginSettingsHydrating = true;
     try {
+      this.scrubHydratedSecrets();
       for (const owner of owners) {
         if (!kernel.hasOwner(owner)) continue;
         const oldSettings = previous[owner] ?? {};
@@ -4293,6 +4315,7 @@ export class TerminalWorkspace {
           ...Object.keys(newSettings),
         ]);
         for (const key of keys) {
+          if (kernel.isSecretSetting(owner, key)) continue;
           const hadOld = Object.hasOwn(oldSettings, key);
           const hasNew = Object.hasOwn(newSettings, key);
           const oldValue = hadOld ? oldSettings[key] : undefined;
@@ -4303,25 +4326,33 @@ export class TerminalWorkspace {
           } catch {
             continue;
           }
+          const storageKey = pluginSettingStorageKey(owner, key);
           if (hasNew && newValue !== undefined) {
-            if (current === newValue) continue;
+            if (current === newValue) {
+              this.hydratedPluginSettings.set(storageKey, newValue);
+              continue;
+            }
             if (current === undefined || !hadOld || current === oldValue) {
               try {
                 kernel.setSetting(owner, key, newValue);
+                this.hydratedPluginSettings.set(storageKey, newValue);
               } catch {
                 // Out-of-range persisted values stay ignored.
               }
             } else {
+              this.hydratedPluginSettings.delete(storageKey);
               this.queuePluginSettingSave(owner, key, current);
             }
           } else if (hadOld && oldValue !== undefined) {
             if (current === oldValue) {
+              this.hydratedPluginSettings.delete(storageKey);
               try {
                 kernel.removeSetting(owner, key);
               } catch {
                 // Owner vanished or key rejected; nothing to clear.
               }
             } else if (current !== undefined) {
+              this.hydratedPluginSettings.delete(storageKey);
               this.queuePluginSettingSave(owner, key, current);
             }
           }
@@ -4337,9 +4368,14 @@ export class TerminalWorkspace {
     key: string,
     value: string | null,
   ): void {
+    if (this.plugins.kernel.isSecretSetting(owner, key)) return;
     const save = this.pluginSettingSave;
     if (save === null) return;
     this.pluginSettingsSaveTail = this.pluginSettingsSaveTail.then(async () => {
+      // The definition may have become secret after this write was queued
+      // (for example a module sets a value before registering its secret
+      // setting); never persist in that case.
+      if (this.plugins.kernel.isSecretSetting(owner, key)) return;
       let result: ConfigSaveResult;
       try {
         result = await save(owner, key, value);
@@ -4349,10 +4385,59 @@ export class TerminalWorkspace {
           error: cause instanceof Error ? cause.message : String(cause),
         };
       }
-      if (result.ok) this.recordPersistedPluginSetting(owner, key, value);
+      const secretNow = this.plugins.kernel.isSecretSetting(owner, key);
+      if (result.ok && !secretNow) {
+        this.recordPersistedPluginSetting(owner, key, value);
+      }
+      if (secretNow) {
+        this.dropPersistedPluginSetting(owner, key);
+        this.hydratedPluginSettings.delete(pluginSettingStorageKey(owner, key));
+      }
       if (this.disposed) return;
       this.pluginSettingsStorageFailed.set(!result.ok);
     });
+  }
+
+  /**
+   * Drops values hydrated before their owner declared the setting as
+   * `secret` (only when the kernel still holds that exact hydrated value),
+   * and forgets secret entries in the in-memory file mirror so a later
+   * `text` definition cannot resurrect them. The file itself is untouched.
+   */
+  private scrubHydratedSecrets(): void {
+    const kernel = this.plugins.kernel;
+    for (const def of kernel.listSettingDefs()) {
+      if (def.kind !== "secret") continue;
+      const storageKey = pluginSettingStorageKey(def.owner, def.key);
+      const hydrated = this.hydratedPluginSettings.get(storageKey);
+      if (hydrated !== undefined) {
+        let current: string | undefined;
+        try {
+          current = kernel.getSetting(def.owner, def.key);
+        } catch {
+          current = undefined;
+        }
+        this.hydratedPluginSettings.delete(storageKey);
+        if (current !== undefined && current === hydrated) {
+          try {
+            kernel.removeSetting(def.owner, def.key);
+          } catch {
+            // Owner vanished or key rejected; nothing to scrub.
+          }
+        }
+      }
+      this.dropPersistedPluginSetting(def.owner, def.key);
+    }
+  }
+
+  /** Forgets an in-memory file value without touching scanline.toml. */
+  private dropPersistedPluginSetting(owner: string, key: string): void {
+    const settings = this.persistedPluginSettings[owner];
+    if (settings === undefined || !Object.hasOwn(settings, key)) return;
+    delete settings[key];
+    if (Object.keys(settings).length === 0) {
+      delete this.persistedPluginSettings[owner];
+    }
   }
 
   private recordPersistedPluginSetting(

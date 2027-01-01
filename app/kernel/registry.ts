@@ -109,7 +109,12 @@ export interface UiEntry {
 export type EventListener = (payload: unknown) => void | Promise<void>;
 
 /** Setting control kinds the host settings page can render. */
-export type SettingKind = "toggle" | "text" | "select";
+/**
+ * Setting control kinds: `secret` is a write-only text input kept in memory
+ * for the session — its value is never written to `scanline.toml` and the
+ * settings page never echoes it back.
+ */
+export type SettingKind = "toggle" | "text" | "select" | "secret";
 
 /**
  * Extension-supplied settings text: a plain string, or a map of BCP 47
@@ -286,7 +291,12 @@ function isPromiseLike<T>(value: T | Promise<T>): value is Promise<T> {
   );
 }
 
-const SETTING_KINDS: readonly SettingKind[] = ["toggle", "text", "select"];
+const SETTING_KINDS: readonly SettingKind[] = [
+  "toggle",
+  "text",
+  "select",
+  "secret",
+];
 
 function plainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -1025,10 +1035,10 @@ export class PluginKernel {
     }
     let placeholderNorm: NormalizedSettingText | undefined;
     if (def.placeholder !== undefined) {
-      if (def.kind !== "text") {
+      if (def.kind !== "text" && def.kind !== "secret") {
         throw new KernelError(
           "ERR_KERNEL_INVALID",
-          `setting ${def.key} placeholder requires kind text`,
+          `setting ${def.key} placeholder requires kind text or secret`,
         );
       }
       placeholderNorm = normalizeSettingText(
@@ -1147,6 +1157,17 @@ export class PluginKernel {
         : { placeholderLocales: { ...entry.placeholderLocales } }),
       order: entry.order,
     }));
+  }
+
+  /** Whether this owner's contributing definition is a memory-only secret. */
+  isSecretSetting(owner: string, key: string): boolean {
+    if (!isValidOwnerId(owner) || !isValidSettingKey(key)) return false;
+    const entry = this.settingDefs.get(`${owner}\u0000${key}`);
+    return (
+      entry !== undefined &&
+      entry.registration.active &&
+      entry.kind === "secret"
+    );
   }
 
   // ---- Diagnostics ----

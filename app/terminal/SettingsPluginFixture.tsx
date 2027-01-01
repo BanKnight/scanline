@@ -8,7 +8,7 @@ import { TerminalScreen } from "./TerminalScreen";
 import { TerminalWorkspace } from "./workspace";
 
 // Test/preview harness for plugin-contributed settings: a demo owner
-// declares toggle, select and text settings rendered by the settings page and
+// declares toggle, select, text and secret settings rendered by the settings page and
 // stored in the kernel's per-owner namespace, mirrored into an in-memory
 // scanline.toml stand-in through pluginSettingSave.
 const saved = signal("");
@@ -70,6 +70,17 @@ workspace.plugins.api.settings.register("demo", {
   placeholder: { en: "Path", "zh-CN": "路径" },
   order: 3,
 });
+workspace.plugins.api.settings.register("demo", {
+  key: "token",
+  label: { en: "Access token", "zh-CN": "访问令牌" },
+  description: {
+    en: "Optional API token.",
+    "zh-CN": "可选的 API 令牌。",
+  },
+  kind: "secret",
+  placeholder: { en: "Enter a new token", "zh-CN": "输入新令牌" },
+  order: 4,
+});
 
 function SettingsPluginFixture() {
   const pluginState = computed(() => {
@@ -79,6 +90,7 @@ function SettingsPluginFixture() {
       autoSync: kernel.getSetting("demo", "autoSync") ?? null,
       syncMode: kernel.getSetting("demo", "syncMode") ?? null,
       mirror: kernel.getSetting("demo", "mirror") ?? null,
+      hasToken: kernel.getSetting("demo", "token") !== undefined,
     });
   });
   return (

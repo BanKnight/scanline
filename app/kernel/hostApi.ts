@@ -1,15 +1,18 @@
 /**
  * Public extension API and host lifecycle orchestration (ADR 0002 §1/§2/§5).
  *
- * One frozen `ExtensionApi` object is passed to every loaded extension; it is
- * a thin adapter over `PluginKernel`. Owner ids are self-reported and only
- * used for attribution/diagnostics (same-VM trust model, ADR 0002 §1).
+ * The host shares one `ExtensionApi` adapter over `PluginKernel`; each
+ * loaded extension receives an owner-bound facade from `PluginHost.apiFor`,
+ * so calls naming another owner are refused before reaching the kernel. This
+ * is a guard against accidental cross-owner writes, not a sandbox boundary
+ * (same-VM trust model, ADR 0002 §1).
  */
 
 import {
   KERNEL_API_VERSION,
   KernelError,
   PluginKernel,
+  isValidOwnerId,
   type CommandDef,
   type DiagnosticLevel,
   type Disposer,
@@ -184,7 +187,16 @@ export function createExtensionApi(
   composition: CompositionKernel = new CompositionKernel(),
   authorization: AuthorizationKernel = new AuthorizationKernel(),
   namespaces: NamespaceHost = new NamespaceHost(authorization),
+  boundOwner?: string,
 ): ExtensionApi {
+  const requireOwnerMatch = (owner: string): void => {
+    if (boundOwner !== undefined && owner !== boundOwner) {
+      throw new KernelError(
+        "ERR_KERNEL_DENIED",
+        "extension api is bound to another owner",
+      );
+    }
+  };
   return Object.freeze({
     version: KERNEL_API_VERSION,
     commands: Object.freeze({
@@ -192,7 +204,10 @@ export function createExtensionApi(
         owner: string,
         def: CommandDef,
         options?: RegisterOptions,
-      ): Disposer => kernel.registerCommand(owner, def, options),
+      ): Disposer => {
+        requireOwnerMatch(owner);
+        return kernel.registerCommand(owner, def, options);
+      },
     }),
     ui: Object.freeze({
       slot: (
@@ -200,34 +215,52 @@ export function createExtensionApi(
         slot: string,
         contribution: UiContribution,
         options?: RegisterOptions,
-      ): Disposer => kernel.registerUi(owner, slot, contribution, options),
+      ): Disposer => {
+        requireOwnerMatch(owner);
+        return kernel.registerUi(owner, slot, contribution, options);
+      },
     }),
     events: Object.freeze({
-      on: (owner: string, event: string, listener: EventListener): Disposer =>
-        kernel.on(owner, event, listener),
+      on: (owner: string, event: string, listener: EventListener): Disposer => {
+        requireOwnerMatch(owner);
+        return kernel.on(owner, event, listener);
+      },
     }),
     settings: Object.freeze({
-      get: (owner: string, key: string): string | undefined =>
-        kernel.getSetting(owner, key),
-      set: (owner: string, key: string, value: string): void =>
-        kernel.setSetting(owner, key, value),
-      remove: (owner: string, key: string): boolean =>
-        kernel.removeSetting(owner, key),
+      get: (owner: string, key: string): string | undefined => {
+        requireOwnerMatch(owner);
+        return kernel.getSetting(owner, key);
+      },
+      set: (owner: string, key: string, value: string): void => {
+        requireOwnerMatch(owner);
+        kernel.setSetting(owner, key, value);
+      },
+      remove: (owner: string, key: string): boolean => {
+        requireOwnerMatch(owner);
+        return kernel.removeSetting(owner, key);
+      },
       register: (
         owner: string,
         def: SettingDef,
         options?: RegisterOptions,
-      ): Disposer => kernel.registerSetting(owner, def, options),
+      ): Disposer => {
+        requireOwnerMatch(owner);
+        return kernel.registerSetting(owner, def, options);
+      },
     }),
     diagnostics: Object.freeze({
       report: (
         owner: string,
         message: string,
         level: DiagnosticLevel = "info",
-      ): void => kernel.report(owner, level, message),
+      ): void => {
+        requireOwnerMatch(owner);
+        kernel.report(owner, level, message);
+      },
     }),
     services: Object.freeze({
       effect(owner: string, fn: () => void | Disposer): Disposer {
+        requireOwnerMatch(owner);
         requireLoadedOwner(kernel, owner);
         ensureScope(composition, owner);
         return composition.effect(owner, fn);
@@ -238,6 +271,7 @@ export function createExtensionApi(
         value: T,
         options?: ServiceOptions<T>,
       ): Disposer {
+        requireOwnerMatch(owner);
         requireLoadedOwner(kernel, owner);
         ensureScope(composition, owner);
         return composition.provide(owner, name, value, options);
@@ -248,11 +282,13 @@ export function createExtensionApi(
         create: ServiceFactory<T>,
         options?: ServiceOptions<T>,
       ): Disposer {
+        requireOwnerMatch(owner);
         requireLoadedOwner(kernel, owner);
         ensureScope(composition, owner);
         return composition.provideFactory(owner, name, create, options);
       },
       get<T = unknown>(owner: string, name: string): T | undefined {
+        requireOwnerMatch(owner);
         requireLoadedOwner(kernel, owner);
         return composition.get<T>(name);
       },
@@ -264,12 +300,14 @@ export function createExtensionApi(
         resource?: string,
         context?: AuthorizationContext,
       ): AuthorizationResult {
+        requireOwnerMatch(owner);
         requireLoadedOwner(kernel, owner);
         return authorization.check(owner, capability, resource, context);
       },
     }),
     sessions: Object.freeze({
       list(owner: string): HostSessionSummary[] {
+        requireOwnerMatch(owner);
         requireLoadedOwner(kernel, owner);
         return namespaces.sessionsList(owner);
       },
@@ -280,28 +318,33 @@ export function createExtensionApi(
         sessionId: string,
         limit?: number,
       ): HostBlockSnapshot[] {
+        requireOwnerMatch(owner);
         requireLoadedOwner(kernel, owner);
         return namespaces.blocksRecent(owner, sessionId, limit);
       },
       rerun(owner: string, sessionId: string, blockId: number): HostExecOutcome {
+        requireOwnerMatch(owner);
         requireLoadedOwner(kernel, owner);
         return namespaces.blocksRerun(owner, sessionId, blockId);
       },
     }),
     trust: Object.freeze({
       rules(owner: string): HostTrustRule[] {
+        requireOwnerMatch(owner);
         requireLoadedOwner(kernel, owner);
         return namespaces.trustRules(owner);
       },
     }),
     audit: Object.freeze({
       recent(owner: string, limit?: number): HostAuditEvent[] {
+        requireOwnerMatch(owner);
         requireLoadedOwner(kernel, owner);
         return namespaces.auditRecent(owner, limit);
       },
     }),
     terminals: Object.freeze({
       status(owner: string): HostTerminalStatus {
+        requireOwnerMatch(owner);
         requireLoadedOwner(kernel, owner);
         return namespaces.terminalStatus(owner);
       },
@@ -311,24 +354,28 @@ export function createExtensionApi(
         command: string,
         task?: string,
       ): HostExecOutcome {
+        requireOwnerMatch(owner);
         requireLoadedOwner(kernel, owner);
         return namespaces.terminalsExec(owner, sessionId, command, task);
       },
     }),
     transports: Object.freeze({
       status(owner: string): HostTransportStatus {
+        requireOwnerMatch(owner);
         requireLoadedOwner(kernel, owner);
         return namespaces.transportStatus(owner);
       },
     }),
     ai: Object.freeze({
       status(owner: string): HostAiStatus {
+        requireOwnerMatch(owner);
         requireLoadedOwner(kernel, owner);
         return namespaces.aiStatus(owner);
       },
     }),
     plugins: Object.freeze({
       list(owner: string): HostPluginInfo[] {
+        requireOwnerMatch(owner);
         requireLoadedOwner(kernel, owner);
         return namespaces.pluginsList(owner);
       },
@@ -425,6 +472,27 @@ export class PluginHost {
       this.namespaces,
     );
     this.lifecycle = new LifecycleGate();
+  }
+
+  /**
+   * Returns an `ExtensionApi` facade bound to one extension owner. Loaded
+   * extensions receive this facade; calls naming any other owner throw
+   * `ERR_KERNEL_DENIED` before touching the kernel.
+   */
+  apiFor(owner: string): ExtensionApi {
+    if (!isValidOwnerId(owner)) {
+      throw new KernelError(
+        "ERR_KERNEL_INVALID",
+        `invalid extension owner: ${String(owner)}`,
+      );
+    }
+    return createExtensionApi(
+      this.kernel,
+      this.composition,
+      this.authorization,
+      this.namespaces,
+      owner,
+    );
   }
 
   /**
