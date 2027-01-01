@@ -304,6 +304,30 @@ test(
 );
 
 test(
+  "refreshes docs/screenshots/current-settings-plugin.png",
+  async () => {
+    const app = await open("./PluginSettingsApp.tsx", {
+      width: 1240,
+      height: 710,
+      colorScheme: "light",
+      locale: "en-US",
+      localeSettings: { languages: ["en-US"] },
+    });
+    await app.waitUntil(() => app.texts().includes("Running"), { timeout: 15000 });
+    await cleanPrompt(app);
+    await app.press("id:rail-settings");
+    await app.waitUntil(() => app.shows("id:settings-view"), { timeout: 5000 });
+    await app.press("id:settings-nav-plugin");
+    await app.waitUntil(() => app.shows("id:settings-group-plugin-settings"), {
+      timeout: 5000,
+    });
+    await app.wait(250);
+    await app.screenshot("../docs/screenshots/current-settings-plugin.png");
+  },
+  300_000,
+);
+
+test(
   "refreshes docs/screenshots/current-paste-confirm.png",
   async () => {
     const app = await open("../App.tsx", {

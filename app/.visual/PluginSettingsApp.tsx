@@ -1,0 +1,65 @@
+import { mount, signal, View } from "nsh";
+import { Window } from "nsh/desktop";
+
+import { DEFAULT_CONFIG, type AppConfig } from "../settings/config";
+import { TerminalScreen } from "../terminal/TerminalScreen";
+import { TerminalWorkspace } from "../terminal/workspace";
+
+// Visual capture harness for plugin-contributed settings: a demo owner
+// declares toggle, select and text settings rendered in the settings page.
+const config = signal<AppConfig>({ ...DEFAULT_CONFIG });
+const workspace = new TerminalWorkspace({
+  trustPersistence: null,
+  historyPersistence: null,
+});
+
+workspace.plugins.kernel.syncOwners([
+  { id: "core", trusted: true },
+  { id: "demo" },
+]);
+workspace.plugins.api.settings.register("demo", {
+  key: "autoSync",
+  label: "Auto sync",
+  description: "Sync snippets after each save.",
+  kind: "toggle",
+  order: 1,
+});
+workspace.plugins.api.settings.register("demo", {
+  key: "syncMode",
+  label: "Sync mode",
+  description: "How conflicts resolve.",
+  kind: "select",
+  order: 2,
+  options: [
+    { label: "Fast", value: "fast" },
+    { label: "Strict", value: "strict" },
+  ],
+});
+workspace.plugins.api.settings.register("demo", {
+  key: "mirror",
+  label: "Mirror path",
+  description: "Remote mirror directory.",
+  kind: "text",
+  defaultValue: "/srv/mirror",
+  placeholder: "Path",
+  order: 3,
+});
+workspace.plugins.api.settings.set("demo", "autoSync", "true");
+workspace.plugins.api.settings.set("demo", "syncMode", "strict");
+
+function PluginSettingsApp() {
+  return (
+    <Window
+      id="main"
+      title="Scanline"
+      defaultSize={{ width: 1240, height: 710 }}
+      titleBar={{ style: "hidden", height: 0 }}
+    >
+      <View class="flex-1 min-h-0">
+        <TerminalScreen workspace={workspace} config={config} />
+      </View>
+    </Window>
+  );
+}
+
+mount(() => <PluginSettingsApp />);
