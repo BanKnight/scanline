@@ -4,6 +4,7 @@ import {
   computed,
   effect,
   keymap,
+  locale,
   openUrl,
   platform,
   Scroll,
@@ -21,6 +22,7 @@ import { checkForUpdate } from "nsh/updater";
 import { AI_DEFAULT_ENDPOINTS, aiProviderName } from "../ai/client";
 import {
   KernelError,
+  localizedSettingText,
   resolveSettingValue,
   type SettingDefInfo,
 } from "../kernel/registry";
@@ -1139,14 +1141,42 @@ function PluginSettingRow(props: {
     const code = error();
     return code !== "" && errorAt() === value() ? code : "";
   });
+  const localized = computed(() => {
+    const current = def();
+    const tag = locale();
+    return {
+      label: localizedSettingText(current.label, current.labelLocales, tag),
+      description:
+        current.description === undefined
+          ? undefined
+          : localizedSettingText(
+              current.description,
+              current.descriptionLocales,
+              tag,
+            ),
+      placeholder:
+        current.placeholder === undefined
+          ? ""
+          : localizedSettingText(
+              current.placeholder,
+              current.placeholderLocales,
+              tag,
+            ),
+      options: (current.options ?? []).map((option) => ({
+        value: option.value,
+        title: localizedSettingText(option.label, option.labelLocales, tag),
+      })),
+    };
+  });
   const hint = computed(() => {
     const code = failure();
     if (code !== "") return t(code);
     const current = def();
-    if (current.description === undefined) return current.owner;
+    const description = localized().description;
+    if (description === undefined) return current.owner;
     return t("settings.pluginSettingHint", {
       owner: current.owner,
-      description: current.description,
+      description,
     });
   });
   const commit = (next: string) => {
@@ -1167,7 +1197,7 @@ function PluginSettingRow(props: {
   };
   return (
     <SettingRow
-      label={def().label}
+      label={localized().label}
       hint={hint()}
       error={failure() !== ""}
       testID={rowID()}
@@ -1177,7 +1207,7 @@ function PluginSettingRow(props: {
         <If when={def().kind === "toggle"}>
           <Switch
             checked={value() === "true"}
-            accessibilityLabel={def().label}
+            accessibilityLabel={localized().label}
             testID={`${rowID()}-switch`}
             onChange={(checked) => {
               commit(checked ? "true" : "false");
@@ -1187,11 +1217,8 @@ function PluginSettingRow(props: {
         <If when={def().kind === "select"}>
           <Select
             value={value()}
-            options={(def().options ?? []).map((option) => ({
-              value: option.value,
-              title: option.label,
-            }))}
-            accessibilityLabel={def().label}
+            options={localized().options}
+            accessibilityLabel={localized().label}
             testID={`${rowID()}-select`}
             valueTestID={`${rowID()}-value`}
             onChange={(next) => {
@@ -1205,8 +1232,8 @@ function PluginSettingRow(props: {
           >
             <TextField
               value={editing() ? draft() : value()}
-              placeholder={def().placeholder ?? ""}
-              accessibilityLabel={def().label}
+              placeholder={localized().placeholder}
+              accessibilityLabel={localized().label}
               size={props.mobile ? "lg" : "sm"}
               testID={`${rowID()}-input`}
               onChange={(next) => {
@@ -1221,7 +1248,7 @@ function PluginSettingRow(props: {
             <Button
               label={t("settings.apply")}
               accessibilityLabel={t("settings.pluginSettingApply", {
-                label: def().label,
+                label: localized().label,
               })}
               size="sm"
               compactTouch={props.mobile}
@@ -1261,6 +1288,16 @@ function PluginGroup(props: { workspace: TerminalWorkspace; mobile: boolean }) {
         text={t("settings.pluginGuide")}
         testID="settings-plugin-guide"
       />
+      <If when={props.workspace.pluginSettingsStorageFailed()}>
+        <View
+          class="rounded-(--r-input) border border-warning/35 bg-warning/10 px-3.5 py-2.5"
+          testID="settings-plugin-storage-warning"
+        >
+          <Text class="text-(length:--text-footnote) text-warning-text">
+            {t("settings.pluginStorageWarning")}
+          </Text>
+        </View>
+      </If>
       <SettingGroup
         title={t("settings.groupPlugin")}
         testID="settings-group-plugin"

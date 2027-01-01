@@ -11,6 +11,8 @@ const config = signal<AppConfig>({ ...DEFAULT_CONFIG });
 const workspace = new TerminalWorkspace({
   trustPersistence: null,
   historyPersistence: null,
+  // Visual capture must not write scanline.toml.
+  pluginSettingSave: null,
 });
 
 workspace.plugins.kernel.syncOwners([

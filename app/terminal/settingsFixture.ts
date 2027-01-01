@@ -1,4 +1,4 @@
-import type { AppConfig, ConfigPatch } from "../settings/config";
+import { clonePluginSettings, type AppConfig, type ConfigPatch } from "../settings/config";
 
 /** Applies a config patch in memory like the real scanline.toml round-trip. */
 export function applyConfigPatch(base: AppConfig, patch: ConfigPatch): AppConfig {
@@ -8,6 +8,7 @@ export function applyConfigPatch(base: AppConfig, patch: ConfigPatch): AppConfig
     ai: { ...base.ai },
     snippets: [...base.snippets],
     shortcuts: { ...base.shortcuts },
+    pluginSettings: clonePluginSettings(base.pluginSettings),
   };
   const appearance = patch.appearance;
   if (appearance !== undefined) {
@@ -36,4 +37,27 @@ export function applyConfigPatch(base: AppConfig, patch: ConfigPatch): AppConfig
   if (patch.ai !== undefined) next.ai = { ...patch.ai };
   if (patch.shortcuts !== undefined) next.shortcuts = { ...patch.shortcuts };
   return next;
+}
+
+/** Applies one plugin setting write/removal like the real scanline.toml writer. */
+export function applyPluginSetting(
+  base: AppConfig,
+  owner: string,
+  key: string,
+  value: string | null,
+): AppConfig {
+  const pluginSettings = clonePluginSettings(base.pluginSettings);
+  if (value === null) {
+    const settings = Object.hasOwn(pluginSettings, owner)
+      ? pluginSettings[owner]!
+      : undefined;
+    if (settings !== undefined) {
+      delete settings[key];
+      if (Object.keys(settings).length === 0) delete pluginSettings[owner];
+    }
+  } else {
+    if (!Object.hasOwn(pluginSettings, owner)) pluginSettings[owner] = {};
+    pluginSettings[owner]![key] = value;
+  }
+  return { ...base, pluginSettings };
 }

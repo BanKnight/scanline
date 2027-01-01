@@ -138,3 +138,57 @@ test("mobile settings pushes the plugin group with working contributed controls"
     timeout: 5000,
   });
 });
+
+test("contributed setting text follows the active locale", async () => {
+  const app = await openPluginSettings("./SettingsPluginFixture.tsx", {
+    width: 1240,
+    height: 710,
+    platform: "linux",
+    locale: "zh-CN",
+    localeSettings: { languages: ["zh-CN"] },
+  });
+  const toggleRow = "settings-plugin-setting-demo-autoSync";
+  const selectRow = "settings-plugin-setting-demo-syncMode";
+  const textRow = "settings-plugin-setting-demo-mirror";
+  expect(app.accessibility(`id:${toggleRow}-switch`)?.label).toBe("自动同步");
+  expect(app.texts(`id:${toggleRow}-hint`).join("")).toBe(
+    "demo · 每次保存后同步片段。",
+  );
+  expect(app.accessibility(`id:${textRow}-input`)?.label).toBe("镜像路径");
+  expect(app.accessibility(`id:${textRow}-apply`)?.label).toBe("应用 镜像路径");
+  await app.press(`id:${selectRow}-select`);
+  expect(app.shows("label:严格")).toBe(true);
+  await app.press("label:严格");
+  await app.waitUntil(() => state(app).syncMode === "strict", {
+    timeout: 5000,
+  });
+  expect(app.texts(`id:${selectRow}-value`).join("")).toBe("严格");
+});
+
+test("storage failures show a warning that a later successful save clears", async () => {
+  const app = await openPluginSettings("./SettingsPluginFixture.tsx", DESKTOP);
+  const toggleRow = "settings-plugin-setting-demo-autoSync";
+  const selectRow = "settings-plugin-setting-demo-syncMode";
+  expect(app.shows("id:settings-plugin-storage-warning")).toBe(false);
+
+  await app.press("id:fixture-fail-saves");
+  await app.press(`id:${toggleRow}-switch`);
+  await app.waitUntil(
+    () => app.shows("id:settings-plugin-storage-warning"),
+    { timeout: 5000 },
+  );
+  expect(
+    app.texts("id:settings-plugin-storage-warning").join(""),
+  ).toContain("Plugin settings could not be saved");
+  // The write failed but the value stays live in the kernel namespace.
+  expect(state(app).autoSync).toBe("true");
+
+  await app.press("id:fixture-fail-saves");
+  await app.press(`id:${selectRow}-select`);
+  await app.press("label:Strict");
+  await app.waitUntil(
+    () => app.shows("id:settings-plugin-storage-warning") === false,
+    { timeout: 5000 },
+  );
+  expect(state(app).syncMode).toBe("strict");
+});
