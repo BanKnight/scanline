@@ -760,6 +760,42 @@ sessionClose.unavailable:
   en: The session is no longer open; nothing was closed.
   zh-CN: 会话已不存在；未关闭任何会话。
 
+blockDelete.title:
+  en: Delete block · plugin asks to delete
+  zh-CN: 删除块 · 插件请求删除
+
+blockDelete.source:
+  en: "Request source: %{actor}"
+  zh-CN: "请求来源：%{actor}"
+
+blockDelete.target:
+  en: "Target: %{session} · block #%{block}"
+  zh-CN: "目标：%{session} · 块 #%{block}"
+
+blockDelete.command:
+  en: Command
+  zh-CN: 命令
+
+blockDelete.task:
+  en: "Task: %{task}"
+  zh-CN: "任务说明：%{task}"
+
+blockDelete.warning:
+  en: Deleting removes this finished block from the session history; the command and its output can no longer be viewed, starred or re-run.
+  zh-CN: 删除会从会话历史中移除该已完成块；之后将无法查看、收藏或重跑它的命令与输出。
+
+blockDelete.approve:
+  en: Delete block
+  zh-CN: 删除块
+
+blockDelete.note:
+  en: Block deletion is never added to the allowlist; either choice is recorded in the trust audit log and the block is deleted only after you approve.
+  zh-CN: 删除块永远不会加入白名单；无论批准还是拒绝都会写入信任审计，且仅在批准后才会删除。
+
+blockDelete.unavailable:
+  en: The block is no longer available; nothing was deleted.
+  zh-CN: 该块已不可用；未删除任何内容。
+
 trust.toastAllowlist:
   en: Added to allowlist
   zh-CN: 已加入白名单

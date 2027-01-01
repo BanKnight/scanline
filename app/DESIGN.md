@@ -454,6 +454,21 @@ M4 trust views follow the existing design system and the HTML prototypes (`trust
   (`secondary lg`, `check`); note `sessionClose.note` (`text-micro ink-3`); there is no allowlist button because
   session close is never added to the allowlist and either choice is audited. Esc/back deny
   (`dismissSessionClose`).
+- **Block delete request (`terminal/BlockDeleteOverlay.tsx`)**: same overlay geometry as the other trust
+  confirmations (`absolute inset-0` centered at `pt-[110px]`, `zIndex 20`, `term` scrim at 0.45, `w-[560px]` /
+  `w-full` compact, `bg-elevated`, `sep` border, `r-btn`, `role="alertdialog"`). Header `bg-danger/10` with
+  `warning` icon + `blockDelete.title`; source → target (`<session> · block #<id>`) → optional task lines
+  (`blockDelete.source` / `blockDelete.target` / `blockDelete.task`, `text-footnote ink-2`, each `px-4 pb-2`
+  row); captured command in a `border-sep bg-term` mono box with label (`blockDelete.command`, `text-micro
+  term-ink-2`) and single-line sanitized command inside a bounded `Scroll` (`max-h-[140px] min-h-0`, matching the
+  terminal write preview; `block-delete` `text-footnote term-ink`, clipped 512 chars by the workspace, `#<id>`
+  fallback when empty); an error strip (`blockDelete.unavailable`) appears when approval
+  finds the block/session gone or the block no longer finished and disables Delete block; warning box
+  (`border-warning/40 bg-warning/10`, `blockDelete.warning`) states deleting removes the finished block from the
+  session history so its command and output can no longer be viewed, starred or re-run. Action row has two equal
+  columns: Delete block (`danger lg`, `close`, disabled on unavailable error) and Deny (`secondary lg`, `check`);
+  note `blockDelete.note` (`text-micro ink-3`); there is no allowlist button because block deletion is never
+  added to the allowlist and either choice is audited. Esc/back deny (`dismissBlockDelete`).
 - **Trust rules push view (`terminal/TrustRules.tsx`)**: full-content push view `absolute left-0 right-0
   top-(--captionbar-h) bottom-(--statusbar-h) bg-base` (`zIndex 15`). 44px header (`border-b border-sep px-4
   gap-2.5`): `‹ Back` (`chevron-left` `primary` + `rules.back` `text-subhead` 600 `primary`, `r-seg` hover/active
@@ -634,6 +649,7 @@ request still passes the feature-20 trust gate. The surfaces follow the design a
 | Trust rule approval overlay open / close / decision | Global overlay and card mount/unmount in place over the dimmed terminal; wide-match warning strip swaps in place with the request; approve adds or revokes the rule and shows the trust toast, deny/Esc/back closes without changing rules | instant (`If` mount/unmount); scrim `term` at 0.45; buttons share `Button` transitions; reduced motion unaffected |
 | Terminal write request overlay open / close / decision | Global overlay and card mount/unmount in place over the dimmed terminal; newline/error strips swap in place with the request state; approve writes the raw input only while the session runs, deny/Esc/back closes without writing | instant (`If` mount/unmount); scrim `term` at 0.45; buttons share `Button` transitions; reduced motion unaffected |
 | Session close request overlay open / close / decision | Global overlay and card mount/unmount in place over the dimmed terminal; error strip swaps in place when the session is gone; approve closes the session only while it is still open, deny/Esc/back closes without closing | instant (`If` mount/unmount); scrim `term` at 0.45; buttons share `Button` transitions; reduced motion unaffected |
+| Block delete request overlay open / close / decision | Global overlay and card mount/unmount in place over the dimmed terminal; error strip swaps in place when the block/session is gone or no longer finished; approve deletes the block only while it is still finished, deny/Esc/back closes without deleting | instant (`If` mount/unmount); scrim `term` at 0.45; buttons share `Button` transitions; reduced motion unaffected |
 | Host key overlay open / close / decision | Global overlay and card mount/unmount in place over the dimmed terminal (zIndex 21); new vs changed key swaps title, fingerprint card and action rows in place; remember/update/reject closes the overlay and records the decision | instant (`If` mount/unmount); scrim `term` at 0.45; buttons share `Button` transitions; reduced motion unaffected |
 | Host credential overlay open / close / error | Global overlay and card mount/unmount in place (zIndex 22); password vs passphrase swaps title/label/note/placeholder in place; wrong passphrase shows the error line and keeps the mask focused; submit/cancel/Esc/back closes it | instant (`If` mount/unmount); scrim `term` at 0.45; inputs are native; buttons share `Button` transitions; reduced motion unaffected |
 | Host library connect pending / error strip | Connect clears the previous error; the error strip mounts in place at the list end and Dismiss removes it; Connect disables while pending or unavailable | instant (`If` bindings); strip/button hover/active `transition-colors`/`transition-opacity duration-[120ms]`; `motion-reduce:transition-none` |

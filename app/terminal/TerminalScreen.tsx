@@ -61,6 +61,7 @@ import type { PaneDirection } from "./layout";
 import { ApprovalOverlay } from "./ApprovalOverlay";
 import { TerminalWriteOverlay } from "./TerminalWriteOverlay";
 import { SessionCloseOverlay } from "./SessionCloseOverlay";
+import { BlockDeleteOverlay } from "./BlockDeleteOverlay";
 import { TrustRuleOverlay } from "./TrustRuleOverlay";
 import { HostKeyOverlay } from "./HostKeyOverlay";
 import { HostCredentialOverlay } from "./HostCredentialOverlay";
@@ -840,6 +841,9 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
       </If>
       <If when={workspace.sessionCloseRequest() !== null}>
         <SessionCloseOverlay workspace={workspace} />
+      </If>
+      <If when={workspace.blockDeleteRequest() !== null}>
+        <BlockDeleteOverlay workspace={workspace} />
       </If>
       <If when={workspace.hostKeyRequest() !== null}>
         <HostKeyOverlay workspace={workspace} />

@@ -37,6 +37,7 @@ import {
   NamespaceHost,
   type HostAiStatus,
   type HostAuditEvent,
+  type HostBlockDeleteOutcome,
   type HostBlockSnapshot,
   type HostExecOutcome,
   type HostNamespaceProvider,
@@ -164,6 +165,19 @@ export interface ExtensionApi {
      * overlay opened, `refused` otherwise.
      */
     rerun(owner: string, sessionId: string, blockId: number): HostExecOutcome;
+    /**
+     * Request deleting a finished captured block through the host
+     * confirmation overlay (authorization `blocks.delete` on `session:<id>` +
+     * trust audit). Returns `pending` when the overlay opened and `refused`
+     * otherwise; only the user's approval deletes the block and deletion is
+     * never allowlisted.
+     */
+    delete(
+      owner: string,
+      sessionId: string,
+      blockId: number,
+      task?: string,
+    ): HostBlockDeleteOutcome;
   };
   readonly trust: {
     rules(owner: string): HostTrustRule[];
@@ -446,6 +460,16 @@ export function createExtensionApi(
         requireOwnerMatch(owner);
         requireLoadedOwner(kernel, owner);
         return namespaces.blocksRerun(owner, sessionId, blockId);
+      },
+      delete(
+        owner: string,
+        sessionId: string,
+        blockId: number,
+        task?: string,
+      ): HostBlockDeleteOutcome {
+        requireOwnerMatch(owner);
+        requireLoadedOwner(kernel, owner);
+        return namespaces.blocksDelete(owner, sessionId, blockId, task);
       },
     }),
     trust: Object.freeze({

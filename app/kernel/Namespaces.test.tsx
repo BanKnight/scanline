@@ -1156,3 +1156,98 @@ test("trust rule removal requests check scope authorization and never write dire
   missing.authorization.allow("demo", "trust.write");
   expect(missing.api.trust.requestRuleRemoval("demo", "r1")).toBe("refused");
 });
+
+test("block delete requests require policy, validate input and confirm through the provider", () => {
+  const calls: {
+    owner: string;
+    sessionId: string;
+    blockId: number;
+    task: string;
+  }[] = [];
+  const provider: HostNamespaceProvider = {
+    listSessions: () => [],
+    readBlocks: () => undefined,
+    requestBlockDelete: (request) => {
+      calls.push(request);
+      return request.blockId === 7 ? "pending" : "refused";
+    },
+  };
+  const host = new PluginHost(undefined, undefined, undefined, provider);
+  host.kernel.syncOwners([
+    { id: "core", trusted: true },
+    { id: "demo" },
+    { id: "other" },
+  ]);
+
+  expect(codeOf(() => host.api.blocks.delete("demo", "s1", 7))).toBe(
+    "ERR_KERNEL_DENIED",
+  );
+  const denied = host.authorization.audit("demo").at(-1)!;
+  expect(denied.capability).toBe("blocks.delete");
+  expect(denied.resource).toBe("session:s1");
+  expect(denied.decision).toBe("deny");
+  expect(denied.session).toBe("s1");
+  expect(denied.block).toBe("7");
+  expect(calls).toEqual([]);
+
+  // An ungranted owner probing with a malformed block id is still audited.
+  expect(codeOf(() => host.api.blocks.delete("demo", "s1", -1))).toBe(
+    "ERR_KERNEL_DENIED",
+  );
+  expect(host.authorization.audit("demo").at(-1)?.block).toBe("-1");
+
+  host.authorization.allow("demo", "blocks.delete", "session:s1");
+  expect(codeOf(() => host.api.blocks.delete("demo", "s2", 7))).toBe(
+    "ERR_KERNEL_DENIED",
+  );
+  expect(codeOf(() => host.api.blocks.delete("demo", "bad id", 7))).toBe(
+    "ERR_KERNEL_INVALID",
+  );
+  expect(codeOf(() => host.api.blocks.delete("demo", "s1", 1.5))).toBe(
+    "ERR_KERNEL_INVALID",
+  );
+  expect(codeOf(() => host.api.blocks.delete("demo", "s1", -1))).toBe(
+    "ERR_KERNEL_INVALID",
+  );
+  expect(
+    codeOf(() => host.api.blocks.delete("demo", "s1", Number.MAX_SAFE_INTEGER + 1)),
+  ).toBe("ERR_KERNEL_INVALID");
+  expect(calls).toEqual([]);
+
+  const isolate = String.fromCharCode(0x2066);
+  expect(
+    host.api.blocks.delete("demo", "s1", 7, ` task\u0007${isolate} label `),
+  ).toBe("pending");
+  expect(host.api.blocks.delete("demo", "s1", 8)).toBe("refused");
+  expect(calls).toEqual([
+    { owner: "demo", sessionId: "s1", blockId: 7, task: "task label" },
+    { owner: "demo", sessionId: "s1", blockId: 8, task: "" },
+  ]);
+
+  host.authorization.allow("other", "blocks.delete", "session:s1");
+  expect(
+    codeOf(() => host.apiFor("demo").blocks.delete("other", "s1", 7)),
+  ).toBe("ERR_KERNEL_DENIED");
+  expect(codeOf(() => host.api.blocks.delete("ghost", "s1", 7))).toBe(
+    "ERR_KERNEL_UNKNOWN_OWNER",
+  );
+
+  const throwing = new PluginHost(undefined, undefined, undefined, {
+    listSessions: () => [],
+    readBlocks: () => undefined,
+    requestBlockDelete: () => {
+      throw new Error("boom");
+    },
+  });
+  throwing.kernel.syncOwners([{ id: "demo" }]);
+  throwing.authorization.allow("demo", "blocks.delete");
+  expect(throwing.api.blocks.delete("demo", "s1", 7)).toBe("refused");
+
+  const missing = new PluginHost(undefined, undefined, undefined, {
+    listSessions: () => [],
+    readBlocks: () => undefined,
+  });
+  missing.kernel.syncOwners([{ id: "demo" }]);
+  missing.authorization.allow("demo", "blocks.delete");
+  expect(missing.api.blocks.delete("demo", "s1", 7)).toBe("refused");
+});

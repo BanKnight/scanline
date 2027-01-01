@@ -14,7 +14,7 @@ import {
   type AuthorizationContext,
 } from "./authorization";
 import { KernelError } from "./registry";
-import { hasWriteUnsafe } from "./safeChars";
+import { WRITE_UNSAFE_CHAR, hasWriteUnsafe } from "./safeChars";
 
 export const NAMESPACE_LIMITS = {
   sessions: 32,
@@ -137,6 +137,22 @@ export interface HostBlockRerunRequest {
 }
 
 /**
+ * Outcome of an extension-originated block deletion request: `pending` means
+ * the host confirmation overlay opened (the block is not deleted until the
+ * user approves); `refused` means busy overlays, invalid input or a missing
+ * host provider rejected it. Block deletion is never allowlisted.
+ */
+export type HostBlockDeleteOutcome = "pending" | "refused";
+
+export interface HostBlockDeleteRequest {
+  owner: string;
+  sessionId: string;
+  blockId: number;
+  /** Optional task label shown in the confirmation overlay and audit detail. */
+  task: string;
+}
+
+/**
  * Outcome of an extension-originated trust rule write request: `pending` means
  * the confirmation overlay opened for the user (the rule is not written until
  * they approve); `refused` means busy overlays, invalid/duplicate rules or a
@@ -215,6 +231,8 @@ export interface HostNamespaceProvider {
   requestExec?(request: HostExecRequest): HostExecOutcome;
   /** Re-run an existing block's command through the same trust gate. */
   requestBlockRerun?(request: HostBlockRerunRequest): HostExecOutcome;
+  /** Ask the user to confirm deleting one finished block; never deletes directly. */
+  requestBlockDelete?(request: HostBlockDeleteRequest): HostBlockDeleteOutcome;
   /** Ask the user to confirm adding an allowlist rule; never writes directly. */
   requestTrustRule?(request: HostTrustRuleRequest): HostTrustRuleOutcome;
   /** Ask the user to confirm removing one rule; never writes directly. */
@@ -282,8 +300,20 @@ const TRANSPORT_PLATFORMS = new Set([
 ]);
 const MAX_COUNTER = 1_000_000_000;
 
+const WRITE_UNSAFE_ALL = new RegExp(WRITE_UNSAFE_CHAR.source, "gu");
+// Space separators in WRITE_UNSAFE_CHAR collapse to a plain space first so
+// cleaning keeps word boundaries (e.g. full-width spaces in CJK text).
+const UNICODE_SPACES =
+  /[\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]/g;
+
 function cleanLine(text: string, max: number): string {
-  return text.replace(INVISIBLE, "").replace(/\s+/g, " ").trim().slice(0, max);
+  return text
+    .replace(INVISIBLE, "")
+    .replace(UNICODE_SPACES, " ")
+    .replace(WRITE_UNSAFE_ALL, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, max);
 }
 
 function cleanOutput(text: string, max: number): string {
@@ -782,6 +812,57 @@ export class NamespaceHost {
     return outcome === "allowed" || outcome === "pending"
       ? outcome
       : "refused";
+  }
+
+  /**
+   * Requests deleting one finished captured block from an extension.
+   * Requires `blocks.delete` for the session resource (default deny, audited);
+   * the provider only opens the host confirmation overlay and returns
+   * `pending`, so the extension never deletes blocks directly. The session
+   * and block ids are validated here; missing or active blocks and provider
+   * failures settle as `refused`.
+   */
+  blocksDelete(
+    owner: string,
+    sessionId: string,
+    blockId: number,
+    task: string = "",
+  ): HostBlockDeleteOutcome {
+    this.requireSessionId(sessionId);
+    const context: AuthorizationContext = {
+      session: sessionId,
+      block: String(blockId),
+    };
+    // Authorize before validating the block id so even malformed probes by an
+    // ungranted owner leave an audited deny decision.
+    this.require(owner, "blocks.delete", `session:${sessionId}`, context);
+    if (
+      typeof blockId !== "number" ||
+      !Number.isFinite(blockId) ||
+      !Number.isInteger(blockId) ||
+      blockId < 0 ||
+      blockId > Number.MAX_SAFE_INTEGER
+    ) {
+      throw new KernelError(
+        "ERR_KERNEL_INVALID",
+        `invalid block id: ${String(blockId)}`,
+      );
+    }
+    const label = typeof task === "string"
+      ? cleanLine(task, NAMESPACE_LIMITS.detailChars)
+      : "";
+    let outcome: unknown;
+    try {
+      outcome = this.provider.requestBlockDelete?.({
+        owner,
+        sessionId,
+        blockId,
+        task: label,
+      });
+    } catch {
+      outcome = undefined;
+    }
+    return outcome === "pending" ? "pending" : "refused";
   }
 
   /**

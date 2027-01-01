@@ -17,6 +17,7 @@ const outcome = signal("idle");
 const ruleOutcome = signal("idle");
 const writeOutcome = signal("idle");
 const sessionOutcome = signal("idle");
+const blockDeleteOutcome = signal("idle");
 const audit = signal("");
 const rules = signal("");
 const blockCount = signal(0);
@@ -26,7 +27,13 @@ workspace.plugins.kernel.syncOwners([
   { id: "core", trusted: true },
   { id: "demo" },
 ]);
-for (const capability of ["terminals.exec", "terminals.write", "blocks.exec", "blocks.read"]) {
+for (const capability of [
+  "terminals.exec",
+  "terminals.write",
+  "blocks.exec",
+  "blocks.delete",
+  "blocks.read",
+]) {
   workspace.plugins.authorization.allow("demo", capability, "session:s1");
 }
 workspace.plugins.authorization.allow("demo", "sessions.read");
@@ -226,6 +233,41 @@ function PluginExecFixture() {
             }}
           />
           <Button
+            label="delete block"
+            size="sm"
+            testID="fixture-block-delete"
+            onPress={() => {
+              const blocks = workspace.plugins.api.blocks.recent("demo", "s1", 5);
+              const target = [...blocks]
+                .reverse()
+                .find((block) => block.state === "done" && block.command.length > 0);
+              blockDeleteOutcome.set(
+                target === undefined
+                  ? "no-block"
+                  : workspace.plugins.api.blocks.delete(
+                      "demo",
+                      "s1",
+                      target.id,
+                      "from plugin",
+                    ),
+              );
+            }}
+          />
+          <Button
+            label="remove block"
+            size="sm"
+            testID="fixture-block-remove"
+            onPress={() => {
+              const blocks = workspace.plugins.api.blocks.recent("demo", "s1", 5);
+              const target = [...blocks]
+                .reverse()
+                .find((block) => block.state === "done" && block.command.length > 0);
+              if (target !== undefined) {
+                workspace.deleteBlock(workspace.focusedPanel(), target.id);
+              }
+            }}
+          />
+          <Button
             label="back"
             size="sm"
             testID="fixture-back"
@@ -252,6 +294,7 @@ function PluginExecFixture() {
           <Text testID="fixture-outcome">{outcome()}</Text>
           <Text testID="fixture-rule-outcome">{ruleOutcome()}</Text>
           <Text testID="fixture-write-outcome">{writeOutcome()}</Text>
+          <Text testID="fixture-block-delete-outcome">{blockDeleteOutcome()}</Text>
           <Text testID="fixture-block-count">{`blocks:${blockCount()}`}</Text>
           <Text testID="fixture-rules">{rules()}</Text>
           <Text testID="fixture-audit">{audit()}</Text>

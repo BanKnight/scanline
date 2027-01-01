@@ -92,7 +92,12 @@ import type {
   HostKeyRequest,
 } from "./hostKey";
 import { needsPasteConfirmation, pasteSummary } from "./paste";
-import { isRerunAllowed, sanitizeInlineText, terminalWritePreview } from "./safeText";
+import {
+  clipTextEnd,
+  isRerunAllowed,
+  sanitizeInlineText,
+  terminalWritePreview,
+} from "./safeText";
 import {
   findMatches,
   matchPreviewFromLines,
@@ -115,6 +120,8 @@ import {
 } from "../kernel/nshExtensions";
 import type {
   HostAiStatus,
+  HostBlockDeleteOutcome,
+  HostBlockDeleteRequest,
   HostBlockRerunRequest,
   HostBlockSnapshot,
   HostExecOutcome,
@@ -326,6 +333,21 @@ export interface SessionCloseRequest {
   task: string;
   requestedAt: number;
   /** Set when approving failed (e.g. panel closed meanwhile); overlay stays open. */
+  error?: "unavailable";
+}
+
+/** Pending extension request to delete one finished block after confirmation. */
+export interface BlockDeleteRequest {
+  sessionId: string;
+  panelId: string;
+  blockId: number;
+  sessionLabel: string;
+  /** Sanitized single-line command the user reviewed before approving. */
+  command: string;
+  actor: string;
+  task: string;
+  requestedAt: number;
+  /** Set when approving failed (e.g. block/session left); overlay stays open. */
   error?: "unavailable";
 }
 
@@ -544,6 +566,7 @@ export class TerminalWorkspace {
   readonly ruleApprovalRequest = signal<RuleApprovalRequest | null>(null);
   readonly terminalWriteRequest = signal<TerminalWriteRequest | null>(null);
   readonly sessionCloseRequest = signal<SessionCloseRequest | null>(null);
+  readonly blockDeleteRequest = signal<BlockDeleteRequest | null>(null);
   /** Pending first-connection / changed host-key prompt; null when none. */
   readonly hostKeyRequest = signal<HostKeyRequest | null>(null);
   /** Pending password/passphrase prompt for a host connection; null when none. */
@@ -736,6 +759,7 @@ export class TerminalWorkspace {
       requestSessionClose: (request) => this.hostRequestSessionClose(request),
       requestExec: (request) => this.hostRequestExec(request),
       requestBlockRerun: (request) => this.hostRequestBlockRerun(request),
+      requestBlockDelete: (request) => this.hostRequestBlockDelete(request),
       requestTrustRule: (request) => this.hostRequestTrustRule(request),
       requestTrustRuleRemoval: (request) =>
         this.hostRequestTrustRuleRemoval(request),
@@ -1345,6 +1369,11 @@ export class TerminalWorkspace {
       this.dismissSessionClose();
       return true;
     }
+    if (this.blockDeleteRequest() !== null) {
+      // Android back on a block delete request denies it (never deletes).
+      this.dismissBlockDelete();
+      return true;
+    }
     if (this.hasGlobalApproval()) {
       // Android back on a pending approval denies it (never executes).
       this.dismissApproval();
@@ -1894,6 +1923,7 @@ export class TerminalWorkspace {
       this.ruleApprovalRequest() !== null ||
       this.terminalWriteRequest() !== null ||
       this.sessionCloseRequest() !== null ||
+      this.blockDeleteRequest() !== null ||
       this.hostKeyRequest() !== null ||
       this.hostCredentialRequest() !== null
     );
@@ -3628,6 +3658,76 @@ export class TerminalWorkspace {
     this.resolveSessionClose("deny");
   }
 
+  /**
+   * Records the user's choice for a pending block delete request. Approval
+   * deletes the finished captured block and records an `approval` audit entry;
+   * deny, Esc and back record `deny`. Block deletion is never allowlisted. If
+   * the block or session already left (or the block is no longer finished),
+   * the overlay stays open with an error and nothing is deleted or audited as
+   * approved.
+   */
+  resolveBlockDelete(decision: "allow" | "deny"): boolean {
+    const request = this.blockDeleteRequest();
+    if (request === null) return false;
+    if (this.disposed) {
+      this.blockDeleteRequest.set(null);
+      return false;
+    }
+    const now = Date.now();
+    const detail =
+      request.task.length > 0 ? request.task : request.sessionLabel;
+    if (decision === "deny") {
+      this.blockDeleteRequest.set(null);
+      this.recordAudit({
+        kind: "deny",
+        blockId: request.blockId,
+        command: request.command,
+        decision: "deny",
+        source: "plugin",
+        actor: request.actor,
+        detail,
+        at: now,
+      });
+      this.scheduleRefocus(request.panelId);
+      return true;
+    }
+    const session = this.sessions.get(request.sessionId);
+    const panelId = this.panelForSession(request.sessionId);
+    const block = session?.blockById(request.blockId) ?? null;
+    if (
+      session === undefined ||
+      panelId === null ||
+      this.panelSessions.get(request.panelId) !== request.sessionId ||
+      block === null ||
+      block.state !== "done"
+    ) {
+      this.blockDeleteRequest.set({ ...request, error: "unavailable" });
+      return false;
+    }
+    this.blockDeleteRequest.set(null);
+    if (!this.deleteBlock(panelId, request.blockId)) {
+      this.blockDeleteRequest.set({ ...request, error: "unavailable" });
+      return false;
+    }
+    this.recordAudit({
+      kind: "approval",
+      blockId: request.blockId,
+      command: request.command,
+      decision: "allow",
+      source: "plugin",
+      actor: request.actor,
+      detail,
+      at: now,
+    });
+    this.scheduleRefocus(this.focusedPanel());
+    return true;
+  }
+
+  /** Esc / back / dismiss of the block delete overlay counts as a deny. */
+  dismissBlockDelete() {
+    this.resolveBlockDelete("deny");
+  }
+
   private sendApproved(
     panelId: string,
     session: TerminalSession,
@@ -3818,6 +3918,7 @@ export class TerminalWorkspace {
     if (this.ruleApprovalRequest() !== null) this.ruleApprovalRequest.set(null);
     if (this.terminalWriteRequest() !== null) this.terminalWriteRequest.set(null);
     if (this.sessionCloseRequest() !== null) this.sessionCloseRequest.set(null);
+    if (this.blockDeleteRequest() !== null) this.blockDeleteRequest.set(null);
     const request = this.approvalRequest();
     if (request === null) return;
     this.approvalRequest.set(null);
@@ -4025,6 +4126,7 @@ export class TerminalWorkspace {
       this.ruleApprovalRequest() !== null ||
       this.terminalWriteRequest() !== null ||
       this.sessionCloseRequest() !== null ||
+      this.blockDeleteRequest() !== null ||
       this.approvalRequest() !== null ||
       this.pasteConfirmPanel() !== "" ||
       this.searchPanel() !== "" ||
@@ -4905,6 +5007,39 @@ export class TerminalWorkspace {
     });
   }
 
+  /**
+   * Opens the confirmation overlay for an extension-originated block delete
+   * request. The extension only gets `pending`/`refused`; `resolveBlockDelete`
+   * deletes the block exclusively after the user approves. Busy overlays,
+   * missing sessions/blocks and active (non-finished) blocks are refused.
+   */
+  private hostRequestBlockDelete(
+    request: HostBlockDeleteRequest,
+  ): HostBlockDeleteOutcome {
+    if (this.disposed || this.transientHostOverlayOpen()) return "refused";
+    const session = this.sessions.get(request.sessionId);
+    if (session === undefined) return "refused";
+    const block = session.blockById(request.blockId);
+    if (block === null || block.state !== "done") return "refused";
+    const panelId = this.panelForSession(request.sessionId);
+    if (panelId === null) return "refused";
+    if (this.agentRadarOpen()) this.agentRadarOpen.set(false);
+    this.resetGhost();
+    this.blockDeleteRequest.set({
+      sessionId: request.sessionId,
+      panelId,
+      blockId: request.blockId,
+      sessionLabel: session.title().trim() || "terminal",
+      command:
+        clipTextEnd(sanitizeInlineText(block.command), 512) ||
+        `#${request.blockId}`,
+      actor: pluginActor(request.owner),
+      task: request.task,
+      requestedAt: Date.now(),
+    });
+    return "pending";
+  }
+
   private hostPluginList(): HostPluginInfo[] {
     const snapshot = this.plugins.kernel.snapshot();
     return snapshot.owners.map((owner) => ({
@@ -5525,6 +5660,9 @@ export class TerminalWorkspace {
     }
     if (this.sessionCloseRequest()?.panelId === panelId) {
       this.dismissSessionClose();
+    }
+    if (this.blockDeleteRequest()?.panelId === panelId) {
+      this.dismissBlockDelete();
     }
     if (this.blockDetail()?.panelId === panelId) this.blockDetail.set(null);
     if (this.ghostPanel() === panelId) this.resetGhost();
