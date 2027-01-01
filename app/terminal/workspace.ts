@@ -119,6 +119,7 @@ import type {
   HostTerminalStatus,
   HostTransportStatus,
   HostTrustRuleOutcome,
+  HostTrustRuleRemovalRequest,
   HostTrustRuleRequest,
   HostTerminalWriteOutcome,
   HostTerminalWriteRequest,
@@ -270,14 +271,18 @@ export interface ApprovalRequestInput {
   channel?: "in-band";
 }
 
-/** Pending extension request to add an allowlist rule (never written before consent). */
+/** Pending extension request to add or remove an allowlist rule (never written before consent). */
 export interface RuleApprovalRequest {
+  /** `add` asks to write a new rule; `remove` asks to revoke an existing one. */
+  action: "add" | "remove";
+  /** Existing rule id for `remove` requests. */
+  ruleId?: string;
   pattern: string;
   scope: TrustScope;
   actor: string;
   wide: boolean;
   requestedAt: number;
-  /** Set when approving failed (e.g. rule added meanwhile); overlay stays open. */
+  /** Set when approving failed (e.g. rule changed meanwhile); overlay stays open. */
   error?: TrustRuleError;
 }
 
@@ -317,7 +322,12 @@ export interface AgentSummary {
 
 export type ApprovalOutcome = "pending" | "allowed" | "refused";
 
-export type TrustRuleError = RulePatternError | "limit" | "duplicate" | "missing";
+export type TrustRuleError =
+  | RulePatternError
+  | "limit"
+  | "duplicate"
+  | "missing"
+  | "changed";
 
 export type TrustRuleResult =
   | { ok: true; rule: TrustRule }
@@ -325,6 +335,7 @@ export type TrustRuleResult =
 
 export type TrustToast =
   | { kind: "allowlist"; ruleId: string }
+  | { kind: "removed" }
   | { kind: "exported" }
   | { kind: "restored" };
 
@@ -682,6 +693,8 @@ export class TerminalWorkspace {
       requestExec: (request) => this.hostRequestExec(request),
       requestBlockRerun: (request) => this.hostRequestBlockRerun(request),
       requestTrustRule: (request) => this.hostRequestTrustRule(request),
+      requestTrustRuleRemoval: (request) =>
+        this.hostRequestTrustRuleRemoval(request),
       requestTerminalWrite: (request) => this.hostRequestTerminalWrite(request),
     });
     this.plugins.syncOwners([{ id: "core", trusted: true }]);
@@ -2203,11 +2216,42 @@ export class TerminalWorkspace {
       this.rulesDirty = false;
       this.trustRules.set(rules);
       for (const rule of rules) this.noteRuleId(rule.id);
+      this.reconcileRuleApprovalRequest();
     } else if (name === "audit.json") {
       const events = parseAudit(content);
       this.auditDirty = false;
       this.auditEvents.set(events);
       for (const event of events) this.noteAuditId(event.id);
+    }
+  }
+
+  /**
+   * Keeps a pending rule-removal confirmation honest when another tab or
+   * window rewrites rules.json: refresh the displayed snapshot and require
+   * fresh approval if the target rule changed or vanished.
+   */
+  private reconcileRuleApprovalRequest() {
+    const request = this.ruleApprovalRequest();
+    if (
+      request === null ||
+      request.action !== "remove" ||
+      request.ruleId === undefined
+    ) {
+      return;
+    }
+    const current = this.trustRules().find((rule) => rule.id === request.ruleId);
+    if (current === undefined) {
+      this.ruleApprovalRequest.set({ ...request, error: "missing" });
+      return;
+    }
+    if (current.pattern !== request.pattern || current.scope !== request.scope) {
+      this.ruleApprovalRequest.set({
+        ...request,
+        pattern: current.pattern,
+        scope: current.scope,
+        wide: isWideMatchPattern(current.pattern),
+        error: "changed",
+      });
     }
   }
 
@@ -3205,6 +3249,23 @@ export class TerminalWorkspace {
       this.scheduleRefocus(panelId);
       return true;
     }
+    if (decision !== "allow" && decision !== "allowlist") {
+      // Defensive: an unrecognized decision must never execute the command.
+      this.recordAudit({
+        kind: "deny",
+        blockId,
+        command,
+        decision: "deny",
+        source,
+        actor,
+        detail: sessionLabel,
+        ...(channel === "in-band" ? { channel } : {}),
+        at: now,
+      });
+      agentSession?.settleAgentAsk("denied", command);
+      this.scheduleRefocus(panelId);
+      return true;
+    }
     if (decision === "allowlist") {
       const pattern = allowlistPatternForCommand(command);
       const result = this.addTrustRule(pattern, "global", "approval");
@@ -3270,7 +3331,8 @@ export class TerminalWorkspace {
 
   /**
    * Records the user's choice for a pending extension rule request. Approval
-   * is the only path that writes the allowlist (origin `approval`); denial,
+   * is the only path that writes the allowlist (origin `approval`); for a
+   * removal request approval is the only path that revokes the rule. Denial,
    * Esc and back all record a deny audit entry and change nothing.
    */
   resolveRuleApproval(decision: "allow" | "deny"): boolean {
@@ -3289,10 +3351,56 @@ export class TerminalWorkspace {
         decision: "deny",
         source: "plugin",
         actor: request.actor,
+        ...(request.ruleId !== undefined ? { ruleId: request.ruleId } : {}),
         rulePattern: request.pattern,
         detail: request.scope,
         at: now,
       });
+      this.scheduleRefocus(this.focusedPanel());
+      return true;
+    }
+    if (request.action === "remove") {
+      const ruleId = request.ruleId;
+      const current =
+        ruleId === undefined
+          ? undefined
+          : this.trustRules().find((rule) => rule.id === ruleId);
+      if (current === undefined) {
+        // Keep the prompt open with the failure reason so the user can retry
+        // or deny; never record a failed write as a user approval.
+        this.ruleApprovalRequest.set({ ...request, error: "missing" });
+        return false;
+      }
+      if (current.pattern !== request.pattern || current.scope !== request.scope) {
+        // The rule was replaced since the prompt opened (e.g. another tab
+        // synced rules.json). Show the current rule and require a fresh
+        // approval rather than removing a rule the user never reviewed.
+        this.ruleApprovalRequest.set({
+          ...request,
+          pattern: current.pattern,
+          scope: current.scope,
+          wide: isWideMatchPattern(current.pattern),
+          error: "changed",
+        });
+        return false;
+      }
+      if (!this.removeTrustRule(current.id)) {
+        this.ruleApprovalRequest.set({ ...request, error: "missing" });
+        return false;
+      }
+      this.ruleApprovalRequest.set(null);
+      this.recordAudit({
+        kind: "approval",
+        blockId: null,
+        decision: "remove",
+        source: "plugin",
+        actor: request.actor,
+        ruleId: current.id,
+        rulePattern: current.pattern,
+        detail: current.scope,
+        at: now,
+      });
+      this.showTrustToast({ kind: "removed" });
       this.scheduleRefocus(this.focusedPanel());
       return true;
     }
@@ -4436,10 +4544,37 @@ export class TerminalWorkspace {
     if (this.agentRadarOpen()) this.agentRadarOpen.set(false);
     this.resetGhost();
     this.ruleApprovalRequest.set({
+      action: "add",
       pattern,
       scope: request.scope,
       actor: pluginActor(request.owner),
       wide: isWideMatchPattern(pattern),
+      requestedAt: Date.now(),
+    });
+    return "pending";
+  }
+
+  /**
+   * Opens the confirmation overlay for an extension-originated rule removal
+   * request. The extension only gets `pending`/`refused`; the rule is removed
+   * exclusively by `resolveRuleApproval` after the user approves. Unknown
+   * rules and busy overlays are refused.
+   */
+  private hostRequestTrustRuleRemoval(
+    request: HostTrustRuleRemovalRequest,
+  ): HostTrustRuleOutcome {
+    if (this.disposed || this.transientHostOverlayOpen()) return "refused";
+    const rule = this.trustRules().find((item) => item.id === request.ruleId);
+    if (rule === undefined) return "refused";
+    if (this.agentRadarOpen()) this.agentRadarOpen.set(false);
+    this.resetGhost();
+    this.ruleApprovalRequest.set({
+      action: "remove",
+      ruleId: rule.id,
+      pattern: rule.pattern,
+      scope: rule.scope,
+      actor: pluginActor(request.owner),
+      wide: isWideMatchPattern(rule.pattern),
       requestedAt: Date.now(),
     });
     return "pending";

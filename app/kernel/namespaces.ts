@@ -150,6 +150,11 @@ export interface HostTrustRuleRequest {
   scope: "global" | "terminal";
 }
 
+export interface HostTrustRuleRemovalRequest {
+  owner: string;
+  ruleId: string;
+}
+
 /**
  * Outcome of an extension-originated raw terminal write request: `pending`
  * means the host confirmation overlay opened (nothing is written until the
@@ -193,6 +198,10 @@ export interface HostNamespaceProvider {
   requestBlockRerun?(request: HostBlockRerunRequest): HostExecOutcome;
   /** Ask the user to confirm adding an allowlist rule; never writes directly. */
   requestTrustRule?(request: HostTrustRuleRequest): HostTrustRuleOutcome;
+  /** Ask the user to confirm removing one rule; never writes directly. */
+  requestTrustRuleRemoval?(
+    request: HostTrustRuleRemovalRequest,
+  ): HostTrustRuleOutcome;
   /** Ask the user to confirm writing raw text into a session; never writes directly. */
   requestTerminalWrite?(request: HostTerminalWriteRequest): HostTerminalWriteOutcome;
 }
@@ -238,7 +247,7 @@ const SESSION_STATES = new Set(["starting", "running", "exited", "failed"]);
 const RULE_SCOPES = new Set(["global", "terminal"]);
 const RULE_ORIGINS = new Set(["approval", "manual"]);
 const AUDIT_KINDS = new Set(["approval", "rule-hit", "deny", "ai", "host-key"]);
-const AUDIT_DECISIONS = new Set(["allow", "allowlist", "deny"]);
+const AUDIT_DECISIONS = new Set(["allow", "allowlist", "remove", "deny"]);
 const AUDIT_SOURCES = new Set(["agent", "plugin", "ai"]);
 const HOST_KEY_DECISIONS = new Set(["accept", "remember", "update", "reject"]);
 const AI_PROVIDERS = new Set(["ollama", "openai", "anthropic"]);
@@ -742,6 +751,55 @@ export class NamespaceHost {
         owner,
         pattern: trimmed,
         scope: ruleScope,
+      });
+    } catch {
+      outcome = undefined;
+    }
+    return outcome === "pending" ? "pending" : "refused";
+  }
+
+  /**
+   * Requests removing one trust allowlist rule from an extension. Requires
+   * `trust.write` for the rule's scope resource (derived from the current
+   * rules; unknown ids are checked against `scope:global`). The host provider
+   * only opens the confirmation overlay and returns `pending`; only the
+   * user's approval removes the rule, never the extension directly. Invalid
+   * rule ids throw `ERR_KERNEL_INVALID`; unknown rules and provider failures
+   * settle as `refused`.
+   */
+  trustRequestRuleRemoval(
+    owner: string,
+    ruleId: string,
+  ): HostTrustRuleOutcome {
+    let found: HostTrustRule | undefined;
+    try {
+      const rules = this.provider.listTrustRules?.() ?? [];
+      if (Array.isArray(rules)) {
+        found = rules.find((rule) => rule?.id === ruleId);
+      }
+    } catch {
+      found = undefined;
+    }
+    const ruleScope = found?.scope === "terminal" ? "terminal" : "global";
+    this.require(owner, "trust.write", `scope:${ruleScope}`);
+    if (
+      typeof ruleId !== "string" ||
+      ruleId.length === 0 ||
+      ruleId.length > NAMESPACE_LIMITS.idChars ||
+      !SESSION_ID.test(ruleId) ||
+      HAS_INVISIBLE.test(ruleId)
+    ) {
+      throw new KernelError(
+        "ERR_KERNEL_INVALID",
+        "rule id must be a printable id within limits",
+      );
+    }
+    if (found === undefined) return "refused";
+    let outcome: unknown;
+    try {
+      outcome = this.provider.requestTrustRuleRemoval?.({
+        owner,
+        ruleId,
       });
     } catch {
       outcome = undefined;

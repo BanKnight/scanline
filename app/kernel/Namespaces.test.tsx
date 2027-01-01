@@ -351,6 +351,18 @@ test("trust rules and audit namespaces authorize, sanitize and bound host data",
     readTrustAudit: () => [
       null as never,
       { id: "x", kind: "approval", blockId: NaN, at: NaN },
+      {
+        id: "y",
+        kind: "approval",
+        blockId: null,
+        at: 5,
+        decision: "remove",
+        source: "plugin",
+        actor: "plugin:demo",
+        ruleId: "r1",
+        rulePattern: "echo one",
+        detail: "global",
+      },
     ],
   });
   hostile.kernel.syncOwners([{ id: "demo" }]);
@@ -359,6 +371,18 @@ test("trust rules and audit namespaces authorize, sanitize and bound host data",
   expect(hostile.api.trust.rules("demo")).toEqual([]);
   expect(hostile.api.audit.recent("demo")).toEqual([
     { id: "x", at: 0, kind: "approval", blockId: null },
+    {
+      id: "y",
+      at: 5,
+      kind: "approval",
+      blockId: null,
+      decision: "remove",
+      source: "plugin",
+      actor: "plugin:demo",
+      ruleId: "r1",
+      rulePattern: "echo one",
+      detail: "global",
+    },
   ]);
 
   const empty = new PluginHost();
@@ -902,4 +926,116 @@ test("trust rule requests require scoped policy, validate patterns and only retu
   missing.kernel.syncOwners([{ id: "demo" }]);
   missing.authorization.allow("demo", "trust.write");
   expect(missing.api.trust.requestRule("demo", "echo ok")).toBe("refused");
+});
+
+test("trust rule removal requests check scope authorization and never write directly", () => {
+  const calls: { owner: string; ruleId: string }[] = [];
+  const rules = [
+    {
+      id: "r1",
+      pattern: "echo one",
+      scope: "global" as const,
+      origin: "manual" as const,
+      createdAt: 1,
+      lastHitAt: null,
+      hits: 0,
+    },
+    {
+      id: "r2",
+      pattern: "echo two",
+      scope: "terminal" as const,
+      origin: "manual" as const,
+      createdAt: 2,
+      lastHitAt: null,
+      hits: 0,
+      workspaceId: "ws1",
+    },
+  ];
+  const provider: HostNamespaceProvider = {
+    listSessions: () => [],
+    readBlocks: () => undefined,
+    listTrustRules: () => rules,
+    requestTrustRuleRemoval: (request) => {
+      calls.push(request);
+      return request.ruleId === "r1" ? "pending" : "refused";
+    },
+  };
+  const host = new PluginHost(undefined, undefined, undefined, provider);
+  host.kernel.syncOwners([
+    { id: "core", trusted: true },
+    { id: "demo" },
+    { id: "other" },
+  ]);
+
+  expect(
+    codeOf(() => host.api.trust.requestRuleRemoval("demo", "r1")),
+  ).toBe("ERR_KERNEL_DENIED");
+  expect(host.authorization.audit("demo").at(-1)?.resource).toBe("scope:global");
+  expect(
+    codeOf(() => host.api.trust.requestRuleRemoval("demo", "r2")),
+  ).toBe("ERR_KERNEL_DENIED");
+  expect(host.authorization.audit("demo").at(-1)?.resource).toBe(
+    "scope:terminal",
+  );
+  expect(calls).toEqual([]);
+
+  host.authorization.allow("demo", "trust.write", "scope:global");
+  expect(host.api.trust.requestRuleRemoval("demo", "r1")).toBe("pending");
+  expect(
+    codeOf(() => host.api.trust.requestRuleRemoval("demo", "r2")),
+  ).toBe("ERR_KERNEL_DENIED");
+  host.authorization.allow("demo", "trust.write", "scope:terminal");
+  expect(host.api.trust.requestRuleRemoval("demo", "r2")).toBe("refused");
+
+  expect(codeOf(() => host.api.trust.requestRuleRemoval("demo", ""))).toBe(
+    "ERR_KERNEL_INVALID",
+  );
+  expect(
+    codeOf(() => host.api.trust.requestRuleRemoval("demo", "has space")),
+  ).toBe("ERR_KERNEL_INVALID");
+  expect(
+    codeOf(() =>
+      host.api.trust.requestRuleRemoval(
+        "demo",
+        "x".repeat(NAMESPACE_LIMITS.idChars + 1),
+      ),
+    ),
+  ).toBe("ERR_KERNEL_INVALID");
+  expect(
+    codeOf(() => host.api.trust.requestRuleRemoval("demo", "r\u0007x")),
+  ).toBe("ERR_KERNEL_INVALID");
+  expect(host.api.trust.requestRuleRemoval("demo", "r9")).toBe("refused");
+  expect(calls).toEqual([
+    { owner: "demo", ruleId: "r1" },
+    { owner: "demo", ruleId: "r2" },
+  ]);
+
+  host.authorization.allow("other", "trust.write", "scope:global");
+  expect(
+    codeOf(() => host.apiFor("demo").trust.requestRuleRemoval("other", "r1")),
+  ).toBe("ERR_KERNEL_DENIED");
+  expect(
+    codeOf(() => host.api.trust.requestRuleRemoval("ghost", "r1")),
+  ).toBe("ERR_KERNEL_UNKNOWN_OWNER");
+
+  const throwing = new PluginHost(undefined, undefined, undefined, {
+    listSessions: () => [],
+    readBlocks: () => undefined,
+    listTrustRules: () => rules,
+    requestTrustRuleRemoval: () => {
+      throw new Error("boom");
+    },
+  });
+  throwing.kernel.syncOwners([{ id: "demo" }]);
+  throwing.authorization.allow("demo", "trust.write");
+  expect(throwing.api.trust.requestRuleRemoval("demo", "r1")).toBe("refused");
+
+  const missing = new PluginHost(undefined, undefined, undefined, {
+    listSessions: () => [],
+    readBlocks: () => undefined,
+    listTrustRules: () => rules,
+  });
+  missing.kernel.syncOwners([{ id: "demo" }]);
+  missing.authorization.allow("demo", "trust.write");
+  expect(missing.api.trust.requestRuleRemoval("demo", "r1")).toBe("refused");
 });

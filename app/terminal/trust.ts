@@ -13,6 +13,7 @@
 export type TrustScope = "global" | "terminal";
 export type TrustOrigin = "approval" | "manual";
 export type ApprovalDecision = "allow" | "allowlist" | "deny";
+export type AuditDecision = ApprovalDecision | "remove";
 export type ApprovalSource = "agent" | "plugin" | "ai";
 export type BlockOrigin = "user" | "agent" | "nl_confirmed";
 
@@ -52,7 +53,7 @@ export interface AuditEvent {
   kind: AuditKind;
   blockId: number | null;
   command?: string;
-  decision?: ApprovalDecision;
+  decision?: AuditDecision;
   source?: ApprovalSource;
   actor?: string;
   ruleId?: string;
@@ -572,7 +573,12 @@ export function parseAuditEvent(value: unknown): AuditEvent | null {
   const command = boundedString(value.command, MAX_AUDIT_COMMAND_CHARS);
   if (command !== undefined) event.command = command;
   const decision = value.decision;
-  if (decision === "allow" || decision === "allowlist" || decision === "deny") {
+  if (
+    decision === "allow" ||
+    decision === "allowlist" ||
+    decision === "remove" ||
+    decision === "deny"
+  ) {
     event.decision = decision;
   }
   const source = value.source;

@@ -148,6 +148,14 @@ export interface ExtensionApi {
       pattern: string,
       scope?: "global" | "terminal",
     ): HostTrustRuleOutcome;
+    /**
+     * Requests removing one allowlist rule through the host trust gate
+     * (authorization `trust.write` on the rule's scope resource + user
+     * confirmation overlay + trust audit). Returns `pending` when the
+     * overlay opened and `refused` otherwise; only the user's approval
+     * removes the rule, never the extension directly.
+     */
+    requestRuleRemoval(owner: string, ruleId: string): HostTrustRuleOutcome;
   };
   readonly audit: {
     recent(owner: string, limit?: number): HostAuditEvent[];
@@ -398,6 +406,11 @@ export function createExtensionApi(
         requireOwnerMatch(owner);
         requireLoadedOwner(kernel, owner);
         return namespaces.trustRequestRule(owner, pattern, scope);
+      },
+      requestRuleRemoval(owner: string, ruleId: string): HostTrustRuleOutcome {
+        requireOwnerMatch(owner);
+        requireLoadedOwner(kernel, owner);
+        return namespaces.trustRequestRuleRemoval(owner, ruleId);
       },
     }),
     audit: Object.freeze({

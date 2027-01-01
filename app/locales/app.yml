@@ -652,6 +652,10 @@ ruleApproval.title:
   en: Allowlist request · plugin asks to add a rule
   zh-CN: 白名单请求 · 插件请求新增免审规则
 
+ruleApproval.removeTitle:
+  en: Revoke trust rule · plugin asks to remove
+  zh-CN: 撤销信任规则 · 插件请求移除免审规则
+
 ruleApproval.source:
   en: "Request source: %{actor}"
   zh-CN: "请求来源：%{actor}"
@@ -664,13 +668,25 @@ ruleApproval.explanation:
   en: Approving writes this pattern to the allowlist. Matching commands then run without asking, including commands a plugin requests; remove the rule under Trust rules to revoke it.
   zh-CN: 批准后会把该模式写入免审规则：之后匹配的命令无需再次确认即可执行，包括插件请求的命令；可在 信任规则 中移除该规则来撤销。
 
+ruleApproval.removeExplanation:
+  en: Approving removes this allowlist rule. Matching commands will ask for approval again, including commands a plugin requests.
+  zh-CN: 批准后会移除该免审规则：之后匹配的命令会重新请求确认，包括插件请求的命令。
+
 ruleApproval.approve:
   en: Add to allowlist
   zh-CN: 加入白名单
 
+ruleApproval.removeApprove:
+  en: Remove rule
+  zh-CN: 移除规则
+
 ruleApproval.note:
   en: Either choice is recorded in the trust audit log; the rule takes effect only after you approve.
   zh-CN: 无论批准还是拒绝都会写入信任审计；规则仅在批准后才生效。
+
+ruleApproval.removeNote:
+  en: Either choice is recorded in the trust audit log; the rule is removed only after you approve.
+  zh-CN: 无论批准还是拒绝都会写入信任审计；规则仅在批准后才会移除。
 
 terminalWrite.title:
   en: Terminal input · plugin asks to write
@@ -715,6 +731,10 @@ terminalWrite.unavailable:
 trust.toastAllowlist:
   en: Added to allowlist
   zh-CN: 已加入白名单
+
+trust.toastRemoved:
+  en: Rule removed
+  zh-CN: 规则已移除
 
 trust.toastManage:
   en: Manage rules
@@ -895,6 +915,10 @@ rules.errorDuplicate:
 rules.errorMissing:
   en: The rule no longer exists.
   zh-CN: 规则已不存在。
+
+rules.errorChanged:
+  en: The rule changed meanwhile; review it again before approving.
+  zh-CN: 规则在此期间已变化，请重新确认后再批准。
 
 rules.hitsTitle:
   en: Hit records

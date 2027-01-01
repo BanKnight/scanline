@@ -414,7 +414,10 @@ M4 trust views follow the existing design system and the HTML prototypes (`trust
   (`border-warning/40 bg-warning/10`, `warning` icon) above the explanation box (`ruleApproval.explanation`).
   Action row has two equal columns: Add to allowlist (`success lg`, `check`) and Deny (`danger lg`, `close`);
   note `ruleApproval.note` (`text-micro ink-3`). Esc/back deny (`dismissRuleApproval`); only approval writes the
-  rule and shows the allowlist toast.
+  rule and shows the allowlist toast. Removal requests (`trust.requestRuleRemoval`) reuse the same card with
+  `ruleApproval.removeTitle`, `ruleApproval.removeExplanation` and `ruleApproval.removeNote`; the action row
+  becomes destructive `Remove rule` (`danger lg`, `check`) and `Deny` (`secondary lg`, `close`), and only
+  approval revokes the rule and shows the `Rule removed` toast.
 - **Terminal write request (`terminal/TerminalWriteOverlay.tsx`)**: same overlay geometry as the other trust
   confirmations (`absolute inset-0` centered at `pt-[110px]`, `zIndex 20`, `term` scrim at 0.45, `w-[560px]` /
   `w-full` compact, `bg-elevated`, `sep` border, `r-btn`, `role="alertdialog"`). Header `bg-danger/10` with
@@ -467,9 +470,9 @@ M4 trust views follow the existing design system and the HTML prototypes (`trust
   buttons keep a 44pt touch target.
 - **Trust toast (`terminal/TrustToast.tsx`)**: bottom-right `absolute bottom-3 right-3` (`zIndex 30`),
   `rounded-(--r-input) border-sep-strong bg-elevated px-3 py-2`, shadow, `role="status"`
-  `accessibilityLiveRegion="polite"`; message (`Added to allowlist` / `Rules exported to clipboard` /
-  `Default rules restored`), allowlist-only Manage rules (`ghost sm`), close `IconButton xs`; auto-dismiss
-  6s.
+  `accessibilityLiveRegion="polite"`; message (`Added to allowlist` / `Rule removed` / `Rules exported to
+  clipboard` / `Default rules restored`), allowlist-only Manage rules (`ghost sm`), close `IconButton xs`;
+  auto-dismiss 6s.
 - **Icons (`ui/Icon.tsx`, `assets/icons/*.svg`)**: `check`, `chevron-left`, `chevron-right`, `doc`, `ellipsis`,
   `export`, `shield`, `star`, `warning` — all vector SVGs in the existing 24px stroke family, no text glyphs
   or emoji.
@@ -610,7 +613,7 @@ request still passes the feature-20 trust gate. The surfaces follow the design a
 | Snippet form open / close | Form replaces the list in place; parameter fields are native inputs | instant (`If`); no transition |
 | Approval overlay open / close | Global overlay and card mount/unmount in place over the dimmed terminal; status bar swaps to the approval-pending segment | instant (`If` mount/unmount); scrim `term` at 0.45; buttons share `Button` transitions |
 | Approval choice (allow / allowlist / deny) | Overlay disappears; allowed command runs behind; allowlist shows the trust toast bottom-right | instant; toast appears in place (no slide); buttons share `Button` transitions |
-| Trust rule approval overlay open / close / decision | Global overlay and card mount/unmount in place over the dimmed terminal; wide-match warning strip swaps in place with the request; approve writes the rule and shows the trust toast, deny/Esc/back closes without writing | instant (`If` mount/unmount); scrim `term` at 0.45; buttons share `Button` transitions; reduced motion unaffected |
+| Trust rule approval overlay open / close / decision | Global overlay and card mount/unmount in place over the dimmed terminal; wide-match warning strip swaps in place with the request; approve adds or revokes the rule and shows the trust toast, deny/Esc/back closes without changing rules | instant (`If` mount/unmount); scrim `term` at 0.45; buttons share `Button` transitions; reduced motion unaffected |
 | Terminal write request overlay open / close / decision | Global overlay and card mount/unmount in place over the dimmed terminal; newline/error strips swap in place with the request state; approve writes the raw input only while the session runs, deny/Esc/back closes without writing | instant (`If` mount/unmount); scrim `term` at 0.45; buttons share `Button` transitions; reduced motion unaffected |
 | Host key overlay open / close / decision | Global overlay and card mount/unmount in place over the dimmed terminal (zIndex 21); new vs changed key swaps title, fingerprint card and action rows in place; remember/update/reject closes the overlay and records the decision | instant (`If` mount/unmount); scrim `term` at 0.45; buttons share `Button` transitions; reduced motion unaffected |
 | Host credential overlay open / close / error | Global overlay and card mount/unmount in place (zIndex 22); password vs passphrase swaps title/label/note/placeholder in place; wrong passphrase shows the error line and keeps the mask focused; submit/cancel/Esc/back closes it | instant (`If` mount/unmount); scrim `term` at 0.45; inputs are native; buttons share `Button` transitions; reduced motion unaffected |

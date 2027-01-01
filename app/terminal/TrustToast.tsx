@@ -22,6 +22,7 @@ export function TrustToastView(props: TrustToastViewProps) {
     const current = toast();
     if (current === null) return "";
     if (current.kind === "allowlist") return t("trust.toastAllowlist");
+    if (current.kind === "removed") return t("trust.toastRemoved");
     if (current.kind === "exported") return t("trust.toastExported");
     return t("trust.toastRestored");
   });

@@ -24,6 +24,8 @@ function errorKey(error: TrustRuleError) {
       return "rules.errorLimit" as const;
     case "duplicate":
       return "rules.errorDuplicate" as const;
+    case "changed":
+      return "rules.errorChanged" as const;
     default:
       return "rules.errorMissing" as const;
   }
@@ -35,10 +37,11 @@ export interface TrustRuleOverlayProps {
 
 /**
  * Allowlist rule request overlay (M4 feature 20): an extension asked the
- * host to add an allowlist rule through `trust.requestRule`. The plugin
- * never writes the allowlist directly — only the user's approval writes the
- * rule (origin `approval`), and deny / Esc / back record a deny audit entry.
- * Wide-match patterns are allowed but prominently warned about.
+ * host to add or remove an allowlist rule through `trust.requestRule` /
+ * `trust.requestRuleRemoval`. The plugin never writes the allowlist directly
+ * — only the user's approval adds (origin `approval`) or removes the rule,
+ * and deny / Esc / back record a deny audit entry. Wide-match patterns are
+ * allowed but prominently warned about.
  */
 export function TrustRuleOverlay(props: TrustRuleOverlayProps) {
   const workspace = props.workspace;
@@ -46,7 +49,10 @@ export function TrustRuleOverlay(props: TrustRuleOverlayProps) {
     workspace.ruleApprovalRequest(),
   );
   const compact = computed(() => horizontalSizeClass() === "compact");
-  const title = computed(() => t("ruleApproval.title"));
+  const removing = computed(() => request()?.action === "remove");
+  const title = computed(() =>
+    t(removing() ? "ruleApproval.removeTitle" : "ruleApproval.title"),
+  );
   const pattern = computed(() => {
     const current = request();
     return current === null ? "" : sanitizeInlineText(current.pattern);
@@ -154,16 +160,22 @@ export function TrustRuleOverlay(props: TrustRuleOverlayProps) {
           testID="rule-approval-impact"
         >
           <Text class="text-(length:--text-caption) text-ink-1">
-            {t("ruleApproval.explanation")}
+            {removing()
+              ? t("ruleApproval.removeExplanation")
+              : t("ruleApproval.explanation")}
           </Text>
         </View>
         <View class="flex-row gap-2.5 px-4 py-3.5">
           <View class="flex-1">
             <Button
-              label={t("ruleApproval.approve")}
+              label={t(
+                removing()
+                  ? "ruleApproval.removeApprove"
+                  : "ruleApproval.approve",
+              )}
               icon="check"
               size="lg"
-              variant="success"
+              variant={removing() ? "danger" : "success"}
               compactTouch
               testID="rule-approval-approve"
               onPress={() => workspace.resolveRuleApproval("allow")}
@@ -174,7 +186,7 @@ export function TrustRuleOverlay(props: TrustRuleOverlayProps) {
               label={t("approval.deny")}
               icon="close"
               size="lg"
-              variant="danger"
+              variant={removing() ? "secondary" : "danger"}
               compactTouch
               testID="rule-approval-deny"
               onPress={() => workspace.resolveRuleApproval("deny")}
@@ -185,7 +197,9 @@ export function TrustRuleOverlay(props: TrustRuleOverlayProps) {
           class="px-4 pb-3 text-(length:--text-micro) text-ink-3"
           testID="rule-approval-note"
         >
-          {t("ruleApproval.note")}
+          {removing()
+            ? t("ruleApproval.removeNote")
+            : t("ruleApproval.note")}
         </Text>
       </View>
     </View>

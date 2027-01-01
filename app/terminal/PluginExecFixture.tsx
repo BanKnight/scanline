@@ -140,6 +140,22 @@ function PluginExecFixture() {
             }}
           />
           <Button
+            label="request remove"
+            size="sm"
+            testID="fixture-plugin-request-remove"
+            onPress={() => {
+              const first = workspace.trustRules()[0];
+              ruleOutcome.set(
+                first === undefined
+                  ? "no-rule"
+                  : workspace.plugins.api.trust.requestRuleRemoval(
+                      "demo",
+                      first.id,
+                    ),
+              );
+            }}
+          />
+          <Button
             label="write"
             size="sm"
             testID="fixture-plugin-write"
