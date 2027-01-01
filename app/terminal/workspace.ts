@@ -523,6 +523,8 @@ export class TerminalWorkspace {
   /** Declarative status-strip contributions read from the plugin registry. */
   readonly pluginStatusLeft = signal<PluginStatusItem[]>([]);
   readonly pluginStatusRight = signal<PluginStatusItem[]>([]);
+  /** Bumped on every plugin registry mutation so host views re-read contributions. */
+  readonly pluginRevision = signal(0);
   private unsubscribePluginUi: (() => void) | null = null;
   private readonly trustPersistence: TrustPersistence | null;
   private readonly historyPersistence: HistoryPersistence | null;
@@ -593,9 +595,10 @@ export class TerminalWorkspace {
       requestBlockRerun: (request) => this.hostRequestBlockRerun(request),
     });
     this.plugins.syncOwners([{ id: "core", trusted: true }]);
-    this.unsubscribePluginUi = this.plugins.kernel.subscribe(() =>
-      this.refreshPluginStatus(),
-    );
+    this.unsubscribePluginUi = this.plugins.kernel.subscribe(() => {
+      this.refreshPluginStatus();
+      if (!this.disposed) this.pluginRevision.update((revision) => revision + 1);
+    });
     this.refreshPluginStatus();
     this.trustPersistence =
       options.trustPersistence === undefined

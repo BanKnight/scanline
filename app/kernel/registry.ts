@@ -23,11 +23,19 @@ export const KERNEL_LIMITS = {
   uiPerOwner: 32,
   listenersPerOwner: 16,
   settingsPerOwner: 32,
+  settingDefsPerOwner: 32,
   totalCommands: 128,
   totalUi: 128,
   totalListeners: 64,
   totalSettings: 128,
+  totalSettingDefs: 128,
   settingValueChars: 4096,
+  settingLabelChars: 80,
+  settingDescriptionChars: 200,
+  settingPlaceholderChars: 80,
+  settingOptionValueChars: 64,
+  settingOptionLabelChars: 60,
+  settingOptions: 8,
   diagnostics: 200,
 } as const;
 
@@ -98,15 +106,53 @@ export interface UiEntry {
 
 export type EventListener = (payload: unknown) => void | Promise<void>;
 
+/** Setting control kinds the host settings page can render. */
+export type SettingKind = "toggle" | "text" | "select";
+
+export interface SettingOption {
+  label: string;
+  value: string;
+}
+
+/**
+ * Declarative settings contribution (M4 feature 29): metadata for one entry
+ * in the owner's settings namespace. The value itself is stored through
+ * `setSetting`; the host settings page renders the matching control.
+ */
+export interface SettingDef {
+  key: string;
+  label: string;
+  description?: string;
+  kind: SettingKind;
+  defaultValue?: string;
+  options?: readonly SettingOption[];
+  placeholder?: string;
+  /** Ascending order inside the settings page; defaults to 0. */
+  order?: number;
+}
+
+export interface SettingDefInfo {
+  owner: string;
+  key: string;
+  label: string;
+  description?: string;
+  kind: SettingKind;
+  defaultValue: string;
+  options?: SettingOption[];
+  placeholder?: string;
+  order: number;
+}
+
 export interface KernelSnapshot {
   owners: { id: string; trusted: boolean }[];
   commands: CommandInfo[];
   ui: UiEntry[];
   events: { event: string; owner: string }[];
   settings: { owner: string; key: string }[];
+  settingDefs: SettingDefInfo[];
 }
 
-type RegistrationKind = "command" | "ui" | "listener" | "setting";
+type RegistrationKind = "command" | "ui" | "listener" | "setting" | "setting-contrib";
 
 interface Registration {
   owner: string;
@@ -118,6 +164,21 @@ interface Registration {
   /** Entry data kept for a registration that may be restored. */
   command?: CommandEntry;
   ui?: UiStoredEntry;
+  settingDef?: SettingDefStoredEntry;
+}
+
+interface SettingDefStoredEntry {
+  owner: string;
+  key: string;
+  label: string;
+  description?: string;
+  kind: SettingKind;
+  defaultValue: string;
+  options?: SettingOption[];
+  placeholder?: string;
+  order: number;
+  seq: number;
+  registration: Registration;
 }
 
 interface CommandEntry {
@@ -165,6 +226,44 @@ function isPromiseLike<T>(value: T | Promise<T>): value is Promise<T> {
   );
 }
 
+const SETTING_KINDS: readonly SettingKind[] = ["toggle", "text", "select"];
+
+function plainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function validSettingText(text: string): boolean {
+  return !CONTROL_CHARS.test(text);
+}
+
+function cleanOneLine(text: string, max: number): string {
+  return cleanText(text, max).replace(/\s+/g, " ").trim();
+}
+
+/**
+ * Resolves the effective value shown for a contributed setting: a stored
+ * value that does not match the definition falls back to the default.
+ */
+export function resolveSettingValue(
+  def: SettingDefInfo,
+  stored: string | undefined,
+): string {
+  if (stored === undefined) return def.defaultValue;
+  if (def.kind === "toggle") {
+    return stored === "true" || stored === "false" ? stored : def.defaultValue;
+  }
+  if (def.kind === "select") {
+    const options = def.options ?? [];
+    return options.some((option) => option.value === stored)
+      ? stored
+      : def.defaultValue;
+  }
+  return stored.length <= KERNEL_LIMITS.settingValueChars &&
+    validSettingText(stored)
+    ? stored
+    : def.defaultValue;
+}
+
 /**
  * The host-owned plugin registry. One instance per app; `createHostApi`
  * exposes the narrow public surface extensions call.
@@ -176,10 +275,12 @@ export class PluginKernel {
   private readonly slots = new Map<string, Map<string, UiStoredEntry>>();
   private readonly listeners = new Map<string, ListenerEntry[]>();
   private readonly settings = new Map<string, string>();
+  private readonly settingDefs = new Map<string, SettingDefStoredEntry>();
   private readonly diagnosticsList: Diagnostic[] = [];
   private readonly changeListeners = new Set<() => void>();
   private uiSeq = 0;
   private listenerSeq = 0;
+  private settingDefSeq = 0;
 
   /**
    * Subscribes to registry mutations (UI slots, commands, settings, owner
@@ -294,6 +395,7 @@ export class PluginKernel {
     this.slots.clear();
     this.listeners.clear();
     this.settings.clear();
+    this.settingDefs.clear();
   }
 
   // ---- Commands ----
@@ -327,7 +429,12 @@ export class PluginKernel {
       existing.registration.command = existing;
       replaced = existing.registration;
     }
-    this.checkOwnerLimit(owner, "command", KERNEL_LIMITS.commandsPerOwner);
+    this.checkOwnerLimit(
+      owner,
+      "command",
+      KERNEL_LIMITS.commandsPerOwner,
+      existing?.registration,
+    );
     this.checkTotalLimit(
       "command",
       KERNEL_LIMITS.totalCommands,
@@ -424,7 +531,12 @@ export class PluginKernel {
       existing.registration.ui = existing;
       replaced = existing.registration;
     }
-    this.checkOwnerLimit(owner, "ui", KERNEL_LIMITS.uiPerOwner);
+    this.checkOwnerLimit(
+      owner,
+      "ui",
+      KERNEL_LIMITS.uiPerOwner,
+      existing?.registration,
+    );
     this.checkTotalLimit("ui", KERNEL_LIMITS.totalUi, existing !== undefined ? 0 : 1);
     if (map === undefined) {
       map = new Map();
@@ -573,6 +685,255 @@ export class PluginKernel {
     return true;
   }
 
+  // ---- Declarative settings contributions ----
+
+  /**
+   * Registers a settings control for the owner's namespace so the host
+   * settings page can render and edit it. Keys are unique per owner; a
+   * trusted owner may replace its own contribution (restored on dispose).
+   */
+  registerSetting(
+    owner: string,
+    def: SettingDef,
+    options: { replace?: boolean } = {},
+  ): Disposer {
+    this.requireOwner(owner);
+    if (!plainObject(def)) {
+      throw new KernelError("ERR_KERNEL_INVALID", "setting definition is not an object");
+    }
+    if (typeof def.key !== "string" || !SETTING_KEY.test(def.key)) {
+      throw new KernelError(
+        "ERR_KERNEL_INVALID",
+        `invalid setting key: ${String(def.key)}`,
+      );
+    }
+    if (!SETTING_KINDS.includes(def.kind)) {
+      throw new KernelError(
+        "ERR_KERNEL_INVALID",
+        `invalid setting kind: ${String(def.kind)}`,
+      );
+    }
+    if (typeof def.label !== "string") {
+      throw new KernelError(
+        "ERR_KERNEL_INVALID",
+        `setting ${def.key} has no label`,
+      );
+    }
+    const label = cleanOneLine(def.label, KERNEL_LIMITS.settingLabelChars);
+    if (label.length === 0) {
+      throw new KernelError(
+        "ERR_KERNEL_INVALID",
+        `setting ${def.key} has an empty label`,
+      );
+    }
+    let description: string | undefined;
+    if (def.description !== undefined) {
+      if (typeof def.description !== "string") {
+        throw new KernelError(
+          "ERR_KERNEL_INVALID",
+          `setting ${def.key} description must be text`,
+        );
+      }
+      const cleaned = cleanOneLine(
+        def.description,
+        KERNEL_LIMITS.settingDescriptionChars,
+      );
+      if (cleaned.length > 0) description = cleaned;
+    }
+    let settingOptions: SettingOption[] | undefined;
+    if (def.options !== undefined) {
+      if (def.kind !== "select") {
+        throw new KernelError(
+          "ERR_KERNEL_INVALID",
+          `setting ${def.key} options require kind select`,
+        );
+      }
+      if (
+        !Array.isArray(def.options) ||
+        def.options.length < 2 ||
+        def.options.length > KERNEL_LIMITS.settingOptions
+      ) {
+        throw new KernelError(
+          "ERR_KERNEL_INVALID",
+          `setting ${def.key} needs 2..${KERNEL_LIMITS.settingOptions} options`,
+        );
+      }
+      const seen = new Set<string>();
+      settingOptions = [];
+      for (const option of def.options) {
+        if (!plainObject(option) || typeof option.label !== "string" || typeof option.value !== "string") {
+          throw new KernelError(
+            "ERR_KERNEL_INVALID",
+            `setting ${def.key} has an invalid option`,
+          );
+        }
+        const value = option.value;
+        if (
+          value.length === 0 ||
+          value.length > KERNEL_LIMITS.settingOptionValueChars ||
+          !validSettingText(value) ||
+          value !== value.trim()
+        ) {
+          throw new KernelError(
+            "ERR_KERNEL_INVALID",
+            `setting ${def.key} has an invalid option value`,
+          );
+        }
+        if (seen.has(value)) {
+          throw new KernelError(
+            "ERR_KERNEL_INVALID",
+            `setting ${def.key} has a duplicate option value: ${value}`,
+          );
+        }
+        seen.add(value);
+        const optionLabel = cleanOneLine(
+          option.label,
+          KERNEL_LIMITS.settingOptionLabelChars,
+        );
+        if (optionLabel.length === 0) {
+          throw new KernelError(
+            "ERR_KERNEL_INVALID",
+            `setting ${def.key} has an option with an empty label`,
+          );
+        }
+        settingOptions.push({ label: optionLabel, value });
+      }
+    } else if (def.kind === "select") {
+      throw new KernelError(
+        "ERR_KERNEL_INVALID",
+        `setting ${def.key} of kind select requires options`,
+      );
+    }
+    let defaultValue: string;
+    if (def.defaultValue !== undefined && typeof def.defaultValue !== "string") {
+      throw new KernelError(
+        "ERR_KERNEL_INVALID",
+        `setting ${def.key} default must be text`,
+      );
+    }
+    if (def.kind === "toggle") {
+      defaultValue = def.defaultValue === undefined ? "false" : def.defaultValue;
+      if (defaultValue !== "true" && defaultValue !== "false") {
+        throw new KernelError(
+          "ERR_KERNEL_INVALID",
+          `setting ${def.key} toggle default must be "true" or "false"`,
+        );
+      }
+    } else if (def.kind === "select") {
+      const selectOptions = settingOptions ?? [];
+      defaultValue =
+        def.defaultValue === undefined ? selectOptions[0].value : def.defaultValue;
+      if (!selectOptions.some((option) => option.value === defaultValue)) {
+        throw new KernelError(
+          "ERR_KERNEL_INVALID",
+          `setting ${def.key} default is not one of its options`,
+        );
+      }
+    } else {
+      defaultValue = def.defaultValue ?? "";
+      if (
+        defaultValue.length > KERNEL_LIMITS.settingValueChars ||
+        !validSettingText(defaultValue)
+      ) {
+        throw new KernelError(
+          "ERR_KERNEL_INVALID",
+          `setting ${def.key} has an invalid default text`,
+        );
+      }
+    }
+    let placeholder: string | undefined;
+    if (def.placeholder !== undefined) {
+      if (def.kind !== "text" || typeof def.placeholder !== "string") {
+        throw new KernelError(
+          "ERR_KERNEL_INVALID",
+          `setting ${def.key} placeholder requires kind text`,
+        );
+      }
+      const cleaned = cleanOneLine(
+        def.placeholder,
+        KERNEL_LIMITS.settingPlaceholderChars,
+      );
+      if (cleaned.length > 0) placeholder = cleaned;
+    }
+    const order =
+      typeof def.order === "number" && Number.isFinite(def.order) ? def.order : 0;
+    const mapKey = `${owner}\u0000${def.key}`;
+    const existing = this.settingDefs.get(mapKey);
+    let replaced: Registration | undefined;
+    if (existing !== undefined) {
+      if (options.replace !== true) {
+        throw new KernelError(
+          "ERR_KERNEL_CONFLICT",
+          `setting contribution already registered: ${owner}/${def.key}`,
+        );
+      }
+      if (!this.isTrusted(owner)) {
+        throw new KernelError(
+          "ERR_KERNEL_UNTRUSTED_REPLACE",
+          `owner ${owner} may not replace setting ${def.key}`,
+        );
+      }
+      existing.registration.settingDef = existing;
+      replaced = existing.registration;
+    }
+    this.checkOwnerLimit(
+      owner,
+      "setting-contrib",
+      KERNEL_LIMITS.settingDefsPerOwner,
+      existing?.registration,
+    );
+    this.checkTotalLimit(
+      "setting-contrib",
+      KERNEL_LIMITS.totalSettingDefs,
+      existing !== undefined ? 0 : 1,
+    );
+    const registration = this.newRegistration(owner, "setting-contrib", def.key, replaced);
+    this.settingDefs.set(mapKey, {
+      owner,
+      key: def.key,
+      label,
+      ...(description === undefined ? {} : { description }),
+      kind: def.kind,
+      defaultValue,
+      ...(settingOptions === undefined ? {} : { options: settingOptions }),
+      ...(placeholder === undefined ? {} : { placeholder }),
+      order,
+      seq: ++this.settingDefSeq,
+      registration,
+    });
+    this.notifyChange();
+    return this.makeDisposer(registration);
+  }
+
+  /** Contributed setting definitions, optionally narrowed to one owner. */
+  listSettingDefs(owner?: string): SettingDefInfo[] {
+    const entries: SettingDefStoredEntry[] = [];
+    for (const entry of this.settingDefs.values()) {
+      if (!entry.registration.active) continue;
+      if (owner !== undefined && entry.owner !== owner) continue;
+      entries.push(entry);
+    }
+    entries.sort(
+      (a, b) =>
+        a.owner.localeCompare(b.owner) ||
+        a.order - b.order ||
+        a.seq - b.seq,
+    );
+    return entries.map((entry) => ({
+      owner: entry.owner,
+      key: entry.key,
+      label: entry.label,
+      ...(entry.description === undefined ? {} : { description: entry.description }),
+      kind: entry.kind,
+      defaultValue: entry.defaultValue,
+      ...(entry.options === undefined
+        ? {}
+        : { options: entry.options.map((option) => ({ ...option })) }),
+      ...(entry.placeholder === undefined ? {} : { placeholder: entry.placeholder }),
+      order: entry.order,
+    }));
+  }
+
   // ---- Diagnostics ----
 
   report(
@@ -627,6 +988,7 @@ export class PluginKernel {
       ui,
       events,
       settings,
+      settingDefs: this.listSettingDefs(),
     };
   }
 
@@ -736,6 +1098,17 @@ export class PluginKernel {
       }
     } else if (registration.kind === "setting") {
       this.settings.delete(`${owner}\u0000${registration.key}`);
+    } else if (registration.kind === "setting-contrib") {
+      const mapKey = `${owner}\u0000${registration.key}`;
+      const current = this.settingDefs.get(mapKey);
+      if (current?.registration === registration) {
+        if (registration.replaced !== undefined && registration.replaced.active) {
+          const restored = registration.replaced.settingDef;
+          if (restored !== undefined) this.settingDefs.set(mapKey, restored);
+        } else {
+          this.settingDefs.delete(mapKey);
+        }
+      }
     }
     const list = this.ledger.get(owner);
     if (list !== undefined) {
@@ -767,6 +1140,7 @@ export class PluginKernel {
     owner: string,
     kind: RegistrationKind,
     limit: number,
+    exclude?: Registration,
   ): void {
     let count = 0;
     if (kind === "setting") {
@@ -779,7 +1153,13 @@ export class PluginKernel {
     } else {
       const list = this.ledger.get(owner) ?? [];
       for (const registration of list) {
-        if (registration.active && registration.kind === kind) count += 1;
+        if (
+          registration !== exclude &&
+          registration.active &&
+          registration.kind === kind
+        ) {
+          count += 1;
+        }
       }
     }
     if (count >= limit) {

@@ -15,6 +15,7 @@ import {
   type Disposer,
   type EventListener,
   type OwnerSpec,
+  type SettingDef,
   type UiContribution,
 } from "./registry";
 import {
@@ -69,6 +70,8 @@ export interface ExtensionApi {
     get(owner: string, key: string): string | undefined;
     set(owner: string, key: string, value: string): void;
     remove(owner: string, key: string): boolean;
+    /** Declares a host-rendered control for one of the owner's settings. */
+    register(owner: string, def: SettingDef, options?: RegisterOptions): Disposer;
   };
   readonly diagnostics: {
     report(owner: string, message: string, level?: DiagnosticLevel): void;
@@ -210,6 +213,11 @@ export function createExtensionApi(
         kernel.setSetting(owner, key, value),
       remove: (owner: string, key: string): boolean =>
         kernel.removeSetting(owner, key),
+      register: (
+        owner: string,
+        def: SettingDef,
+        options?: RegisterOptions,
+      ): Disposer => kernel.registerSetting(owner, def, options),
     }),
     diagnostics: Object.freeze({
       report: (
