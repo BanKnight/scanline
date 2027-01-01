@@ -6,6 +6,7 @@ import {
   inputModality,
   keyboardFrame,
   keymap,
+  locale,
   reduceMotion,
   Text,
   token,
@@ -62,6 +63,7 @@ import { ApprovalOverlay } from "./ApprovalOverlay";
 import { TerminalWriteOverlay } from "./TerminalWriteOverlay";
 import { SessionCloseOverlay } from "./SessionCloseOverlay";
 import { BlockDeleteOverlay } from "./BlockDeleteOverlay";
+import { AiExplainOverlay } from "./AiExplainOverlay";
 import { TrustRuleOverlay } from "./TrustRuleOverlay";
 import { HostKeyOverlay } from "./HostKeyOverlay";
 import { HostCredentialOverlay } from "./HostCredentialOverlay";
@@ -185,7 +187,7 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
 
   // Follow live settings for ghost completion (provider/model/feature flag).
   effect(() => {
-    workspace.configure(config());
+    workspace.configure(config(), locale());
   });
 
   // Apply the selected registered theme as global token overrides; an
@@ -204,7 +206,7 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
     let cancelled = false;
     void configReady().then(() => {
       if (cancelled) return;
-      workspace.configure(config());
+      workspace.configure(config(), locale());
       void workspace.startNshExtensions();
     });
     return () => {
@@ -844,6 +846,9 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
       </If>
       <If when={workspace.blockDeleteRequest() !== null}>
         <BlockDeleteOverlay workspace={workspace} />
+      </If>
+      <If when={workspace.aiExplainRequest() !== null}>
+        <AiExplainOverlay workspace={workspace} />
       </If>
       <If when={workspace.hostKeyRequest() !== null}>
         <HostKeyOverlay workspace={workspace} />

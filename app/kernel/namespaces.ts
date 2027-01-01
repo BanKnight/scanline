@@ -153,6 +153,23 @@ export interface HostBlockDeleteRequest {
 }
 
 /**
+ * Outcome of an extension-originated AI explanation request: `pending` means
+ * the host confirmation overlay opened (no provider request is sent until the
+ * user approves); `refused` means busy overlays, an unavailable AI
+ * configuration, an invalid/missing block or a missing host provider rejected
+ * it. The extension never sees the endpoint, API key or request target.
+ */
+export type HostAiExplainOutcome = "pending" | "refused";
+
+export interface HostAiExplainRequest {
+  owner: string;
+  sessionId: string;
+  blockId: number;
+  /** Optional task label shown in the confirmation overlay and audit detail. */
+  task: string;
+}
+
+/**
  * Outcome of an extension-originated trust rule write request: `pending` means
  * the confirmation overlay opened for the user (the rule is not written until
  * they approve); `refused` means busy overlays, invalid/duplicate rules or a
@@ -233,6 +250,8 @@ export interface HostNamespaceProvider {
   requestBlockRerun?(request: HostBlockRerunRequest): HostExecOutcome;
   /** Ask the user to confirm deleting one finished block; never deletes directly. */
   requestBlockDelete?(request: HostBlockDeleteRequest): HostBlockDeleteOutcome;
+  /** Ask the user to confirm sending one finished block to the configured AI provider. */
+  requestAiExplain?(request: HostAiExplainRequest): HostAiExplainOutcome;
   /** Ask the user to confirm adding an allowlist rule; never writes directly. */
   requestTrustRule?(request: HostTrustRuleRequest): HostTrustRuleOutcome;
   /** Ask the user to confirm removing one rule; never writes directly. */
@@ -782,18 +801,7 @@ export class NamespaceHost {
     blockId: number,
   ): HostExecOutcome {
     this.requireSessionId(sessionId);
-    if (
-      typeof blockId !== "number" ||
-      !Number.isFinite(blockId) ||
-      !Number.isInteger(blockId) ||
-      blockId < 0 ||
-      blockId > Number.MAX_SAFE_INTEGER
-    ) {
-      throw new KernelError(
-        "ERR_KERNEL_INVALID",
-        `invalid block id: ${String(blockId)}`,
-      );
-    }
+    this.requireBlockId(blockId);
     const context: AuthorizationContext = {
       session: sessionId,
       block: String(blockId),
@@ -836,24 +844,54 @@ export class NamespaceHost {
     // Authorize before validating the block id so even malformed probes by an
     // ungranted owner leave an audited deny decision.
     this.require(owner, "blocks.delete", `session:${sessionId}`, context);
-    if (
-      typeof blockId !== "number" ||
-      !Number.isFinite(blockId) ||
-      !Number.isInteger(blockId) ||
-      blockId < 0 ||
-      blockId > Number.MAX_SAFE_INTEGER
-    ) {
-      throw new KernelError(
-        "ERR_KERNEL_INVALID",
-        `invalid block id: ${String(blockId)}`,
-      );
-    }
+    this.requireBlockId(blockId);
     const label = typeof task === "string"
       ? cleanLine(task, NAMESPACE_LIMITS.detailChars)
       : "";
     let outcome: unknown;
     try {
       outcome = this.provider.requestBlockDelete?.({
+        owner,
+        sessionId,
+        blockId,
+        task: label,
+      });
+    } catch {
+      outcome = undefined;
+    }
+    return outcome === "pending" ? "pending" : "refused";
+  }
+
+  /**
+   * Requests an AI explanation of one finished captured block from an
+   * extension. Requires `ai.explain` for the session resource (default deny,
+   * audited); the provider only opens the host confirmation overlay and
+   * returns `pending`, so the extension never triggers a network request and
+   * never sees the endpoint, API key or response body. The session and block
+   * ids are validated here; missing/active blocks, a disabled or unconfigured
+   * AI provider and provider failures settle as `refused`.
+   */
+  aiExplain(
+    owner: string,
+    sessionId: string,
+    blockId: number,
+    task: string = "",
+  ): HostAiExplainOutcome {
+    this.requireSessionId(sessionId);
+    const context: AuthorizationContext = {
+      session: sessionId,
+      block: String(blockId),
+    };
+    // Authorize before validating the block id so even malformed probes by an
+    // ungranted owner leave an audited deny decision.
+    this.require(owner, "ai.explain", `session:${sessionId}`, context);
+    this.requireBlockId(blockId);
+    const label = typeof task === "string"
+      ? cleanLine(task, NAMESPACE_LIMITS.detailChars)
+      : "";
+    let outcome: unknown;
+    try {
+      outcome = this.provider.requestAiExplain?.({
         owner,
         sessionId,
         blockId,
@@ -1008,6 +1046,21 @@ export class NamespaceHost {
       outcome = undefined;
     }
     return outcome === "pending" ? "pending" : "refused";
+  }
+
+  private requireBlockId(blockId: number): void {
+    if (
+      typeof blockId !== "number" ||
+      !Number.isFinite(blockId) ||
+      !Number.isInteger(blockId) ||
+      blockId < 0 ||
+      blockId > Number.MAX_SAFE_INTEGER
+    ) {
+      throw new KernelError(
+        "ERR_KERNEL_INVALID",
+        `invalid block id: ${String(blockId)}`,
+      );
+    }
   }
 
   private requireSessionId(sessionId: string): void {

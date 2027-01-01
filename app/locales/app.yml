@@ -796,6 +796,78 @@ blockDelete.unavailable:
   en: The block is no longer available; nothing was deleted.
   zh-CN: 该块已不可用；未删除任何内容。
 
+aiExplain.title:
+  en: Explain block · plugin asks to send to AI
+  zh-CN: 解释命令块 · 插件请求发送给 AI
+
+aiExplain.source:
+  en: "Request source: %{actor}"
+  zh-CN: "请求来源：%{actor}"
+
+aiExplain.target:
+  en: "Target: %{session} · block #%{block}"
+  zh-CN: "目标：%{session} · 块 #%{block}"
+
+aiExplain.command:
+  en: Command to send
+  zh-CN: 将发送的命令
+
+aiExplain.output:
+  en: Output to send
+  zh-CN: 将发送的输出
+
+aiExplain.outputEmpty:
+  en: (no output)
+  zh-CN: （无输出）
+
+aiExplain.truncated:
+  en: Preview clipped for the prompt; the rest of the block is not sent.
+  zh-CN: 预览已按提示词上限截断；块的其余内容不会发送。
+
+aiExplain.retry:
+  en: Retry
+  zh-CN: 重试
+
+aiExplain.task:
+  en: "Task: %{task}"
+  zh-CN: "任务说明：%{task}"
+
+aiExplain.providerLocal:
+  en: "AI provider: %{provider} (local; the request stays on this machine)"
+  zh-CN: "AI 提供方：%{provider}（本地；请求不会离开本机）"
+
+aiExplain.providerRemote:
+  en: "AI provider: %{provider} (remote; the request leaves this machine)"
+  zh-CN: "AI 提供方：%{provider}（远程；请求会离开本机）"
+
+aiExplain.warning:
+  en: This finished block's command and output are sent to the configured AI provider only after you approve. The extension never receives the endpoint, API key or response body.
+  zh-CN: 仅在批准后，该已完成块的命令与输出才会发送给配置的 AI 提供方。扩展始终无法接触端点、API 密钥或响应正文。
+
+aiExplain.approve:
+  en: Explain with AI
+  zh-CN: 用 AI 解释
+
+aiExplain.working:
+  en: Sending to AI…
+  zh-CN: 正在发送给 AI…
+
+aiExplain.note:
+  en: AI explanation is never added to the allowlist; approve or deny is recorded in the trust audit log, cancelling an in-flight request only stops it, and the result is stored on this block.
+  zh-CN: AI 解释永远不会加入白名单；批准或拒绝会写入信任审计，取消在途请求只会中止调用，结果保存在该块上。
+
+aiExplain.unavailable:
+  en: The block is no longer available; nothing was sent to AI.
+  zh-CN: 该块已不可用；未向 AI 发送任何内容。
+
+aiExplain.disabled:
+  en: AI explanation is turned off in settings; nothing was sent to AI.
+  zh-CN: AI 解释已在设置中关闭；未向 AI 发送任何内容。
+
+aiExplain.cancel:
+  en: Cancel request
+  zh-CN: 取消请求
+
 trust.toastAllowlist:
   en: Added to allowlist
   zh-CN: 已加入白名单

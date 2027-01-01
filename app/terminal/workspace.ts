@@ -2,9 +2,18 @@ import { Clipboard, platform, signal } from "nsh";
 import type { DockAreaLayout } from "nsh/base";
 import { t } from "nsh/i18n";
 
-import { aiProviderName, chatComplete, isLocalAiConfig, resolveAi } from "../ai/client";
 import {
+  aiProviderName,
+  chatComplete,
+  isLocalAiConfig,
+  resolveAi,
+  type AiEnv,
+  type AiResolved,
+} from "../ai/client";
+import {
+  buildExplainMessages,
   buildGhostMessages,
+  explainBlockPreview,
   extractCommandCandidate,
   MAX_GHOST_PREFIX_CHARS,
 } from "../ai/prompts";
@@ -92,10 +101,12 @@ import type {
   HostKeyRequest,
 } from "./hostKey";
 import { needsPasteConfirmation, pasteSummary } from "./paste";
+import { aiErrorDetails, aiErrorMessage } from "./aiErrorText";
 import {
   clipTextEnd,
   isRerunAllowed,
   sanitizeInlineText,
+  sanitizeMultilineText,
   terminalWritePreview,
 } from "./safeText";
 import {
@@ -119,6 +130,8 @@ import {
   type NshExtensionsBackend,
 } from "../kernel/nshExtensions";
 import type {
+  HostAiExplainOutcome,
+  HostAiExplainRequest,
   HostAiStatus,
   HostBlockDeleteOutcome,
   HostBlockDeleteRequest,
@@ -351,6 +364,35 @@ export interface BlockDeleteRequest {
   error?: "unavailable";
 }
 
+/** Pending extension request to explain one finished block with the configured AI provider. */
+export interface AiExplainRequest {
+  sessionId: string;
+  panelId: string;
+  blockId: number;
+  sessionLabel: string;
+  /** Sanitized single-line command the user reviewed before approving. */
+  command: string;
+  actor: string;
+  task: string;
+  requestedAt: number;
+  /** Provider display name and local/remote scope shown before approval. */
+  provider: string;
+  local: boolean;
+  /** Sanitized output preview that will be sent (exact prompt slice). */
+  output: string;
+  /** True when the command or output preview was clipped for the prompt. */
+  commandTruncated: boolean;
+  outputTruncated: boolean;
+  /** Set when approving failed (block/session left or AI request failed). */
+  error?: "unavailable";
+  /** Localized AI error message (code-mapped, never raw provider text). */
+  errorText?: string;
+  /** True when a provider error may succeed on a retry. */
+  retryable?: boolean;
+  /** True while the approved provider request is in flight. */
+  loading?: boolean;
+}
+
 /** One row of the cross-session Agent activity radar. */
 export interface AgentSummary {
   sessionId: string;
@@ -477,6 +519,10 @@ export interface TerminalWorkspaceOptions {
    * modules).
    */
   nshExtensions?: NshExtensionsBackend | null;
+  /** Overrides the AI fetch transport (tests); defaults to global `fetch`. */
+  aiFetch?: typeof fetch;
+  /** Overrides the AI key environment (tests); defaults to `process.env`. */
+  aiEnv?: AiEnv;
 }
 
 /** The two scopes of the host library destination (design spec §6.2). */
@@ -567,6 +613,7 @@ export class TerminalWorkspace {
   readonly terminalWriteRequest = signal<TerminalWriteRequest | null>(null);
   readonly sessionCloseRequest = signal<SessionCloseRequest | null>(null);
   readonly blockDeleteRequest = signal<BlockDeleteRequest | null>(null);
+  readonly aiExplainRequest = signal<AiExplainRequest | null>(null);
   /** Pending first-connection / changed host-key prompt; null when none. */
   readonly hostKeyRequest = signal<HostKeyRequest | null>(null);
   /** Pending password/passphrase prompt for a host connection; null when none. */
@@ -687,6 +734,8 @@ export class TerminalWorkspace {
   private pluginSettingsSaveTail: Promise<void> = Promise.resolve();
   private readonly hostConnectorFactory: HostConnectorFactory | null;
   private readonly sftpLocal: SftpLocalFs | undefined;
+  private readonly aiFetch: typeof fetch | undefined;
+  private readonly aiEnv: AiEnv | undefined;
   private hostCredentialResolver: ((value: string | null) => void) | null = null;
   private readonly sessionHistoryKeys = new Map<string, string>();
   private readonly historyRecords = signal<PersistedHistoryRecord[]>([]);
@@ -735,6 +784,15 @@ export class TerminalWorkspace {
   private dismissedGhostLine = "";
   /** Cached: local model ghost config is valid (updated on configure). */
   private modelGhostReady = false;
+  /** Locale used for AI prompts (updated from the screen/reactive env). */
+  private aiLocale = "en";
+  /**
+   * In-flight provider call started by an approved AI explanation request.
+   * While it runs, `aiExplainRequest` stays non-null (in a `pending` state)
+   * so the overlay remains modal and further requests are refused.
+   */
+  private aiCall: AbortController | null = null;
+  private aiExplainPhase: "idle" | "pending" = "idle";
 
   constructor(options: TerminalWorkspaceOptions = {}) {
     this.pluginSettingSave =
@@ -760,6 +818,7 @@ export class TerminalWorkspace {
       requestExec: (request) => this.hostRequestExec(request),
       requestBlockRerun: (request) => this.hostRequestBlockRerun(request),
       requestBlockDelete: (request) => this.hostRequestBlockDelete(request),
+      requestAiExplain: (request) => this.hostRequestAiExplain(request),
       requestTrustRule: (request) => this.hostRequestTrustRule(request),
       requestTrustRuleRemoval: (request) =>
         this.hostRequestTrustRuleRemoval(request),
@@ -820,6 +879,8 @@ export class TerminalWorkspace {
           : null
         : options.hostConnector;
     this.sftpLocal = options.sftpLocal;
+    this.aiFetch = options.aiFetch;
+    this.aiEnv = options.aiEnv;
     this.vault =
       options.vault ??
       new VaultController(
@@ -1374,6 +1435,11 @@ export class TerminalWorkspace {
       this.dismissBlockDelete();
       return true;
     }
+    if (this.aiExplainRequest() !== null) {
+      // Android back on an AI explanation request denies it or cancels any in-flight call.
+      this.dismissAiExplain();
+      return true;
+    }
     if (this.hasGlobalApproval()) {
       // Android back on a pending approval denies it (never executes).
       this.dismissApproval();
@@ -1924,6 +1990,7 @@ export class TerminalWorkspace {
       this.terminalWriteRequest() !== null ||
       this.sessionCloseRequest() !== null ||
       this.blockDeleteRequest() !== null ||
+      this.aiExplainRequest() !== null ||
       this.hostKeyRequest() !== null ||
       this.hostCredentialRequest() !== null
     );
@@ -3728,6 +3795,185 @@ export class TerminalWorkspace {
     this.resolveBlockDelete("deny");
   }
 
+  /**
+   * Records the user's choice for a pending AI explanation request. Approval
+   * re-checks the block and AI configuration, records an `approval` audit
+   * entry and starts the host-side provider call; the overlay stays modal in
+   * a loading state until the call settles. Success stores the sanitized
+   * explanation on the block (which records a `kind: "ai"` audit entry).
+   * Failure keeps the overlay open with a localized, code-mapped error so the
+   * user can approve again or deny; deny / Esc / back record `deny`. Cancelling
+   * an in-flight request aborts it silently (the earlier approval remains in
+   * the audit log). AI explanation is never allowlisted.
+   */
+  resolveAiExplain(decision: "allow" | "deny"): boolean {
+    const request = this.aiExplainRequest();
+    if (request === null) return false;
+    if (this.disposed) {
+      this.clearAiExplain();
+      return false;
+    }
+    if (this.aiExplainPhase === "pending") {
+      if (decision === "deny") {
+        this.clearAiExplain();
+        this.scheduleRefocus(request.panelId);
+        return true;
+      }
+      return false;
+    }
+    const now = Date.now();
+    const detail =
+      request.task.length > 0 ? request.task : request.sessionLabel;
+    if (decision === "deny") {
+      this.aiExplainRequest.set(null);
+      this.recordAudit({
+        kind: "deny",
+        blockId: request.blockId,
+        command: request.command,
+        decision: "deny",
+        source: "plugin",
+        actor: request.actor,
+        detail,
+        at: now,
+      });
+      this.scheduleRefocus(request.panelId);
+      return true;
+    }
+    const session = this.sessions.get(request.sessionId);
+    const panelId = this.panelForSession(request.sessionId);
+    const layout = this.layout();
+    const block = session?.blockById(request.blockId) ?? null;
+    if (
+      session === undefined ||
+      panelId === null ||
+      layout === null ||
+      !allPanels(layout).includes(request.panelId) ||
+      this.panelSessions.get(request.panelId) !== request.sessionId ||
+      block === null ||
+      block.state !== "done"
+    ) {
+      return this.failAiExplain(request, "unavailable");
+    }
+    const ai = this.config.ai;
+    if (!ai.explain) {
+      return this.failAiExplain(request, undefined, t("aiExplain.disabled"));
+    }
+    let resolved: AiResolved;
+    try {
+      resolved = resolveAi(ai, this.aiEnv);
+    } catch (cause) {
+      const details = aiErrorDetails(cause);
+      return this.failAiExplain(
+        request,
+        undefined,
+        aiErrorMessage(details.code, details.status),
+      );
+    }
+    this.recordAudit({
+      kind: "approval",
+      blockId: request.blockId,
+      command: request.command,
+      decision: "allow",
+      source: "plugin",
+      actor: request.actor,
+      detail,
+      at: now,
+    });
+    const controller = new AbortController();
+    this.aiCall = controller;
+    this.aiExplainPhase = "pending";
+    this.aiExplainRequest.set({
+      ...request,
+      error: undefined,
+      errorText: undefined,
+      loading: true,
+      provider: aiProviderName(resolved.provider),
+      local: isLocalAiConfig(ai),
+    });
+    void chatComplete(ai, buildExplainMessages(block, this.aiLocale, request.task), {
+      signal: controller.signal,
+      fetchImpl: this.aiFetch,
+      env: this.aiEnv,
+    })
+      .then((result) => {
+        const active = this.aiCall === controller;
+        if (active) this.aiCall = null;
+        if (!active || this.disposed) return;
+        this.aiExplainPhase = "idle";
+        this.aiExplainRequest.set(null);
+        const text = sanitizeMultilineText(result.text);
+        this.recordAiExplain(
+          request.panelId,
+          request.blockId,
+          result.provider,
+          result.model,
+          text,
+          isLocalAiConfig(ai),
+        );
+        this.scheduleRefocus(request.panelId);
+      })
+      .catch((cause) => {
+        const active = this.aiCall === controller;
+        if (active) this.aiCall = null;
+        if (!active || this.disposed) return;
+        this.aiExplainPhase = "idle";
+        const details = aiErrorDetails(cause);
+        if (details.code === "aborted") {
+          if (this.aiExplainRequest() !== null) {
+            this.aiExplainRequest.set(null);
+            this.scheduleRefocus(request.panelId);
+          }
+          return;
+        }
+        const current = this.aiExplainRequest();
+        if (current === null) return;
+        const retryable =
+          details.code === "http" ||
+          details.code === "timeout" ||
+          details.code === "network" ||
+          details.code === "invalid-response";
+        this.aiExplainRequest.set({
+          ...current,
+          loading: false,
+          errorText: aiErrorMessage(details.code, details.status),
+          retryable,
+        });
+      });
+    return true;
+  }
+
+  /** Keeps the overlay open with a localizable failure and returns false. */
+  private failAiExplain(
+    request: AiExplainRequest,
+    error: "unavailable" | undefined,
+    errorText?: string,
+  ): false {
+    this.aiExplainRequest.set({
+      ...request,
+      error,
+      errorText,
+      retryable: false,
+      loading: false,
+    });
+    return false;
+  }
+
+  /** Esc / back / dismiss of the AI explain overlay counts as a deny. */
+  dismissAiExplain() {
+    this.resolveAiExplain("deny");
+  }
+
+  /** Aborts an in-flight call and drops the request without auditing. */
+  private clearAiExplain() {
+    if (this.aiCall !== null) {
+      const controller = this.aiCall;
+      this.aiCall = null;
+      controller.abort();
+    }
+    this.aiExplainPhase = "idle";
+    if (this.aiExplainRequest() !== null) this.aiExplainRequest.set(null);
+  }
+
   private sendApproved(
     panelId: string,
     session: TerminalSession,
@@ -3919,6 +4165,7 @@ export class TerminalWorkspace {
     if (this.terminalWriteRequest() !== null) this.terminalWriteRequest.set(null);
     if (this.sessionCloseRequest() !== null) this.sessionCloseRequest.set(null);
     if (this.blockDeleteRequest() !== null) this.blockDeleteRequest.set(null);
+    this.clearAiExplain();
     const request = this.approvalRequest();
     if (request === null) return;
     this.approvalRequest.set(null);
@@ -4127,6 +4374,7 @@ export class TerminalWorkspace {
       this.terminalWriteRequest() !== null ||
       this.sessionCloseRequest() !== null ||
       this.blockDeleteRequest() !== null ||
+      this.aiExplainRequest() !== null ||
       this.approvalRequest() !== null ||
       this.pasteConfirmPanel() !== "" ||
       this.searchPanel() !== "" ||
@@ -4313,9 +4561,14 @@ export class TerminalWorkspace {
     this.dismissedGhostLine = line;
   }
 
-  /** Stores the latest live config so ghost completion follows settings. */
-  configure(next: AppConfig) {
+  /**
+   * Stores the latest live config so ghost completion follows settings, and
+   * keeps the locale used for AI prompts (extension-requested explanations)
+   * in step with the screen.
+   */
+  configure(next: AppConfig, locale?: string) {
     if (this.disposed) return;
+    if (locale !== undefined) this.aiLocale = locale;
     const nextPluginSettings = clonePluginSettings(next.pluginSettings);
     const previousPluginSettings = this.persistedPluginSettings;
     this.persistedPluginSettings = nextPluginSettings;
@@ -5040,6 +5293,53 @@ export class TerminalWorkspace {
     return "pending";
   }
 
+  /**
+   * Opens the confirmation overlay for an extension-originated AI explain
+   * request. The extension only gets `pending`/`refused` and never sees the
+   * provider endpoint, key variable or response body; the host calls the
+   * configured provider only after the user approves. Busy overlays, missing
+   * sessions/blocks, active blocks, a disabled `ai.explain` and an unusable
+   * AI configuration are refused.
+   */
+  private hostRequestAiExplain(
+    request: HostAiExplainRequest,
+  ): HostAiExplainOutcome {
+    if (this.disposed || this.transientHostOverlayOpen()) return "refused";
+    const ai = this.config.ai;
+    if (!ai.explain) return "refused";
+    let resolved: AiResolved;
+    try {
+      resolved = resolveAi(ai, this.aiEnv);
+    } catch {
+      return "refused";
+    }
+    const session = this.sessions.get(request.sessionId);
+    if (session === undefined) return "refused";
+    const block = session.blockById(request.blockId);
+    if (block === null || block.state !== "done") return "refused";
+    const panelId = this.panelForSession(request.sessionId);
+    if (panelId === null) return "refused";
+    if (this.agentRadarOpen()) this.agentRadarOpen.set(false);
+    this.resetGhost();
+    const preview = explainBlockPreview(block);
+    this.aiExplainRequest.set({
+      sessionId: request.sessionId,
+      panelId,
+      blockId: request.blockId,
+      sessionLabel: session.title().trim() || "terminal",
+      command: sanitizeInlineText(preview.command),
+      output: sanitizeMultilineText(preview.output),
+      commandTruncated: preview.commandTruncated,
+      outputTruncated: preview.outputTruncated,
+      actor: pluginActor(request.owner),
+      task: request.task,
+      requestedAt: Date.now(),
+      provider: aiProviderName(resolved.provider),
+      local: isLocalAiConfig(ai),
+    });
+    return "pending";
+  }
+
   private hostPluginList(): HostPluginInfo[] {
     const snapshot = this.plugins.kernel.snapshot();
     return snapshot.owners.map((owner) => ({
@@ -5663,6 +5963,10 @@ export class TerminalWorkspace {
     }
     if (this.blockDeleteRequest()?.panelId === panelId) {
       this.dismissBlockDelete();
+    }
+    if (this.aiExplainRequest()?.panelId === panelId) {
+      if (this.aiExplainPhase === "pending") this.clearAiExplain();
+      else this.dismissAiExplain();
     }
     if (this.blockDetail()?.panelId === panelId) this.blockDetail.set(null);
     if (this.ghostPanel() === panelId) this.resetGhost();

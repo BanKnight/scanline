@@ -469,6 +469,33 @@ M4 trust views follow the existing design system and the HTML prototypes (`trust
   columns: Delete block (`danger lg`, `close`, disabled on unavailable error) and Deny (`secondary lg`, `check`);
   note `blockDelete.note` (`text-micro ink-3`); there is no allowlist button because block deletion is never
   added to the allowlist and either choice is audited. Esc/back deny (`dismissBlockDelete`).
+- **AI explain request (`terminal/AiExplainOverlay.tsx`)**: same overlay geometry as the other trust
+  confirmations (`absolute inset-0` centered at `pt-[110px]` desktop / `pt-[72px] pb-3` compact, `zIndex 20`,
+  `term` scrim at 0.45, `w-[560px]` desktop / `w-full h-full` compact so the body can scroll inside the
+  viewport, `bg-elevated`, `sep` border, `r-btn`, `role="alertdialog"` + `accessibilityDescription`
+  `aiExplain.warning`). Header `shrink-0 bg-brand-tint` with `sparkles` icon (`ink-1` tone) + `aiExplain.title`
+  (`text-ink-title`) for AA contrast in both themes. Body is a `Scroll` (`min-h-0 flex-1` compact, `flex-col`
+  desktop): source → target (`<session> · block #<id>`) → optional task → AI provider lines (`aiExplain.source`
+  / `aiExplain.target` / `aiExplain.task` / `aiExplain.providerLocal` / `aiExplain.providerRemote`,
+  `text-footnote ink-2`, each `px-4 pb-2` row; source shows `plugin:<owner>`, provider states whether the
+  request stays on this machine); captured command in a `border-sep bg-term` mono box with label
+  (`aiExplain.command`, `text-micro term-ink-2`) inside a bounded `Scroll` (`max-h-[140px] min-h-0`, clipped
+  512 chars by the workspace, `#<id>` fallback when empty); captured output in a matching box
+  (`aiExplain.output`, `Scroll max-h-[120px] min-h-0`, `aiExplain.outputEmpty` when empty); a truncation hint
+  (`aiExplain.truncated`, `text-caption ink-2`) appears when the prompt clipper shortened the command or output;
+  a working strip (`role="status"` `accessibilityLiveRegion="polite"`, `border-brand/35 bg-brand-tint`,
+  `aiExplain.working`) appears in place while the host-side request is in flight; an error strip
+  (`role="alert"` `accessibilityLiveRegion="polite"`, `border-danger/40 bg-danger/10`, `text-ink-1`,
+  `aiExplain.unavailable` or the localized `aiErrorMessage`) appears when approval finds the block/session gone,
+  `ai.explain` disabled (`aiExplain.disabled`) or the provider misconfigured; only `unavailable` disables
+  Explain with AI, while provider errors keep it enabled and relabel it `aiExplain.retry`; warning box
+  (`shrink-0 border-warning/40 bg-warning/10`, `aiExplain.warning`) states approving sends the command and output
+  to the configured provider and the explanation is stored on the block. Action row has two equal columns:
+  Explain with AI (`success lg`, `sparkles`, busy while loading, disabled only on `unavailable`) and Deny
+  (`secondary lg`, `check` idle / `close` while loading, label `aiExplain.cancel` while loading to abort the
+  in-flight request); note `aiExplain.note` (`shrink-0 text-micro ink-2`); there is no allowlist button because
+  AI explanation is never added to the allowlist and either choice is audited. Esc/back deny
+  (`dismissAiExplain`).
 - **Trust rules push view (`terminal/TrustRules.tsx`)**: full-content push view `absolute left-0 right-0
   top-(--captionbar-h) bottom-(--statusbar-h) bg-base` (`zIndex 15`). 44px header (`border-b border-sep px-4
   gap-2.5`): `‹ Back` (`chevron-left` `primary` + `rules.back` `text-subhead` 600 `primary`, `r-seg` hover/active
@@ -650,6 +677,7 @@ request still passes the feature-20 trust gate. The surfaces follow the design a
 | Terminal write request overlay open / close / decision | Global overlay and card mount/unmount in place over the dimmed terminal; newline/error strips swap in place with the request state; approve writes the raw input only while the session runs, deny/Esc/back closes without writing | instant (`If` mount/unmount); scrim `term` at 0.45; buttons share `Button` transitions; reduced motion unaffected |
 | Session close request overlay open / close / decision | Global overlay and card mount/unmount in place over the dimmed terminal; error strip swaps in place when the session is gone; approve closes the session only while it is still open, deny/Esc/back closes without closing | instant (`If` mount/unmount); scrim `term` at 0.45; buttons share `Button` transitions; reduced motion unaffected |
 | Block delete request overlay open / close / decision | Global overlay and card mount/unmount in place over the dimmed terminal; error strip swaps in place when the block/session is gone or no longer finished; approve deletes the block only while it is still finished, deny/Esc/back closes without deleting | instant (`If` mount/unmount); scrim `term` at 0.45; buttons share `Button` transitions; reduced motion unaffected |
+| AI explain request overlay open / close / decision | Global overlay and card mount/unmount in place over the dimmed terminal; working/error strips swap in place while the host-side request runs or fails; approve starts the host AI request and closes once the explanation is stored (or keeps the overlay with a localized error and a `Retry` label for retry), deny/Esc/back closes without sending, and the Deny button swaps to `Cancel request` with a `close` icon while an approved call is in flight | instant (`If` mount/unmount); scrim `term` at 0.45; buttons share `Button` transitions; reduced motion unaffected |
 | Host key overlay open / close / decision | Global overlay and card mount/unmount in place over the dimmed terminal (zIndex 21); new vs changed key swaps title, fingerprint card and action rows in place; remember/update/reject closes the overlay and records the decision | instant (`If` mount/unmount); scrim `term` at 0.45; buttons share `Button` transitions; reduced motion unaffected |
 | Host credential overlay open / close / error | Global overlay and card mount/unmount in place (zIndex 22); password vs passphrase swaps title/label/note/placeholder in place; wrong passphrase shows the error line and keeps the mask focused; submit/cancel/Esc/back closes it | instant (`If` mount/unmount); scrim `term` at 0.45; inputs are native; buttons share `Button` transitions; reduced motion unaffected |
 | Host library connect pending / error strip | Connect clears the previous error; the error strip mounts in place at the list end and Dismiss removes it; Connect disables while pending or unavailable | instant (`If` bindings); strip/button hover/active `transition-colors`/`transition-opacity duration-[120ms]`; `motion-reduce:transition-none` |

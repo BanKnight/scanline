@@ -1,23 +1,28 @@
 import { computed, horizontalSizeClass, mount, signal, Text, View } from "nsh";
 import { Window } from "nsh/desktop";
 
-import { DEFAULT_CONFIG, type AppConfig } from "../settings/config";
+import { DEFAULT_AI_CONFIG, DEFAULT_CONFIG, type AppConfig } from "../settings/config";
 import { Button } from "../ui/Button";
 import { TerminalScreen } from "./TerminalScreen";
 import { TerminalWorkspace } from "./workspace";
 
 // Test/preview harness for extension execution requests: routes
 // `terminals.exec` / `blocks.rerun` through the live workspace trust gate.
-const config = signal<AppConfig>(DEFAULT_CONFIG);
+const config = signal<AppConfig>({
+  ...DEFAULT_CONFIG,
+  ai: { ...DEFAULT_AI_CONFIG, provider: "ollama", model: "llama3.2" },
+});
 const workspace = new TerminalWorkspace({
   trustPersistence: null,
   historyPersistence: null,
+  aiEnv: {},
 });
 const outcome = signal("idle");
 const ruleOutcome = signal("idle");
 const writeOutcome = signal("idle");
 const sessionOutcome = signal("idle");
 const blockDeleteOutcome = signal("idle");
+const aiOutcome = signal("idle");
 const audit = signal("");
 const rules = signal("");
 const blockCount = signal(0);
@@ -33,6 +38,7 @@ for (const capability of [
   "blocks.exec",
   "blocks.delete",
   "blocks.read",
+  "ai.explain",
 ]) {
   workspace.plugins.authorization.allow("demo", capability, "session:s1");
 }
@@ -254,6 +260,27 @@ function PluginExecFixture() {
             }}
           />
           <Button
+            label="explain block"
+            size="sm"
+            testID="fixture-ai-explain"
+            onPress={() => {
+              const blocks = workspace.plugins.api.blocks.recent("demo", "s1", 5);
+              const target = [...blocks]
+                .reverse()
+                .find((block) => block.state === "done" && block.command.length > 0);
+              aiOutcome.set(
+                target === undefined
+                  ? "no-block"
+                  : workspace.plugins.api.ai.explain(
+                      "demo",
+                      "s1",
+                      target.id,
+                      "from plugin",
+                    ),
+              );
+            }}
+          />
+          <Button
             label="remove block"
             size="sm"
             testID="fixture-block-remove"
@@ -322,8 +349,20 @@ function PluginExecFixture() {
                 refreshSessionCount();
               }}
             />
+          <Button
+            label="ai off"
+            size="sm"
+            testID="fixture-ai-off"
+            onPress={() => {
+              config.update((current) => ({
+                ...current,
+                ai: { ...current.ai, explain: false },
+              }));
+            }}
+          />
             <Text testID="fixture-session-outcome">{sessionOutcome()}</Text>
             <Text testID="fixture-session-count">{`sessions:${sessionCount()}`}</Text>
+            <Text testID="fixture-ai-outcome">{aiOutcome()}</Text>
           </View>
         </If>
         <TerminalScreen workspace={workspace} config={config} />

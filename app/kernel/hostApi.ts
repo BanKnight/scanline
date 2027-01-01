@@ -35,6 +35,7 @@ import {
 } from "./authorization";
 import {
   NamespaceHost,
+  type HostAiExplainOutcome,
   type HostAiStatus,
   type HostAuditEvent,
   type HostBlockDeleteOutcome,
@@ -237,6 +238,20 @@ export interface ExtensionApi {
   };
   readonly ai: {
     status(owner: string): HostAiStatus;
+    /**
+     * Request an AI explanation of one finished captured block through the
+     * host confirmation overlay (authorization `ai.explain` on
+     * `session:<id>` + trust audit). The host calls the configured provider
+     * only after the user approves and writes the result onto the block; the
+     * extension never receives the endpoint, API key or response body.
+     * Returns `pending` when the overlay opened and `refused` otherwise.
+     */
+    explain(
+      owner: string,
+      sessionId: string,
+      blockId: number,
+      task?: string,
+    ): HostAiExplainOutcome;
   };
   readonly plugins: {
     list(owner: string): HostPluginInfo[];
@@ -539,6 +554,16 @@ export function createExtensionApi(
         requireOwnerMatch(owner);
         requireLoadedOwner(kernel, owner);
         return namespaces.aiStatus(owner);
+      },
+      explain(
+        owner: string,
+        sessionId: string,
+        blockId: number,
+        task?: string,
+      ): HostAiExplainOutcome {
+        requireOwnerMatch(owner);
+        requireLoadedOwner(kernel, owner);
+        return namespaces.aiExplain(owner, sessionId, blockId, task);
       },
     }),
     plugins: Object.freeze({

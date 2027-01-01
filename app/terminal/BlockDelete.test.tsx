@@ -536,11 +536,12 @@ test("block delete overlay is localized in Chinese and fits a compact window", a
     () => app.texts().some((text) => text.includes("LONG_OUT")),
     { timeout: 5000 },
   );
-  await app.press("id:fixture-audit-refresh");
-  await app.waitUntil(
-    () => app.texts("id:fixture-block-count").join("") === "blocks:1",
-    { timeout: 5000 },
-  );
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    await app.press("id:fixture-audit-refresh");
+    if (app.texts("id:fixture-block-count").join("") === "blocks:1") break;
+    await app.wait(100);
+  }
+  expect(app.texts("id:fixture-block-count").join("")).toBe("blocks:1");
   await app.press("id:fixture-block-delete");
   await app.waitUntil(() => app.shows("id:block-delete-overlay"), {
     timeout: 5000,
