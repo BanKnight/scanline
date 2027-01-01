@@ -20,6 +20,11 @@ import { checkForUpdate } from "nsh/updater";
 
 import { AI_DEFAULT_ENDPOINTS, aiProviderName } from "../ai/client";
 import {
+  KernelError,
+  resolveSettingValue,
+  type SettingDefInfo,
+} from "../kernel/registry";
+import {
   AI_KEY_ENV_BY_PROVIDER,
   AI_PROVIDER_KINDS,
   keybarPresetFor,
@@ -401,7 +406,7 @@ function SettingsGroupDetail(props: SettingsGroupDetailProps) {
         <AiGroup config={config} save={save} />
       </If>
       <If when={props.group() === "plugin"}>
-        <PluginGroup workspace={workspace} />
+        <PluginGroup workspace={workspace} mobile={mobile} />
       </If>
       <If when={props.group() === "shortcuts"}>
         <ShortcutsGroup config={config} save={save} />
@@ -1089,16 +1094,166 @@ function AiGroup(props: GroupProps) {
   );
 }
 
-function PluginGroup(props: { workspace: TerminalWorkspace }) {
+function pluginSettingErrorKey(cause: unknown): TranslationKey {
+  if (cause instanceof KernelError) {
+    if (cause.code === "ERR_KERNEL_LIMIT") return "settings.pluginSettingLimit";
+    if (cause.code === "ERR_KERNEL_UNKNOWN_OWNER") {
+      return "settings.pluginSettingUnloaded";
+    }
+  }
+  return "settings.pluginSettingError";
+}
+
+/**
+ * One contributed plugin setting: renders the control declared by the
+ * extension and reads/writes the owner's kernel settings namespace.
+ */
+function PluginSettingRow(props: {
+  workspace: TerminalWorkspace;
+  setting: Accessor<SettingDefInfo>;
+  mobile: boolean;
+  last?: boolean;
+}) {
+  const def = computed(() => props.setting());
+  const stored = computed(() => {
+    props.workspace.pluginRevision();
+    const current = def();
+    const kernel = props.workspace.plugins.kernel;
+    if (!kernel.hasOwner(current.owner)) return undefined;
+    return kernel.getSetting(current.owner, current.key);
+  });
+  const value = computed(() => resolveSettingValue(def(), stored()));
+  const draft = signal(value());
+  const draftFor = signal(value());
+  const dirty = signal(false);
+  const error = signal<TranslationKey | "">("");
+  const errorAt = signal("");
+  const rowID = computed(() => {
+    const current = def();
+    return `settings-plugin-setting-${current.owner}-${current.key}`;
+  });
+  // A draft stays active only while the stored value is unchanged; external
+  // writes win and errors clear once the value they described is gone.
+  const editing = computed(() => dirty() && draftFor() === value());
+  const failure = computed(() => {
+    const code = error();
+    return code !== "" && errorAt() === value() ? code : "";
+  });
+  const hint = computed(() => {
+    const code = failure();
+    if (code !== "") return t(code);
+    const current = def();
+    if (current.description === undefined) return current.owner;
+    return t("settings.pluginSettingHint", {
+      owner: current.owner,
+      description: current.description,
+    });
+  });
+  const commit = (next: string) => {
+    const current = def();
+    try {
+      props.workspace.plugins.kernel.setSetting(current.owner, current.key, next);
+      error.set("");
+      return true;
+    } catch (cause) {
+      errorAt.set(value());
+      error.set(pluginSettingErrorKey(cause));
+      return false;
+    }
+  };
+  const applyText = () => {
+    if (!editing()) return;
+    if (commit(draft())) dirty.set(false);
+  };
+  return (
+    <SettingRow
+      label={def().label}
+      hint={hint()}
+      error={failure() !== ""}
+      testID={rowID()}
+      last={props.last}
+    >
+      <View class="flex-row items-center justify-end gap-2">
+        <If when={def().kind === "toggle"}>
+          <Switch
+            checked={value() === "true"}
+            accessibilityLabel={def().label}
+            testID={`${rowID()}-switch`}
+            onChange={(checked) => {
+              commit(checked ? "true" : "false");
+            }}
+          />
+        </If>
+        <If when={def().kind === "select"}>
+          <Select
+            value={value()}
+            options={(def().options ?? []).map((option) => ({
+              value: option.value,
+              title: option.label,
+            }))}
+            accessibilityLabel={def().label}
+            testID={`${rowID()}-select`}
+            valueTestID={`${rowID()}-value`}
+            onChange={(next) => {
+              commit(next);
+            }}
+          />
+        </If>
+        <If when={def().kind === "text"}>
+          <View
+            class={`${props.mobile ? "w-[180px]" : "w-[200px]"} flex-row items-center gap-2`}
+          >
+            <TextField
+              value={editing() ? draft() : value()}
+              placeholder={def().placeholder ?? ""}
+              accessibilityLabel={def().label}
+              size={props.mobile ? "lg" : "sm"}
+              testID={`${rowID()}-input`}
+              onChange={(next) => {
+                draftFor.set(value());
+                draft.set(next);
+                dirty.set(true);
+                error.set("");
+              }}
+              onSubmit={applyText}
+              class="min-w-0 flex-1"
+            />
+            <Button
+              label={t("settings.apply")}
+              accessibilityLabel={t("settings.pluginSettingApply", {
+                label: def().label,
+              })}
+              size="sm"
+              compactTouch={props.mobile}
+              variant="secondary"
+              disabled={!editing()}
+              testID={`${rowID()}-apply`}
+              onPress={applyText}
+            />
+          </View>
+        </If>
+      </View>
+    </SettingRow>
+  );
+}
+
+function PluginGroup(props: { workspace: TerminalWorkspace; mobile: boolean }) {
   const pluginRows = computed(() => {
-    const snapshot = props.workspace.plugins.kernel.snapshot();
+    props.workspace.pluginRevision();
+    const kernel = props.workspace.plugins.kernel;
+    const snapshot = kernel.snapshot();
     return snapshot.owners.map((owner) => ({
       id: owner.id,
       trusted: owner.trusted,
       commands: snapshot.commands.filter((c) => c.owner === owner.id).length,
       ui: snapshot.ui.filter((entry) => entry.owner === owner.id).length,
-      diagnostics: props.workspace.plugins.kernel.diagnostics(owner.id).length,
+      settings: kernel.listSettingDefs(owner.id).length,
+      diagnostics: kernel.diagnostics(owner.id).length,
     }));
+  });
+  const settingDefs = computed(() => {
+    props.workspace.pluginRevision();
+    return props.workspace.plugins.kernel.listSettingDefs();
   });
   return (
     <>
@@ -1124,6 +1279,7 @@ function PluginGroup(props: { workspace: TerminalWorkspace }) {
               value={t("settings.pluginCounts", {
                 commands: row().commands,
                 ui: row().ui,
+                settings: row().settings,
                 diagnostics: row().diagnostics,
               })}
               testID={`settings-plugin-owner-${row().id}`}
@@ -1132,6 +1288,23 @@ function PluginGroup(props: { workspace: TerminalWorkspace }) {
           )}
         </Each>
       </SettingGroup>
+      <If when={settingDefs().length > 0}>
+        <SettingGroup
+          title={t("settings.pluginSettingsGroup")}
+          testID="settings-group-plugin-settings"
+        >
+          <Each of={settingDefs()} key={(def) => `${def.owner}/${def.key}`}>
+            {(def, index) => (
+              <PluginSettingRow
+                workspace={props.workspace}
+                setting={def}
+                mobile={props.mobile}
+                last={index() === settingDefs().length - 1}
+              />
+            )}
+          </Each>
+        </SettingGroup>
+      </If>
     </>
   );
 }
@@ -1749,6 +1922,8 @@ function SettingGroup(props: SettingGroupProps) {
 interface SettingRowProps {
   label: string;
   hint?: string;
+  /** Renders the hint as an error message. */
+  error?: boolean;
   value?: string;
   testID: string;
   icon?: IconName;
@@ -1783,7 +1958,14 @@ function SettingRow(props: SettingRowProps) {
         </Text>
         <If when={props.hint}>
           {(hint) => (
-            <Text class="text-(length:--text-micro) text-ink-3">{hint()}</Text>
+            <Text
+              class={`text-(length:--text-micro) ${
+                props.error ? "text-danger-text" : "text-ink-3"
+              }`}
+              testID={`${props.testID}-hint`}
+            >
+              {hint()}
+            </Text>
           )}
         </If>
       </View>

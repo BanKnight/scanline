@@ -2548,16 +2548,40 @@ settings.aiInvalid:
   zh-CN: "AI 设置校验失败：%{error}"
 
 settings.pluginGuide:
-  en: Plugins extend Scanline through the signed extension API; a plugin manager (enable/disable, permissions, install) is still in design.
-  zh-CN: 插件通过签名扩展 API 扩展 Scanline；启用/禁用、权限与安装等插件管理界面仍在设计中。
+  en: "Plugins extend Scanline through the signed extension API; settings they contribute apply for this session only and are not saved to scanline.toml yet. Installing, enabling, or disabling plugins isn't available in this build."
+  zh-CN: "插件通过签名扩展 API 扩展 Scanline；它们贡献的设置仅在本次会话生效，尚未写入 scanline.toml。当前版本不支持安装、启用或禁用插件。"
 
 settings.pluginEmpty:
   en: No plugin owners registered.
   zh-CN: 暂无已注册的插件所有者。
 
 settings.pluginCounts:
-  en: "%{commands} commands · %{ui} UI · %{diagnostics} diagnostics"
-  zh-CN: "%{commands} 命令 · %{ui} UI · %{diagnostics} 诊断"
+  en: "%{commands} commands · %{ui} UI · %{settings} settings · %{diagnostics} diagnostics"
+  zh-CN: "%{commands} 命令 · %{ui} UI · %{settings} 设置 · %{diagnostics} 诊断"
+
+settings.pluginSettingsGroup:
+  en: Plugin settings
+  zh-CN: 插件设置
+
+settings.pluginSettingHint:
+  en: "%{owner} · %{description}"
+  zh-CN: "%{owner} · %{description}"
+
+settings.pluginSettingApply:
+  en: "Apply %{label}"
+  zh-CN: "应用 %{label}"
+
+settings.pluginSettingError:
+  en: This plugin setting could not be saved.
+  zh-CN: 无法保存该插件设置。
+
+settings.pluginSettingLimit:
+  en: "This plugin setting could not be saved: limit reached."
+  zh-CN: "无法保存该插件设置：已达到上限。"
+
+settings.pluginSettingUnloaded:
+  en: "This plugin setting could not be saved: the plugin is no longer loaded."
+  zh-CN: "无法保存该插件设置：插件已不再加载。"
 
 settings.shortcutsGlobal:
   en: Global
