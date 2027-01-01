@@ -826,6 +826,24 @@ function TerminalGroup(props: TerminalGroupProps) {
           />
         </SettingRow>
       </SettingGroup>
+      <SettingGroup title={t("settings.groupSftp")} testID="settings-terminal-sftp">
+        <SettingRow
+          label={t("settings.dualPane")}
+          hint={t("settings.dualPaneHint")}
+          value={props.config().dualPane ? t("settings.on") : t("settings.off")}
+          testID="settings-dual-pane"
+          last
+        >
+          <Switch
+            checked={props.config().dualPane}
+            accessibilityLabel={t("settings.dualPane")}
+            testID="settings-dual-pane-switch"
+            onChange={(checked) =>
+              props.save({ terminal: { dualPane: checked } })
+            }
+          />
+        </SettingRow>
+      </SettingGroup>
       <SettingGroup
         title={t("settings.sessionStart")}
         testID="settings-terminal-session"

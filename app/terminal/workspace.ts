@@ -96,6 +96,7 @@ import {
   type SearchMatch,
 } from "./search";
 import { TerminalSession } from "./session";
+import { SftpSession, type SftpHostInfo, type SftpLocalFs } from "./sftp";
 import { TunnelSession, type TunnelHostInfo } from "./tunnel";
 import { PluginHost } from "../kernel/hostApi";
 import type {
@@ -172,8 +173,8 @@ export type SettingsGroupId =
 
 /**
  * Session types of the session strip (design spec §4: terminal, files/SFTP,
- * tunnel, remote desktop). SFTP and RDP keep honest placeholder panels until
- * their slices ship.
+ * tunnel, remote desktop). RDP keeps an honest placeholder panel until its
+ * slice is scheduled; SFTP opens an empty guide tab until a host connects.
  */
 export type SessionType = "terminal" | "sftp" | "tunnel" | "rdp";
 
@@ -354,6 +355,8 @@ export interface TerminalWorkspaceOptions {
    * unavailable (e.g. web) and disables the host Connect buttons.
    */
   hostConnector?: HostConnectorFactory | null;
+  /** Overrides the SFTP local filesystem seam (tests). */
+  sftpLocal?: SftpLocalFs;
 }
 
 /** The two scopes of the host library destination (design spec §6.2). */
@@ -526,6 +529,7 @@ export class TerminalWorkspace {
   private readonly keybarSave: (keybar: KeybarConfig) => Promise<ConfigSaveResult>;
   private readonly configSave: (patch: ConfigPatch) => Promise<ConfigSaveResult>;
   private readonly hostConnectorFactory: HostConnectorFactory | null;
+  private readonly sftpLocal: SftpLocalFs | undefined;
   private hostCredentialResolver: ((value: string | null) => void) | null = null;
   private readonly sessionHistoryKeys = new Map<string, string>();
   private readonly historyRecords = signal<PersistedHistoryRecord[]>([]);
@@ -548,6 +552,7 @@ export class TerminalWorkspace {
 
   private readonly sessions = new Map<string, TerminalSession>();
   private readonly tunnels = new Map<string, TunnelSession>();
+  private readonly sftps = new Map<string, SftpSession>();
   private readonly panelSessions = new Map<string, string>();
   private readonly panelKinds = new Map<string, SessionType>();
   private panelSeq = 0;
@@ -610,6 +615,7 @@ export class TerminalWorkspace {
           ? createNativeHostConnector
           : null
         : options.hostConnector;
+    this.sftpLocal = options.sftpLocal;
     this.vault =
       options.vault ??
       new VaultController(
@@ -650,6 +656,17 @@ export class TerminalWorkspace {
   /** Tunnel session of the focused pane (null when it is a terminal/placeholder). */
   activeTunnel(): TunnelSession | null {
     return this.tunnelForPanel(this.focusedPanel()) ?? null;
+  }
+
+  /** SFTP session shown by `panelId`, if the panel is a connected SFTP tab. */
+  sftpForPanel(panelId: string): SftpSession | undefined {
+    const sessionId = this.panelSessions.get(panelId);
+    return sessionId === undefined ? undefined : this.sftps.get(sessionId);
+  }
+
+  /** SFTP session of the focused pane (null when it is another type). */
+  activeSftp(): SftpSession | null {
+    return this.sftpForPanel(this.focusedPanel()) ?? null;
   }
 
   /** Session-type services enabled on at least one stored host (type menu filter). */
@@ -807,9 +824,12 @@ export class TerminalWorkspace {
         title = this.sessions.get(sessionId)?.title() ?? "";
       } else if (type === "tunnel") {
         title = this.tunnels.get(sessionId)?.title() ?? "";
+      } else if (type === "sftp") {
+        title = this.sftps.get(sessionId)?.title() ?? "";
       }
       if (type === "terminal" && this.sessions.get(sessionId) === undefined) continue;
       if (type === "tunnel" && this.tunnels.get(sessionId) === undefined) continue;
+      if (type === "sftp" && this.sftps.get(sessionId) === undefined) continue;
       rows.push({
         panelId,
         title,
@@ -1144,6 +1164,11 @@ export class TerminalWorkspace {
       tunnel.closeRuleForm();
       return true;
     }
+    const sftp = this.activeSftp();
+    if (sftp !== null && sftp.conflict() !== null) {
+      void sftp.skipConflict();
+      return true;
+    }
     if (this.paletteOpen()) {
       this.closePalette();
       return true;
@@ -1350,11 +1375,30 @@ export class TerminalWorkspace {
     }
   }
 
+  /** Disconnects and closes every SFTP tab opened for `hostId`. */
+  closeSftsForHost(hostId: string): void {
+    if (this.disposed) return;
+    const panelIds: string[] = [];
+    for (const [panelId, sessionId] of this.panelSessions) {
+      if (this.panelKinds.get(panelId) !== "sftp") continue;
+      const sftp = this.sftps.get(sessionId);
+      if (sftp !== undefined && sftp.hostId === hostId) {
+        panelIds.push(panelId);
+      }
+    }
+    for (const panelId of panelIds) {
+      const sftp = this.sftpForPanel(panelId);
+      if (sftp !== undefined) void sftp.disconnect();
+      this.removePanelNow(panelId);
+    }
+  }
+
   /**
    * Opens a new tab of `type` (design spec §4 type menu): terminal creates a
-   * session, SFTP/RDP open honest placeholder panels, and tunnel needs an
-   * active connection (use `connectHostTunnel` from the host library). Returns
-   * true when a tab was added.
+   * session, SFTP opens an empty guide tab (connect from the host library),
+   * RDP opens an honest placeholder panel, and tunnel needs an active
+   * connection (use `connectHostTunnel` from the host library). Returns true
+   * when a tab was added.
    */
   newSession(type: SessionType, anchorPanel?: string): boolean {
     if (type === "terminal") {
@@ -1364,12 +1408,16 @@ export class TerminalWorkspace {
     }
     if (type === "tunnel") return false;
     if (this.disposed || this.hasGlobalApproval()) return false;
+    if (type === "sftp") {
+      // The SFTP tab shows a connect guide until a host session is opened.
+      return this.addTab(`p${++this.sessionSeq}`, "sftp", anchorPanel, false);
+    }
     if (!this.sessionTypeAvailable(type)) return false;
-    return this.openPlaceholderTab(type, anchorPanel);
+    return this.openPlaceholderTab("rdp", anchorPanel);
   }
 
-  /** Opens an SFTP/RDP placeholder tab; the panel is honest that it is not wired. */
-  private openPlaceholderTab(type: "sftp" | "rdp", anchorPanel?: string): boolean {
+  /** Opens an RDP placeholder tab; the panel is honest that it is not wired. */
+  private openPlaceholderTab(type: "rdp", anchorPanel?: string): boolean {
     return this.addTab(`p${++this.sessionSeq}`, type, anchorPanel, false);
   }
 
@@ -2550,9 +2598,18 @@ export class TerminalWorkspace {
     return this.connectHostAs(hostId, "tunnel");
   }
 
+  /**
+   * Opens an SFTP file session for a stored host (feature 26): same trust,
+   * credential and authentication flow, then hands the authenticated
+   * connector to an `SftpSession` tab.
+   */
+  connectHostSftp(hostId: string): Promise<void> {
+    return this.connectHostAs(hostId, "sftp");
+  }
+
   private async connectHostAs(
     hostId: string,
-    purpose: "terminal" | "tunnel",
+    purpose: "terminal" | "tunnel" | "sftp",
   ): Promise<void> {
     if (this.disposed || this.hostConnectPending()) return;
     this.hostConnectError.set("");
@@ -2580,6 +2637,13 @@ export class TerminalWorkspace {
       this.hostConnectError.set(t("hosts.tunnelNotEnabled"));
       return;
     }
+    if (
+      purpose === "sftp" &&
+      hostServiceLabels(host.services).includes("sftp") === false
+    ) {
+      this.hostConnectError.set(t("hosts.sftpNotEnabled"));
+      return;
+    }
     const identity =
       host.identityId.length > 0
         ? data.identities.find((item) => item.id === host.identityId)
@@ -2595,7 +2659,13 @@ export class TerminalWorkspace {
     }
     if (this.hasGlobalApproval() || this.pasteConfirmPanel() !== "") {
       this.hostConnectError.set(
-        t(purpose === "tunnel" ? "hosts.connectBusyTunnel" : "hosts.connectBusy"),
+        t(
+          purpose === "tunnel"
+            ? "hosts.connectBusyTunnel"
+            : purpose === "sftp"
+              ? "hosts.connectBusySftp"
+              : "hosts.connectBusy",
+        ),
       );
       return;
     }
@@ -2712,6 +2782,22 @@ export class TerminalWorkspace {
           return;
         }
         connector = null; // the tunnel session owns the client now
+      } else if (purpose === "sftp") {
+        const sftpHost: SftpHostInfo = {
+          id: host.id,
+          name: host.name,
+          address: host.address,
+          port: host.port,
+          username: host.username,
+        };
+        const opened = this.openSftpTab(connector, sftpHost);
+        if (!opened) {
+          connector.close();
+          connector = null;
+          this.hostConnectError.set(t("hosts.connectTabFailed"));
+          return;
+        }
+        connector = null; // the SFTP session owns the client now
       } else {
         const transport = connector.transport();
         const opened = this.openRemoteTab(transport);
@@ -2780,6 +2866,35 @@ export class TerminalWorkspace {
       return false;
     }
     session.start();
+    return true;
+  }
+
+  /**
+   * Opens an SFTP tab owning the authenticated connector, starts the
+   * subsystem and follows focus. Returns false when the layout edit failed.
+   */
+  private openSftpTab(
+    connector: HostConnector,
+    sftpHost: SftpHostInfo,
+  ): boolean {
+    if (this.disposed || this.hasGlobalApproval()) return false;
+    if (this.layout() === null) return false;
+    const sessionId = `s${++this.sessionSeq}`;
+    const session = new SftpSession({
+      id: sessionId,
+      connector,
+      host: sftpHost,
+      localFs: this.sftpLocal,
+    });
+    this.sftps.set(sessionId, session);
+    if (!this.addTab(sessionId, "sftp", undefined, true)) {
+      if (this.sftps.get(sessionId) === session) {
+        this.sftps.delete(sessionId);
+        session.dispose();
+      }
+      return false;
+    }
+    void session.start();
     return true;
   }
 
@@ -3820,6 +3935,10 @@ export class TerminalWorkspace {
       tunnel.dispose();
     }
     this.tunnels.clear();
+    for (const sftp of this.sftps.values()) {
+      sftp.dispose();
+    }
+    this.sftps.clear();
     this.sessions.clear();
     this.panelSessions.clear();
     this.panelKinds.clear();
@@ -4218,6 +4337,12 @@ export class TerminalWorkspace {
       const tunnel = this.tunnels.get(sessionId);
       this.tunnels.delete(sessionId);
       tunnel?.dispose();
+      return;
+    }
+    if (kind === "sftp") {
+      const sftp = this.sftps.get(sessionId);
+      this.sftps.delete(sessionId);
+      sftp?.dispose();
       return;
     }
     if (kind !== "terminal") return;

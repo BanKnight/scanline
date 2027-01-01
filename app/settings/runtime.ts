@@ -77,6 +77,7 @@ function sameConfig(a: AppConfig, b: AppConfig): boolean {
     a.cursorStyle === b.cursorStyle &&
     a.copyOnSelect === b.copyOnSelect &&
     a.rightClickPaste === b.rightClickPaste &&
+    a.dualPane === b.dualPane &&
     a.shell === b.shell &&
     a.keybar.visible === b.keybar.visible &&
     sameKeybarKeys(a.keybar.keys, b.keybar.keys) &&

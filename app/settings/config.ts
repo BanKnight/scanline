@@ -243,6 +243,8 @@ export interface AppConfig {
   copyOnSelect: boolean;
   /** Right click pastes the clipboard; long selections still use the left button. */
   rightClickPaste: boolean;
+  /** Two-pane SFTP layout (local ⇄ remote); desktop only (design spec §6.1). */
+  dualPane: boolean;
   /** Program to launch for new sessions (`null` = platform default shell). */
   shell: string | null;
   keybar: KeybarConfig;
@@ -263,6 +265,7 @@ export const DEFAULT_CONFIG: Readonly<AppConfig> = {
   cursorStyle: "block",
   copyOnSelect: true,
   rightClickPaste: true,
+  dualPane: false,
   shell: null,
   keybar: { visible: DEFAULT_KEYBAR_CONFIG.visible, keys: [...DEFAULT_KEYBAR_KEYS] },
   ai: { ...DEFAULT_AI_CONFIG },
@@ -281,6 +284,7 @@ export interface ConfigOverrides {
   cursorStyle?: CursorStyleSetting;
   copyOnSelect?: boolean;
   rightClickPaste?: boolean;
+  dualPane?: boolean;
   shell?: string | null;
   keybar?: Partial<KeybarConfig>;
   ai?: Partial<AiConfig>;
@@ -369,6 +373,7 @@ type ConfigKey = keyof Pick<
   | "cursorStyle"
   | "copyOnSelect"
   | "rightClickPaste"
+  | "dualPane"
   | "shell"
 >;
 
@@ -388,6 +393,7 @@ function keyFor(section: string, key: string): ConfigKey | null {
     if (key === "cursor_style") return "cursorStyle";
     if (key === "copy_on_select") return "copyOnSelect";
     if (key === "right_click_paste") return "rightClickPaste";
+    if (key === "dual_pane") return "dualPane";
     if (key === "shell") return "shell";
   }
   return null;
@@ -1346,7 +1352,11 @@ export function parseConfigToml(
       return;
     }
 
-    if (canonical === "copyOnSelect" || canonical === "rightClickPaste") {
+    if (
+      canonical === "copyOnSelect" ||
+      canonical === "rightClickPaste" ||
+      canonical === "dualPane"
+    ) {
       if (value.kind !== "bool") {
         pushError({ line: lineNo, key: qualified, message: "expected true or false" });
         return;
@@ -1529,6 +1539,7 @@ export function mergeConfig(
       overrides.rightClickPaste !== undefined
         ? overrides.rightClickPaste
         : base.rightClickPaste,
+    dualPane: overrides.dualPane !== undefined ? overrides.dualPane : base.dualPane,
     shell: overrides.shell !== undefined ? overrides.shell : base.shell,
     keybar: {
       visible: overrides.keybar?.visible ?? base.keybar.visible,
@@ -1619,6 +1630,7 @@ export interface TerminalPatch {
   cursorStyle?: CursorStyleSetting | null;
   copyOnSelect?: boolean;
   rightClickPaste?: boolean;
+  dualPane?: boolean;
   /** `null` removes the key and restores the platform default shell. */
   shell?: string | null;
 }
@@ -1758,6 +1770,7 @@ const TERMINAL_SPECS: Record<keyof TerminalPatch, KeySpec> = {
   cursorStyle: { toml: "cursor_style", section: "terminal", flat: false },
   copyOnSelect: { toml: "copy_on_select", section: "terminal", flat: false },
   rightClickPaste: { toml: "right_click_paste", section: "terminal", flat: false },
+  dualPane: { toml: "dual_pane", section: "terminal", flat: false },
   shell: { toml: "shell", section: "terminal", flat: false },
 };
 

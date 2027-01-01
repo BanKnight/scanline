@@ -30,6 +30,7 @@ export function applyConfigPatch(base: AppConfig, patch: ConfigPatch): AppConfig
     if (terminal.rightClickPaste !== undefined) {
       next.rightClickPaste = terminal.rightClickPaste;
     }
+    if (terminal.dualPane !== undefined) next.dualPane = terminal.dualPane;
     if (terminal.shell !== undefined) next.shell = terminal.shell;
   }
   if (patch.ai !== undefined) next.ai = { ...patch.ai };

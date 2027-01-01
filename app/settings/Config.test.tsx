@@ -13,6 +13,7 @@ import {
   parseConfigToml,
   parseSnippetParams,
   renderSnippet,
+  updateConfigToml,
   updateKeybarToml,
 } from "./config";
 
@@ -590,4 +591,25 @@ provider = "ollama"
       keys: Array.from({ length: KEYBAR_MAX_KEYS + 1 }, () => "esc"),
     }),
   ).toThrow(`1..${KEYBAR_MAX_KEYS}`);
+});
+
+test("parses and updates the SFTP dual-pane terminal setting", () => {
+  expect(DEFAULT_CONFIG.dualPane).toBe(false);
+  const parsed = parseConfigToml(`[terminal]\ndual_pane = true\n`);
+  expect(parsed.errors).toEqual([]);
+  expect(parsed.overrides.dualPane).toBe(true);
+  expect(mergeConfig(DEFAULT_CONFIG, parsed.overrides).dualPane).toBe(true);
+  const bad = parseConfigToml(`[terminal]\ndual_pane = "yes"\n`);
+  expect(bad.errors.length).toBeGreaterThan(0);
+
+  const updated = updateConfigToml("", { terminal: { dualPane: true } });
+  expect(updated).toContain("[terminal]");
+  expect(updated).toContain("dual_pane = true");
+  const roundTrip = parseConfigToml(updated);
+  expect(roundTrip.errors).toEqual([]);
+  expect(mergeConfig(DEFAULT_CONFIG, roundTrip.overrides).dualPane).toBe(true);
+  const cleared = updateConfigToml(updated, { terminal: { dualPane: false } });
+  expect(mergeConfig(DEFAULT_CONFIG, parseConfigToml(cleared).overrides).dualPane).toBe(
+    false,
+  );
 });

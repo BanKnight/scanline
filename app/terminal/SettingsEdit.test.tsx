@@ -80,6 +80,18 @@ test("appearance and terminal settings edit in place and save patches", async ()
   );
   expect(saved(app)).toContain('"copyOnSelect":false');
 
+  // SFTP group: dual-pane switch saves the terminal.dualPane patch.
+  expect(app.shows("id:settings-terminal-sftp")).toBe(true);
+  expect(app.texts("id:settings-dual-pane").join("\n")).toContain("Off");
+  await app.press("id:settings-dual-pane-switch");
+  await app.waitUntil(() => saved(app).includes('"dualPane":true'), {
+    timeout: 5000,
+  });
+  await app.waitUntil(
+    () => app.texts("id:settings-dual-pane").join("\n").includes("On"),
+    { timeout: 5000 },
+  );
+
   await app.press("id:settings-shell-select");
   await app.press("label:/\\/bin\\/zsh/");
   await app.waitUntil(() => saved(app).includes('"shell":"/bin/zsh"'), {
