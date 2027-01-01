@@ -3,6 +3,14 @@
 > 项目变更 / 交付 / 规则进化的**唯一流水账**（倒序追加）。
 > 当前状态快照见 [STATUS.md](STATUS.md)；待办见 [gtd/next-actions.md](gtd/next-actions.md)；会话交接见 [handoff/current.md](handoff/current.md)。
 
+## 2027-01-01 — 🧩 特性 29（NSH Extensions 运行期安装/卸载与升级保留护栏）
+
+- **运行期安装/卸载（`app/kernel/nshExtensions.ts`）**：`NshExtensionsBackend` 增加可选 `install(source)`/`uninstall(id)`（默认映射 `nsh/extensions` 的 `Extensions.install`/`Extensions.uninstall`，可注入后端测试）；`NshExtensionLoader` 新增 `install(source)` 与 `uninstall(id)`，以内部串行队列承接启动与运行期操作；`start()` 即使零候选也调用一次 `backend.activate(受限 api)`（NSH 需首次 activate 保存 API 才能 install）；`install` 校验 source（string 须为合法扩展 id；Uint8Array/ArrayBuffer 非空且 ≤64 MiB，导出 `NSH_EXTENSION_MAX_PACKAGE_BYTES`）、后端支持与 owner 容量（staged 新包预检，升级不受满载阻断），返回净化后的 `{id, ok, error?}`；`uninstall` 仅允许本 loader 列出的非宿主 NSH 包，拒绝宿主 owner/未知 id/非法 id，后端失败时保留 owner 与允许集合状态；成功卸载回滚注册/组合/授权状态、移除 owner 集与记录并即时撤销共享 API；`dispose` 清理 pending 安装准入与队列状态。
+- **共享 API 动态 owner 准入（`app/kernel/hostApi.ts`、`nshExtensions.ts`）**：`createExtensionApi(..., allowedOwners?, admitOwner?)` 与 `PluginHost.apiForOwners(owners, admitOwner?)` 在共享 facade 上增加受限准入回调：仅安装窗口内、仅一个未知且合法且非宿主 owner 可被准入（先同步进 kernel owner 集，失败/不匹配返回 id/拒绝时回滚）；升级 staged 已安装 id 时禁用新准入；升级失败由 NSH 恢复旧 generation 时保留旧 owner 状态，仅回滚本次新准入或新装失败 owner；`refreshRecords` 合并列表与记录并按需合成失败/成功条目。
+- **测试与验证**：`app/kernel/NshExtensions.test.tsx` 由 8 项增至 15 项（新增：空列表仍保存共享 api、运行期安装准入/卸载撤权、新装仅准入一个未知 owner 且拒绝宿主/secret/失败回滚、失败升级保留旧 owner 且成功升级不重复、卸载拒绝宿主/未管理 id 与后端失败保留状态、source/后端/容量校验、pending 安装 dispose 撤权与回滚、畸形安装结果/后端错误净化）；全量门禁 `nsh check`/`nsh build`/`nsh test` 通过（**452 项：451 通过 + 0 失败 + 1 跳过**）；`docs/STATUS.md`、`docs/gtd/next-actions.md` 同步。
+- **reviewer 与人工复核**：code reviewer 与 security reviewer 均因 API `unexpected EOF` 中止，未返回结论；人工复核发现并修复：满载时升级被容量预检阻断（预检仅针对 staged 新包）、dispose 后迟到 activate 错误置 `apiReady`、`refreshRecords` 未补充非宿主列表包到可卸载集合与列表失败时缺成功记录；并补 pending install dispose 回归测试。同批已加载包与安装中新包共用同一共享 API、安装窗口内理论上可由同 VM 已加载包干扰唯一准入（ADR 0002 同 VM 信任模型接受范围，不构成宿主/secret 越权）；准入最终仅在结果 id 匹配成功安装时保留。
+- **限制**：NSH 运行期 `install`/`uninstall` 桥接以注入后端测试 + `nsh check`/`nsh build` 验证，尚无签名 `.nshpkg` 真实磁盘安装/升级/卸载端到端证据且 `nsh test` 无启动器扩展；包仍不进入 `PluginHost.loaded`，未接安全模式/启用禁用、`updates::extensions_to_run` 与 `${dataDir}` 对齐、用户可见的安装/卸载入口与管理 UI；`app/nsh.json` 扩展根公钥仍为 dev-only 占位，发布前替换。
+
 ## 2027-01-01 — 🧩 特性 29（NSH Extensions 磁盘加载与共享 API 限制）
 
 - **NSH 扩展加载器（`app/kernel/nshExtensions.ts`）**：新增 `NshExtensionLoader`（`start()` 幂等、`statuses()`、`dispose()`）与默认可注入后端 `DEFAULT_NSH_EXTENSIONS_BACKEND`（`nsh/extensions` 的 `Extensions.list()`/`activate(api)`）；校验并去重 manifest id（`isValidOwnerId`）、仅加载 `running`/`trial`；跳过与既有宿主 owner（含 `core`）冲突的 id 并报 `ERR_KERNEL_CONFLICT`；按现有 owner 数计算容量（`KERNEL_LIMITS.maxOwners`）并报 `ERR_KERNEL_LIMIT`；`list()`/`activate()` 抛错、畸形条目与异常激活结果均被隔离、上报诊断并回滚本次新增 owner；成功 owner 保留、失败 owner 清理注册/组合/授权状态并从 kernel owner 集移除；`dispose()`（含 pending 激活）回滚本次新增 owner、撤销共享 API 集合并忽略迟到结果；`statuses()` 对 id/version/api/error 做控制字符剥离与长度截断；错误文本净化、不回显敏感内容。

@@ -189,6 +189,7 @@ export function createExtensionApi(
   namespaces: NamespaceHost = new NamespaceHost(authorization),
   boundOwner?: string,
   allowedOwners?: ReadonlySet<string>,
+  admitOwner?: (owner: string) => boolean,
 ): ExtensionApi {
   const requireOwnerMatch = (owner: string): void => {
     if (boundOwner !== undefined && owner !== boundOwner) {
@@ -197,7 +198,11 @@ export function createExtensionApi(
         "extension api is bound to another owner",
       );
     }
-    if (allowedOwners !== undefined && !allowedOwners.has(owner)) {
+    if (
+      allowedOwners !== undefined &&
+      !allowedOwners.has(owner) &&
+      (admitOwner === undefined || !admitOwner(owner))
+    ) {
       throw new KernelError(
         "ERR_KERNEL_DENIED",
         "extension api is restricted to installed extension owners",
@@ -526,7 +531,10 @@ export class PluginHost {
    * owners, secret reads and contribution replacement. The set is read live,
    * so removing an owner revokes access for pending callbacks.
    */
-  apiForOwners(owners: ReadonlySet<string>): ExtensionApi {
+  apiForOwners(
+    owners: ReadonlySet<string>,
+    admitOwner?: (owner: string) => boolean,
+  ): ExtensionApi {
     for (const owner of owners) {
       if (!isValidOwnerId(owner)) {
         throw new KernelError(
@@ -542,6 +550,7 @@ export class PluginHost {
       this.namespaces,
       undefined,
       owners,
+      admitOwner,
     );
   }
 

@@ -9,8 +9,14 @@
  * with the same API can still name another installed package's owner. The
  * shared facade is restricted to the installed extension owners, denies
  * host/trusted owners, contribution replacement and secret reads. Packages
- * are not registered in `PluginHost.loaded` (NSH owns their lifecycle), so
- * uninstall / safe mode / per-package cleanup await a later batch.
+ * are not registered in `PluginHost.loaded` (NSH owns their lifecycle).
+ *
+ * Runtime install/uninstall forward to NSH's own FIFO queue. During a single
+ * install the facade may admit one unknown valid owner (never an existing host
+ * owner) so the newly activated package can register; after NSH reports the
+ * installed id the admission is kept only when it matches a successful
+ * install and is dropped otherwise. Upgrades keep the existing owner state
+ * because NSH restores the previous generation when the replacement throws.
  */
 
 import { Extensions } from "nsh/extensions";
@@ -39,9 +45,19 @@ export interface NshExtensionActivation {
   error?: unknown;
 }
 
+export interface NshExtensionInstallResult {
+  id: string;
+  ok: boolean;
+  error?: string;
+}
+
 export interface NshExtensionsBackend {
   list(): readonly NshExtensionInfo[];
   activate(api: unknown): Promise<readonly NshExtensionActivation[]>;
+  install?(
+    source: Uint8Array | ArrayBuffer | string,
+  ): Promise<unknown>;
+  uninstall?(id: string): Promise<void>;
 }
 
 /** Status of one installed NSH extension after the loader's activation pass. */
@@ -57,7 +73,12 @@ export interface NshExtensionRecord {
 export const DEFAULT_NSH_EXTENSIONS_BACKEND: NshExtensionsBackend = {
   list: () => Extensions.list(),
   activate: (api) => Extensions.activate(api),
+  install: (source) => Extensions.install(source),
+  uninstall: (id) => Extensions.uninstall(id),
 };
+
+/** Mirrors NSH's `MAX_PACKAGE_BYTES` guard before bytes reach the host. */
+export const NSH_EXTENSION_MAX_PACKAGE_BYTES = 64 * 1024 * 1024;
 
 const UNSAFE_RANGES: readonly (readonly [number, number])[] = [
   [0x0000, 0x001f],
@@ -134,6 +155,49 @@ function normalizeList(raw: unknown): NshExtensionInfo[] {
   return out;
 }
 
+function validateInstallSource(
+  source: unknown,
+): Uint8Array | ArrayBuffer | string {
+  if (typeof source === "string") {
+    if (!isValidOwnerId(source)) {
+      throw new TypeError("invalid extension id");
+    }
+    return source;
+  }
+  let size: number;
+  if (source instanceof Uint8Array) {
+    size = source.byteLength;
+  } else if (source instanceof ArrayBuffer) {
+    size = source.byteLength;
+  } else {
+    throw new TypeError(
+      "extension install expects a Uint8Array, ArrayBuffer, or extension id",
+    );
+  }
+  if (size === 0) {
+    throw new TypeError("extension package bytes are empty");
+  }
+  if (size > NSH_EXTENSION_MAX_PACKAGE_BYTES) {
+    throw new RangeError(
+      `extension package size ${size} exceeds limit of ${NSH_EXTENSION_MAX_PACKAGE_BYTES} bytes`,
+    );
+  }
+  return source;
+}
+
+function normalizeInstallResult(
+  raw: unknown,
+): { id: string; ok: boolean; error?: unknown } | null {
+  if (!isRecord(raw)) return null;
+  if (typeof raw.id !== "string" || !isValidOwnerId(raw.id)) return null;
+  if (typeof raw.ok !== "boolean") return null;
+  return {
+    id: raw.id,
+    ok: raw.ok,
+    ...(raw.error === undefined ? {} : { error: raw.error }),
+  };
+}
+
 function normalizeActivations(
   raw: unknown,
 ): Map<string, { ok: boolean; error?: unknown }> {
@@ -159,11 +223,21 @@ function normalizeActivations(
 export class NshExtensionLoader {
   private _started = false;
   private _disposed = false;
+  private apiReady = false;
+  private _installing = false;
+  private allowAdmitNew = false;
+  private pendingAdmitted: string | null = null;
+  private queue: Promise<void> = Promise.resolve();
   private records: NshExtensionRecord[] = [];
+  private recordErrors = new Map<string, string>();
   /** Installed extension owners activated by this loader (successful or pending). */
   private nshOwners = new Set<string>();
   /** Owners this loader added to the host kernel and must roll back on dispose. */
   private addedOwners = new Set<string>();
+  /** Host owners present before the loader started; never admitted or removed. */
+  private readonly hostOwners = new Set<string>();
+  /** Listed NSH package ids that are not host owners (uninstallable). */
+  private readonly packageIds = new Set<string>();
   /** Live allow-set backing the shared API facade; clearing it revokes access. */
   private readonly allowedOwners = new Set<string>();
 
@@ -181,7 +255,14 @@ export class NshExtensionLoader {
     if (this._started || this._disposed) return;
     this._started = true;
     try {
-      await this.run();
+      // Invoke run() synchronously so activation begins in the caller's turn;
+      // runtime install/uninstall queue behind this same promise.
+      const runPromise = this.run();
+      this.queue = runPromise.then(
+        () => undefined,
+        () => undefined,
+      );
+      await runPromise;
     } catch (cause) {
       if (this._disposed) return;
       try {
@@ -195,6 +276,230 @@ export class NshExtensionLoader {
         // Host may already be disposed.
       }
       this.rollbackAdded();
+    }
+  }
+
+  /**
+   * Installs/upgrades a signed NSH extension at runtime. Invalid source shape
+   * rejects; installation or activation outcomes resolve with `{id, ok}`.
+   */
+  async install(
+    source: Uint8Array | ArrayBuffer | string,
+  ): Promise<NshExtensionInstallResult> {
+    const validated = validateInstallSource(source);
+    if (!this._started || this._disposed) {
+      throw new Error("extension loader is not running");
+    }
+    if (this.backend.install === undefined) {
+      throw new Error("runtime extension installation is not supported");
+    }
+    const stagedId = typeof validated === "string" ? validated : null;
+    if (
+      stagedId !== null &&
+      !this.allowedOwners.has(stagedId) &&
+      this.host.kernel.owners().length >= KERNEL_LIMITS.maxOwners
+    ) {
+      const message = "extension owner limit reached; extension not loaded";
+      this.reportError(stagedId, message, "ERR_KERNEL_LIMIT");
+      return { id: stagedId, ok: false, error: message };
+    }
+    return this.enqueue(async () => {
+      if (this._disposed) throw new Error("extension loader is disposed");
+      if (!this.apiReady) {
+        throw new Error("Extensions.install: call Extensions.activate(api) first");
+      }
+      const backendInstall = this.backend.install;
+      if (backendInstall === undefined) {
+        throw new Error("runtime extension installation is not supported");
+      }
+      this._installing = true;
+      this.allowAdmitNew =
+        stagedId === null ? true : !this.allowedOwners.has(stagedId);
+      this.pendingAdmitted = null;
+      let raw: unknown = null;
+      let rejected = false;
+      let rejection: unknown;
+      try {
+        raw = await backendInstall(validated);
+      } catch (cause) {
+        rejected = true;
+        rejection = cause;
+      } finally {
+        this._installing = false;
+        this.allowAdmitNew = false;
+      }
+      const admitted = this.pendingAdmitted;
+      this.pendingAdmitted = null;
+      if (this._disposed) {
+        if (admitted !== null) this.dropOwner(admitted);
+        return {
+          id: admitted ?? stagedId ?? "",
+          ok: false,
+          error: "extension loader disposed",
+        };
+      }
+      if (rejected) {
+        if (admitted !== null) this.dropOwner(admitted);
+        const id = admitted ?? stagedId ?? "";
+        const message = cleanText(
+          `extension install failed: ${errorText(rejection)}`,
+          MAX_ERROR_TEXT,
+        );
+        if (isValidOwnerId(id)) this.recordFailure(id, message);
+        this.reportError(
+          admitted ?? stagedId ?? "core",
+          message,
+          "ERR_KERNEL_ACTIVATE_FAILED",
+        );
+        return { id, ok: false, error: message };
+      }
+      const parsed = normalizeInstallResult(raw);
+      if (parsed === null) {
+        if (admitted !== null) this.dropOwner(admitted);
+        const id = admitted ?? stagedId ?? "";
+        const message = "extension install failed: invalid result";
+        if (isValidOwnerId(id)) this.recordFailure(id, message);
+        this.reportError(
+          admitted ?? stagedId ?? "core",
+          message,
+          "ERR_KERNEL_ACTIVATE_FAILED",
+        );
+        return { id, ok: false, error: message };
+      }
+      const id = parsed.id;
+      if (admitted !== null && admitted !== id) this.dropOwner(admitted);
+      if (!parsed.ok) {
+        if (admitted === id) this.dropOwner(id);
+        const detail =
+          parsed.error === undefined ? "" : `: ${errorText(parsed.error)}`;
+        const message = cleanText(
+          `extension install failed${detail}`,
+          MAX_ERROR_TEXT,
+        );
+        this.recordFailure(id, message);
+        this.reportError(id, message, "ERR_KERNEL_ACTIVATE_FAILED");
+        return { id, ok: false, error: message };
+      }
+      if (admitted !== id && !this.allowedOwners.has(id)) {
+        const existing = new Set(
+          this.host.kernel.owners().map((owner) => owner.id),
+        );
+        if (this.hostOwners.has(id) || existing.has(id)) {
+          await this.undoInstalled(id);
+          const message = "extension owner conflicts with an existing host owner";
+          this.recordErrors.set(id, message);
+          this.refreshRecords();
+          this.reportError(id, message, "ERR_KERNEL_CONFLICT");
+          return { id, ok: false, error: message };
+        }
+        if (existing.size >= KERNEL_LIMITS.maxOwners) {
+          await this.undoInstalled(id);
+          const message = "extension owner limit reached; extension not loaded";
+          this.recordErrors.set(id, message);
+          this.refreshRecords();
+          this.reportError(id, message, "ERR_KERNEL_LIMIT");
+          return { id, ok: false, error: message };
+        }
+        if (!this.addOwners([id])) {
+          await this.undoInstalled(id);
+          const message = "extension owner sync failed";
+          this.recordErrors.set(id, message);
+          this.refreshRecords();
+          return { id, ok: false, error: message };
+        }
+        this.allowedOwners.add(id);
+        this.nshOwners.add(id);
+        this.addedOwners.add(id);
+      }
+      this.packageIds.add(id);
+      this.recordErrors.delete(id);
+      this.refreshRecords();
+      if (!this.records.some((entry) => entry.id === id)) {
+        this.records.push({
+          id,
+          version: "",
+          build: 0,
+          api: "",
+          state: "activated",
+        });
+        this.records.sort((a, b) => a.id.localeCompare(b.id));
+      }
+      return { id, ok: true };
+    });
+  }
+
+  /**
+   * Uninstalls an NSH package listed for this loader. Host owners and ids the
+   * loader never listed are refused. Backend failures leave owner state intact.
+   */
+  async uninstall(id: string): Promise<void> {
+    if (typeof id !== "string" || !isValidOwnerId(id)) {
+      throw new TypeError("invalid extension id");
+    }
+    if (!this._started || this._disposed) {
+      throw new Error("extension loader is not running");
+    }
+    if (this.backend.uninstall === undefined) {
+      throw new Error("runtime extension removal is not supported");
+    }
+    this.requireManagedPackage(id);
+    await this.enqueue(async () => {
+      if (this._disposed) throw new Error("extension loader is disposed");
+      const backendUninstall = this.backend.uninstall;
+      if (backendUninstall === undefined) {
+        throw new Error("runtime extension removal is not supported");
+      }
+      this.requireManagedPackage(id);
+      try {
+        await backendUninstall(id);
+      } catch (cause) {
+        const message = cleanText(
+          `extension uninstall failed: ${errorText(cause)}`,
+          MAX_ERROR_TEXT,
+        );
+        this.reportError(id, message, "ERR_KERNEL_ACTIVATE_FAILED");
+        this.refreshRecords();
+        throw new Error(message);
+      }
+      this.dropOwner(id);
+      this.packageIds.delete(id);
+      this.recordErrors.delete(id);
+      this.refreshRecords(id);
+    });
+  }
+
+  private requireManagedPackage(id: string): void {
+    if (this.hostOwners.has(id) || !this.packageIds.has(id)) {
+      const message = `extension uninstall denied: ${cleanText(id, MAX_STATUS_TEXT)} is not managed by this loader`;
+      this.reportError("core", message, "ERR_KERNEL_DENIED");
+      throw new Error(message);
+    }
+  }
+
+  private async undoInstalled(id: string): Promise<void> {
+    if (this.backend.uninstall === undefined) return;
+    try {
+      await this.backend.uninstall(id);
+    } catch {
+      // Best-effort rollback of a package the loader refused to adopt.
+    }
+  }
+
+  private enqueue<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.queue.then(fn, fn);
+    this.queue = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
+  private reportError(owner: string, message: string, code: string): void {
+    if (this._disposed) return;
+    try {
+      this.host.kernel.report(owner, "error", message, code);
+    } catch {
+      // Host may already be disposed.
     }
   }
 
@@ -236,11 +541,13 @@ export class NshExtensionLoader {
     const existing = new Set(
       this.host.kernel.owners().map((owner) => owner.id),
     );
+    this.hostOwners.clear();
+    for (const id of existing) this.hostOwners.add(id);
+    this.packageIds.clear();
     const capacity = Math.max(0, KERNEL_LIMITS.maxOwners - existing.size);
     const candidates: NshExtensionInfo[] = [];
     const errors = new Map<string, string>();
     for (const info of [...listed].sort((a, b) => a.id.localeCompare(b.id))) {
-      if (info.state !== "running" && info.state !== "trial") continue;
       if (existing.has(info.id)) {
         const message = "extension owner conflicts with an existing host owner";
         errors.set(info.id, message);
@@ -252,6 +559,8 @@ export class NshExtensionLoader {
         );
         continue;
       }
+      this.packageIds.add(info.id);
+      if (info.state !== "running" && info.state !== "trial") continue;
       if (candidates.length >= capacity) {
         const message = "extension owner limit reached; extension not loaded";
         errors.set(info.id, message);
@@ -272,28 +581,39 @@ export class NshExtensionLoader {
         }
         this.allowedOwners.clear();
         this.nshOwners.clear();
+        this.recordErrors = errors;
         this.records = this.buildRecords(listed, errors, okIds);
         return;
       }
       for (const id of this.nshOwners) this.addedOwners.add(id);
+    }
 
-      let rawActivations: unknown = [];
-      try {
-        rawActivations = await this.backend.activate(
-          this.host.apiForOwners(this.allowedOwners),
-        );
-      } catch (cause) {
-        if (!this._disposed) {
-          this.host.kernel.report(
-            "core",
-            "error",
-            `extension activation failed: ${errorText(cause)}`,
-            "ERR_KERNEL_ACTIVATE_FAILED",
-          );
-        }
-      }
+    let rawActivations: unknown = [];
+    // Always call activate, even with zero candidates: NSH saves the API on
+    // the first call and requires it before any runtime Extensions.install.
+    try {
+      const pending = this.backend.activate(
+        this.host.apiForOwners(this.allowedOwners, (owner) =>
+          this.admitOwner(owner),
+        ),
+      );
+      rawActivations = await pending;
       if (this._disposed) return;
+      this.apiReady = true;
+    } catch (cause) {
+      this.apiReady = false;
+      if (!this._disposed) {
+        this.host.kernel.report(
+          "core",
+          "error",
+          `extension activation failed: ${errorText(cause)}`,
+          "ERR_KERNEL_ACTIVATE_FAILED",
+        );
+      }
+    }
+    if (this._disposed) return;
 
+    if (candidates.length > 0) {
       const results = normalizeActivations(rawActivations);
       for (const info of candidates) {
         const result = results.get(info.id);
@@ -322,7 +642,109 @@ export class NshExtensionLoader {
       this.nshOwners = new Set(okIds);
       this.addedOwners = new Set(okIds);
     }
+    this.recordErrors = errors;
     this.records = this.buildRecords(listed, errors, okIds);
+  }
+
+  private admitOwner(owner: string): boolean {
+    if (this._disposed || !this._installing || !isValidOwnerId(owner)) {
+      return false;
+    }
+    if (this.allowedOwners.has(owner)) return true;
+    if (!this.allowAdmitNew || this.pendingAdmitted !== null) return false;
+    if (this.hostOwners.has(owner)) return false;
+    const current = this.host.kernel.owners();
+    if (
+      current.some((entry) => entry.id === owner && !this.nshOwners.has(owner))
+    ) {
+      return false;
+    }
+    if (current.length >= KERNEL_LIMITS.maxOwners) {
+      this.reportError(
+        owner,
+        "extension owner limit reached; extension not loaded",
+        "ERR_KERNEL_LIMIT",
+      );
+      return false;
+    }
+    if (!this.addOwners([owner])) return false;
+    this.allowedOwners.add(owner);
+    this.nshOwners.add(owner);
+    this.addedOwners.add(owner);
+    this.pendingAdmitted = owner;
+    return true;
+  }
+
+  private dropOwner(id: string): void {
+    this.allowedOwners.delete(id);
+    this.nshOwners.delete(id);
+    this.addedOwners.delete(id);
+    this.rollbackOwnerState(id);
+    const specs = this.currentOwnerSpecs();
+    if (specs.some((spec) => spec.id === id)) {
+      try {
+        this.host.syncOwners(specs.filter((spec) => spec.id !== id));
+      } catch (cause) {
+        this.reportError(
+          "core",
+          `extension owner sync failed: ${errorText(cause)}`,
+          "ERR_KERNEL_LIMIT",
+        );
+      }
+    }
+  }
+
+  private recordFailure(id: string, message: string): void {
+    this.recordErrors.set(id, message);
+    this.refreshRecords();
+    if (!this.records.some((entry) => entry.id === id)) {
+      this.records.push({
+        id: cleanText(id, MAX_STATUS_TEXT),
+        version: "",
+        build: 0,
+        api: "",
+        state: "activation-failed",
+        error: cleanText(message, MAX_ERROR_TEXT),
+      });
+      this.records.sort((a, b) => a.id.localeCompare(b.id));
+    }
+  }
+
+  private refreshRecords(removedId?: string): void {
+    const merged = new Map<string, NshExtensionInfo>();
+    for (const record of this.records) {
+      if (removedId !== undefined && record.id === removedId) continue;
+      merged.set(record.id, {
+        id: record.id,
+        version: record.version,
+        build: record.build,
+        api: record.api,
+        state:
+          record.state === "running" ||
+          record.state === "trial" ||
+          record.state === "incompatible" ||
+          record.state === "failed"
+            ? record.state
+            : "failed",
+      });
+    }
+    try {
+      for (const info of normalizeList(this.backend.list())) {
+        if (removedId !== undefined && info.id === removedId) continue;
+        if (!this.hostOwners.has(info.id)) this.packageIds.add(info.id);
+        merged.set(info.id, info);
+      }
+    } catch (cause) {
+      this.reportError(
+        "core",
+        `extension list failed: ${errorText(cause)}`,
+        "ERR_KERNEL_ACTIVATE_FAILED",
+      );
+    }
+    const listed = [...merged.values()].sort((a, b) =>
+      a.id.localeCompare(b.id),
+    );
+    this.records = this.buildRecords(listed, this.recordErrors, this.nshOwners);
   }
 
   private buildRecords(
@@ -431,6 +853,11 @@ export class NshExtensionLoader {
 
   private rollbackAdded(): void {
     this.allowedOwners.clear();
+    this._installing = false;
+    this.allowAdmitNew = false;
+    this.pendingAdmitted = null;
+    this.apiReady = false;
+    this.packageIds.clear();
     const ids = [...this.addedOwners];
     if (ids.length === 0) {
       this.nshOwners.clear();

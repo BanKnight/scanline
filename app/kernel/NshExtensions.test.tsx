@@ -3,6 +3,7 @@ import { expect, test } from "nsh/test";
 import { PluginHost, type ExtensionApi } from "./hostApi";
 import {
   NshExtensionLoader,
+  NSH_EXTENSION_MAX_PACKAGE_BYTES,
   type NshExtensionInfo,
   type NshExtensionsBackend,
 } from "./nshExtensions";
@@ -11,6 +12,8 @@ import { TerminalWorkspace } from "../terminal/workspace";
 
 const ALPHA = "com.example.scanline.alpha";
 const BETA = "com.example.scanline.beta";
+const GAMMA = "com.example.scanline.gamma";
+const GAMMA2 = "com.example.scanline.gamma2";
 const LEGACY = "com.example.scanline.legacy";
 
 function codeOf(fn: () => unknown): string {
@@ -20,6 +23,15 @@ function codeOf(fn: () => unknown): string {
     return error instanceof KernelError ? error.code : `non-kernel:${String(error)}`;
   }
   return "NO_THROW";
+}
+
+async function rejectionOf(fn: () => Promise<unknown>): Promise<string> {
+  try {
+    await fn();
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+  return "NO_REJECTION";
 }
 
 function info(
@@ -349,4 +361,403 @@ test("workspace starts installed extension loading once", async () => {
   expect(workspace.plugins.kernel.hasOwner(ALPHA)).toBe(true);
   expect(workspace.plugins.kernel.getSetting(ALPHA, "mode")).toBe("fast");
   workspace.dispose();
+});
+
+test("runtime install saves shared api, admits one owner and uninstall revokes it", async () => {
+  const host = new PluginHost();
+  host.syncOwners([{ id: "core", trusted: true }]);
+  let listed: NshExtensionInfo[] = [];
+  let saved: ExtensionApi | undefined;
+  let activations = 0;
+  let cleanups = 0;
+  const loader = new NshExtensionLoader(host, {
+    list: () => listed,
+    activate: async (raw) => {
+      activations += 1;
+      saved = raw as ExtensionApi;
+      return [];
+    },
+    install: async (source) => {
+      expect(source instanceof Uint8Array).toBe(true);
+      const api = saved;
+      if (api === undefined) throw new Error("activate must run first");
+      api.settings.set(GAMMA, "mode", "installed");
+      api.commands.register(GAMMA, {
+        id: "gamma.hello",
+        title: "Gamma hello",
+        run() {},
+      });
+      listed = [info(GAMMA, "running")];
+      return { id: GAMMA, ok: true };
+    },
+    uninstall: async (id) => {
+      expect(id).toBe(GAMMA);
+      cleanups += 1;
+      listed = [];
+    },
+  });
+  await loader.start();
+  expect(activations).toBe(1);
+
+  const result = await loader.install(new Uint8Array([1, 2, 3]));
+  expect(result.id).toBe(GAMMA);
+  expect(result.ok).toBe(true);
+  expect(host.kernel.hasOwner(GAMMA)).toBe(true);
+  expect(host.kernel.getSetting(GAMMA, "mode")).toBe("installed");
+  expect(host.kernel.listCommands().map((entry) => entry.id)).toContain(
+    "gamma.hello",
+  );
+  const installed = loader.statuses().find((entry) => entry.id === GAMMA);
+  expect(installed?.state).toBe("activated");
+
+  const sharedApi = saved;
+  if (sharedApi === undefined) throw new Error("activation was not called");
+  await loader.uninstall(GAMMA);
+  expect(cleanups).toBe(1);
+  expect(host.kernel.hasOwner(GAMMA)).toBe(false);
+  expect(loader.statuses().some((entry) => entry.id === GAMMA)).toBe(false);
+  expect(codeOf(() => sharedApi.settings.set(GAMMA, "mode", "late"))).toBe(
+    "ERR_KERNEL_DENIED",
+  );
+  host.dispose();
+});
+
+test("new install admits only one unknown owner and rolls back on failure", async () => {
+  const host = new PluginHost();
+  host.syncOwners([{ id: "core", trusted: true }]);
+  host.kernel.registerSetting("core", {
+    key: "token",
+    label: "Token",
+    kind: "secret",
+  });
+  host.kernel.setSetting("core", "token", "core-secret");
+  let listed: NshExtensionInfo[] = [];
+  let saved: ExtensionApi | undefined;
+  const denied: string[] = [];
+  const loader = new NshExtensionLoader(host, {
+    list: () => listed,
+    activate: async (raw) => {
+      saved = raw as ExtensionApi;
+      return [];
+    },
+    install: async () => {
+      const api = saved;
+      if (api === undefined) throw new Error("activate must run first");
+      denied.push(codeOf(() => api.settings.set("core", "theme", "dark")));
+      denied.push(codeOf(() => api.settings.get("core", "token")));
+      api.settings.set(GAMMA, "mode", "temp");
+      denied.push(codeOf(() => api.settings.set(GAMMA2, "mode", "other")));
+      return { id: GAMMA, ok: false, error: new Error("exploded") };
+    },
+  });
+  await loader.start();
+  const result = await loader.install(GAMMA);
+  expect(result.id).toBe(GAMMA);
+  expect(result.ok).toBe(false);
+  expect(result.error).toContain("exploded");
+  expect(denied).toEqual([
+    "ERR_KERNEL_DENIED",
+    "ERR_KERNEL_DENIED",
+    "ERR_KERNEL_DENIED",
+  ]);
+  expect(host.kernel.hasOwner(GAMMA)).toBe(false);
+  expect(host.kernel.hasOwner(GAMMA2)).toBe(false);
+  expect(host.kernel.hasOwner("core")).toBe(true);
+  expect(host.kernel.getSetting("core", "token")).toBe("core-secret");
+  expect(host.kernel.getSetting("core", "theme")).toBe(undefined);
+  const failed = loader.statuses().find((entry) => entry.id === GAMMA);
+  expect(failed?.state).toBe("activation-failed");
+  expect(failed?.error).toContain("exploded");
+  expect(
+    host.kernel.diagnostics(GAMMA).some(
+      (entry) => entry.code === "ERR_KERNEL_ACTIVATE_FAILED",
+    ),
+  ).toBe(true);
+  host.dispose();
+});
+
+test("failed upgrade keeps existing owner; successful upgrade stays activated", async () => {
+  const host = new PluginHost();
+  host.syncOwners([
+    { id: "core", trusted: true },
+    ...Array.from({ length: KERNEL_LIMITS.maxOwners - 2 }, (_, index) => ({
+      id: `com.example.scanline.fill${index}`,
+    })),
+  ]);
+  let listed: NshExtensionInfo[] = [info(ALPHA, "running")];
+  let saved: ExtensionApi | undefined;
+  let failNext = true;
+  let cleanups = 0;
+  let restores = 0;
+  const loader = new NshExtensionLoader(host, {
+    list: () => listed,
+    activate: async (raw) => {
+      saved = raw as ExtensionApi;
+      saved.settings.set(ALPHA, "mode", "v1");
+      return [{ id: ALPHA, ok: true }];
+    },
+    install: async (source) => {
+      expect(source).toBe(ALPHA);
+      const api = saved;
+      if (api === undefined) throw new Error("activate must run first");
+      cleanups += 1;
+      if (failNext) {
+        api.settings.set(ALPHA, "mode", "broken");
+        restores += 1;
+        api.settings.set(ALPHA, "mode", "v1-restored");
+        return { id: ALPHA, ok: false, error: new Error("upgrade broke") };
+      }
+      api.settings.set(ALPHA, "mode", "v2");
+      listed = [{ ...info(ALPHA, "running"), version: "2.0.0", build: 2 }];
+      return { id: ALPHA, ok: true };
+    },
+  });
+  await loader.start();
+  expect(host.kernel.getSetting(ALPHA, "mode")).toBe("v1");
+  expect(loader.statuses().find((entry) => entry.id === ALPHA)?.state).toBe(
+    "activated",
+  );
+
+  const failed = await loader.install(ALPHA);
+  expect(failed.id).toBe(ALPHA);
+  expect(failed.ok).toBe(false);
+  expect(failed.error).toContain("upgrade broke");
+  expect(cleanups).toBe(1);
+  expect(restores).toBe(1);
+  expect(host.kernel.hasOwner(ALPHA)).toBe(true);
+  expect(host.kernel.getSetting(ALPHA, "mode")).toBe("v1-restored");
+  const sharedApi = saved;
+  if (sharedApi === undefined) throw new Error("activation was not called");
+  expect(codeOf(() => sharedApi.settings.set(ALPHA, "after", "kept"))).toBe(
+    "NO_THROW",
+  );
+  expect(host.kernel.getSetting(ALPHA, "after")).toBe("kept");
+
+  failNext = false;
+  const upgraded = await loader.install(ALPHA);
+  expect(upgraded.id).toBe(ALPHA);
+  expect(upgraded.ok).toBe(true);
+  expect(host.kernel.hasOwner(ALPHA)).toBe(true);
+  expect(host.kernel.getSetting(ALPHA, "mode")).toBe("v2");
+  expect(
+    host.kernel.owners().filter((owner) => owner.id === ALPHA).length,
+  ).toBe(1);
+  const status = loader.statuses().find((entry) => entry.id === ALPHA);
+  expect(status?.state).toBe("activated");
+  expect(status?.error).toBe(undefined);
+  expect(status?.version).toBe("2.0.0");
+  host.dispose();
+});
+
+test("uninstall refuses host/unmanaged ids and preserves state on backend failure", async () => {
+  const host = new PluginHost();
+  host.syncOwners([{ id: "core", trusted: true }]);
+  let listed: NshExtensionInfo[] = [info(ALPHA, "running")];
+  let saved: ExtensionApi | undefined;
+  let failUninstall = true;
+  const loader = new NshExtensionLoader(host, {
+    list: () => listed,
+    activate: async (raw) => {
+      saved = raw as ExtensionApi;
+      saved.settings.set(ALPHA, "mode", "fast");
+      return [{ id: ALPHA, ok: true }];
+    },
+    uninstall: async (id) => {
+      expect(id).toBe(ALPHA);
+      if (failUninstall) throw new Error("disk busy");
+      listed = [];
+    },
+  });
+  await loader.start();
+  const coreMessage = await rejectionOf(() => loader.uninstall("core"));
+  expect(coreMessage).toContain("not managed");
+  expect(
+    host.kernel.diagnostics("core").some(
+      (entry) => entry.code === "ERR_KERNEL_DENIED",
+    ),
+  ).toBe(true);
+  expect(host.kernel.hasOwner("core")).toBe(true);
+  const unknown = await rejectionOf(() =>
+    loader.uninstall("com.example.scanline.unknown"),
+  );
+  expect(unknown).toContain("not managed");
+  const invalid = await rejectionOf(() => loader.uninstall("bad id!"));
+  expect(invalid).toContain("invalid extension id");
+
+  const failed = await rejectionOf(() => loader.uninstall(ALPHA));
+  expect(failed).toContain("disk busy");
+  expect(host.kernel.hasOwner(ALPHA)).toBe(true);
+  expect(loader.statuses().find((entry) => entry.id === ALPHA)?.state).toBe(
+    "activated",
+  );
+  const sharedApi = saved;
+  if (sharedApi === undefined) throw new Error("activation was not called");
+  expect(codeOf(() => sharedApi.settings.set(ALPHA, "kept", "yes"))).toBe(
+    "NO_THROW",
+  );
+
+  failUninstall = false;
+  await loader.uninstall(ALPHA);
+  expect(host.kernel.hasOwner(ALPHA)).toBe(false);
+  expect(loader.statuses().some((entry) => entry.id === ALPHA)).toBe(false);
+  expect(codeOf(() => sharedApi.settings.set(ALPHA, "late", "no"))).toBe(
+    "ERR_KERNEL_DENIED",
+  );
+  host.dispose();
+});
+
+test("install validates source, backend support and owner capacity", async () => {
+  const host = new PluginHost();
+  host.syncOwners([{ id: "core", trusted: true }]);
+  let backendInstalls = 0;
+  const idle = new NshExtensionLoader(host, {
+    list: () => [],
+    activate: async () => [],
+    install: async () => {
+      backendInstalls += 1;
+      return { id: GAMMA, ok: true };
+    },
+  });
+  const notStarted = await rejectionOf(() =>
+    idle.install(new Uint8Array([1])),
+  );
+  expect(notStarted).toContain("not running");
+
+  const unsupported = new NshExtensionLoader(host, {
+    list: () => [],
+    activate: async () => [],
+  });
+  await unsupported.start();
+  expect(
+    await rejectionOf(() => unsupported.install(new Uint8Array([1]))),
+  ).toContain("not supported");
+  expect(
+    await rejectionOf(() => unsupported.uninstall(ALPHA)),
+  ).toContain("not supported");
+
+  await idle.start();
+  expect(await rejectionOf(() => idle.install("bad id!"))).toContain(
+    "invalid extension id",
+  );
+  expect(
+    await rejectionOf(() => idle.install(new Uint8Array(0))),
+  ).toContain("empty");
+  expect(
+    await rejectionOf(() => idle.install(new ArrayBuffer(0))),
+  ).toContain("empty");
+  const huge = new Uint8Array(1);
+  Object.defineProperty(huge, "byteLength", {
+    value: NSH_EXTENSION_MAX_PACKAGE_BYTES + 1,
+  });
+  expect(await rejectionOf(() => idle.install(huge))).toContain(
+    "exceeds limit",
+  );
+  expect(backendInstalls).toBe(0);
+
+  const fullHost = new PluginHost();
+  const specs = Array.from({ length: KERNEL_LIMITS.maxOwners }, (_, index) => ({
+    id: index === 0 ? "core" : `com.example.scanline.host${index}`,
+    ...(index === 0 ? { trusted: true } : {}),
+  }));
+  fullHost.syncOwners(specs);
+  let fullInstalls = 0;
+  const full = new NshExtensionLoader(fullHost, {
+    list: () => [],
+    activate: async () => [],
+    install: async () => {
+      fullInstalls += 1;
+      return { id: GAMMA, ok: true };
+    },
+  });
+  await full.start();
+  const fullResult = await full.install(GAMMA);
+  expect(fullResult.ok).toBe(false);
+  expect(fullResult.error).toContain("owner limit");
+  expect(fullInstalls).toBe(0);
+  expect(
+    fullHost.kernel.diagnostics(GAMMA).some(
+      (entry) => entry.code === "ERR_KERNEL_LIMIT",
+    ),
+  ).toBe(true);
+  host.dispose();
+  fullHost.dispose();
+});
+
+test("dispose during pending install revokes the admitted owner", async () => {
+  const host = new PluginHost();
+  host.syncOwners([{ id: "core", trusted: true }]);
+  let saved: ExtensionApi | undefined;
+  let entered: () => void = () => {};
+  const started = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  let release: (value: unknown) => void = () => {};
+  const pending = new Promise<unknown>((resolve) => {
+    release = resolve;
+  });
+  const loader = new NshExtensionLoader(host, {
+    list: () => [],
+    activate: async (raw) => {
+      saved = raw as ExtensionApi;
+      return [];
+    },
+    install: async () => {
+      const api = saved;
+      if (api === undefined) throw new Error("activate must run first");
+      api.settings.set(GAMMA, "mode", "pending");
+      entered();
+      return pending;
+    },
+  });
+  await loader.start();
+  const installing = loader.install(GAMMA);
+  await started;
+  expect(host.kernel.hasOwner(GAMMA)).toBe(true);
+  const sharedApi = saved;
+  if (sharedApi === undefined) throw new Error("activation was not called");
+  loader.dispose();
+  expect(host.kernel.hasOwner(GAMMA)).toBe(false);
+  expect(codeOf(() => sharedApi.settings.set(GAMMA, "late", "no"))).toBe(
+    "ERR_KERNEL_DENIED",
+  );
+  release({ id: GAMMA, ok: true });
+  const result = await installing;
+  expect(result.ok).toBe(false);
+  expect(host.kernel.hasOwner(GAMMA)).toBe(false);
+  expect(host.kernel.hasOwner("core")).toBe(true);
+  host.dispose();
+});
+
+test("malformed install results and backend rejections are sanitized", async () => {
+  const host = new PluginHost();
+  host.syncOwners([{ id: "core", trusted: true }]);
+  const esc = String.fromCharCode(27);
+  let mode: "malformed" | "reject" = "malformed";
+  const loader = new NshExtensionLoader(host, {
+    list: () => [],
+    activate: async () => [],
+    install: async () => {
+      if (mode === "reject") {
+        throw new Error(`backend ${esc}[31m${String.fromCharCode(0x202e)}`);
+      }
+      return { id: "bad id!", ok: true };
+    },
+  });
+  await loader.start();
+  const malformed = await loader.install(GAMMA);
+  expect(malformed.id).toBe(GAMMA);
+  expect(malformed.ok).toBe(false);
+  expect(malformed.error).toContain("invalid result");
+  const first = loader.statuses().find((entry) => entry.id === GAMMA);
+  expect(first?.state).toBe("activation-failed");
+
+  mode = "reject";
+  const rejected = await loader.install(GAMMA);
+  expect(rejected.ok).toBe(false);
+  const second = loader.statuses().find((entry) => entry.id === GAMMA);
+  expect(second?.state).toBe("activation-failed");
+  expect(second?.error?.includes(esc)).toBe(false);
+  expect(second?.error?.includes(String.fromCharCode(0x202e))).toBe(false);
+  expect(rejected.error?.includes(esc)).toBe(false);
+  host.dispose();
 });
