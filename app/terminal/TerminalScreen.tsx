@@ -176,6 +176,11 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
     workspace.configure(config());
   });
 
+  // Activate installed signed NSH extension packages once host registries exist.
+  effect(() => {
+    void workspace.startNshExtensions();
+  });
+
   // Android system back: close the topmost overlay/push view, else exit.
   effect(() => {
     if (!mobile) return;

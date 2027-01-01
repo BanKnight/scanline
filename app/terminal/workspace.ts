@@ -101,6 +101,11 @@ import { TerminalSession } from "./session";
 import { SftpSession, type SftpHostInfo, type SftpLocalFs } from "./sftp";
 import { TunnelSession, type TunnelHostInfo } from "./tunnel";
 import { PluginHost } from "../kernel/hostApi";
+import {
+  DEFAULT_NSH_EXTENSIONS_BACKEND,
+  NshExtensionLoader,
+  type NshExtensionsBackend,
+} from "../kernel/nshExtensions";
 import type {
   HostAiStatus,
   HostBlockRerunRequest,
@@ -368,6 +373,12 @@ export interface TerminalWorkspaceOptions {
   hostConnector?: HostConnectorFactory | null;
   /** Overrides the SFTP local filesystem seam (tests). */
   sftpLocal?: SftpLocalFs;
+  /**
+   * Overrides installed NSH extension package loading (tests); `null` disables
+   * extension package activation (workspaces that only use host-registered
+   * modules).
+   */
+  nshExtensions?: NshExtensionsBackend | null;
 }
 
 /** The two scopes of the host library destination (design spec §6.2). */
@@ -533,6 +544,8 @@ export class TerminalWorkspace {
   private readonly workspaceId = `ws${++workspaceSeq}`;
   /** Host-owned plugin kernel (M4 feature 29); the built-in core owner is preloaded. */
   readonly plugins: PluginHost;
+  /** NSH extension package loader; null when disabled by workspace options. */
+  readonly nshExtensions: NshExtensionLoader | null;
   /** Declarative status-strip contributions read from the plugin registry. */
   readonly pluginStatusLeft = signal<PluginStatusItem[]>([]);
   readonly pluginStatusRight = signal<PluginStatusItem[]>([]);
@@ -628,6 +641,13 @@ export class TerminalWorkspace {
       requestBlockRerun: (request) => this.hostRequestBlockRerun(request),
     });
     this.plugins.syncOwners([{ id: "core", trusted: true }]);
+    this.nshExtensions =
+      options.nshExtensions === null
+        ? null
+        : new NshExtensionLoader(
+            this.plugins,
+            options.nshExtensions ?? DEFAULT_NSH_EXTENSIONS_BACKEND,
+          );
     this.unsubscribePluginUi = this.plugins.kernel.subscribe(() => {
       this.hydratePluginSettings();
       this.refreshPluginStatus();
@@ -4001,6 +4021,7 @@ export class TerminalWorkspace {
       this.unsubscribePluginSettings();
       this.unsubscribePluginSettings = null;
     }
+    this.nshExtensions?.dispose();
     this.plugins.dispose();
     this.inputGateKeys.clear();
   }
@@ -4252,6 +4273,20 @@ export class TerminalWorkspace {
   /** Waits for queued plugin-setting writes (tests and shutdown). */
   async flushPluginSettings(): Promise<void> {
     await this.pluginSettingsSaveTail;
+  }
+
+  /** Activates installed NSH extension packages once (idempotent). */
+  startNshExtensions(): Promise<void> {
+    if (this.disposed || this.nshExtensions === null) return Promise.resolve();
+    return this.nshExtensions.start().catch(() => {
+      if (this.disposed) return;
+      this.plugins.kernel.report(
+        "core",
+        "error",
+        "extension loading failed",
+        "ERR_KERNEL_ACTIVATE_FAILED",
+      );
+    });
   }
 
   /** Applies persisted values to owners that are already loaded. */

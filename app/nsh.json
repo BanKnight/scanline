@@ -45,5 +45,11 @@
     "scanline-native": {
       "path": "ext/scanline-native"
     }
+  },
+  "extensions": {
+    "api": "1.0",
+    "roots": [
+      "IXt+mOZ/0dwWw6EjQXTjUN+CqKMN/9PTD0v+s3O5N30="
+    ]
   }
 }

@@ -3,6 +3,15 @@
 > 项目变更 / 交付 / 规则进化的**唯一流水账**（倒序追加）。
 > 当前状态快照见 [STATUS.md](STATUS.md)；待办见 [gtd/next-actions.md](gtd/next-actions.md)；会话交接见 [handoff/current.md](handoff/current.md)。
 
+## 2027-01-01 — 🧩 特性 29（NSH Extensions 磁盘加载与共享 API 限制）
+
+- **NSH 扩展加载器（`app/kernel/nshExtensions.ts`）**：新增 `NshExtensionLoader`（`start()` 幂等、`statuses()`、`dispose()`）与默认可注入后端 `DEFAULT_NSH_EXTENSIONS_BACKEND`（`nsh/extensions` 的 `Extensions.list()`/`activate(api)`）；校验并去重 manifest id（`isValidOwnerId`）、仅加载 `running`/`trial`；跳过与既有宿主 owner（含 `core`）冲突的 id 并报 `ERR_KERNEL_CONFLICT`；按现有 owner 数计算容量（`KERNEL_LIMITS.maxOwners`）并报 `ERR_KERNEL_LIMIT`；`list()`/`activate()` 抛错、畸形条目与异常激活结果均被隔离、上报诊断并回滚本次新增 owner；成功 owner 保留、失败 owner 清理注册/组合/授权状态并从 kernel owner 集移除；`dispose()`（含 pending 激活）回滚本次新增 owner、撤销共享 API 集合并忽略迟到结果；`statuses()` 对 id/version/api/error 做控制字符剥离与长度截断；错误文本净化、不回显敏感内容。
+- **共享 API 限制（`app/kernel/hostApi.ts`）**：`createExtensionApi(..., boundOwner?, allowedOwners?)` 在 `allowedOwners` 模式下只允许已安装扩展 owner 调用，拒绝宿主/受信任 owner（防冒充 `core` 写 settings/注册贡献/调用命名空间）、拒绝 `{ replace: true }` 贡献替换、拒绝经共享 API 读取 `secret` 设置；新增 `PluginHost.apiForOwners(owners)` 返回共享受限 facade（集合实时读取，回滚/卸载/取消后立即撤权）；`PluginHost.api` 与 `apiFor(owner)` 语义不变。
+- **启动接线与清单（`app/terminal/workspace.ts`、`app/terminal/TerminalScreen.tsx`、`app/nsh.json`）**：`TerminalWorkspaceOptions.nshExtensions` 可注入后端（`null` 禁用），`startNshExtensions()` 启动一次且吞掉异常并报诊断，`dispose()` 先释放 loader；`TerminalScreen` 在 configure 后的 effect 中调用；`nsh.json` 增加 `"extensions": { "api": "1.0", "roots": ["IXt+…N30="] }`（当前为 dev-only 占位根公钥，私钥未入库；发布前必须替换为离线正式根密钥，已登记 GTD）。
+- **测试与验证**：新增 `app/kernel/NshExtensions.test.tsx` 8 项（正常激活/失败回滚与 owner 保留、list/activate 抛错隔离、owner 上限、共享 API 拒绝宿主 owner/替换/secret 读取、与宿主 owner 冲突跳过并保留宿主状态、pending 激活时 dispose 回滚与撤权、畸形元数据/错误净化、workspace 幂等启动）；全量门禁 `nsh check`/`nsh build`/`nsh test` 通过（**445 项：444 通过 + 0 失败 + 1 跳过**）；`docs/STATUS.md`、`docs/gtd/next-actions.md` 同步。
+- **reviewer 结论与加固**：security reviewer 返回 6 项发现，已修 #1 共享 API 未绑定（改为受限 facade + 拒绝 replace/secret 读取）、#2 宿主 owner 冲突会被回滚销毁（候选跳过 + 仅回滚本次新增 owner）、#5 pending dispose 残留与不撤权（dispose 回滚 + 实时集合）、#6 畸形结果/元数据净化与错误隔离；#3 同一批 NSH 包之间仍可互用 owner（NSH 单一共享 API 无包身份，属 ADR 0002 同 VM 信任模型已接受范围）与 #4 占位根公钥风险登记为限制/发布前事项；code reviewer 因 API `unexpected EOF` 中止，已人工复核加载状态机、回滚顺序与测试边界。
+- **限制**：NSH 单一共享 `api` 不携带包身份，无法为每个包绑定独立 owner（同批已安装包之间仍可冒名，宿主/受信任 owner、secret 读取与 replace 已封堵）；受 NSH 生命周期约束，加载的包未进入 `PluginHost.loaded`，暂不支持单独 uninstall/安全模式/包级 cleanup（后续管理 UI 批次）；`nsh test` 无启动器扩展（`Extensions.list()` 为空），磁盘包真实激活仅能由打包/启动器路径端到端验证，本批以注入后端测试 + `nsh check`/`nsh build` 清单校验为证据；`nsh.json` 根公钥为 dev-only 占位，发布前替换；仍无插件安装/启停/管理 UI（§3.4 待定案）。
+
 ## 2027-01-01 — 🔐 特性 29（settings 安全收紧：secret 类型与调用方 owner 绑定）
 
 - **调用方 owner 绑定（`app/kernel/hostApi.ts`、`app/kernel/manager.ts`）**：`createExtensionApi` 新增可选 `boundOwner`，每个带 owner 参数的 API 先校验调用方 owner（不匹配抛 `ERR_KERNEL_DENIED`），覆盖 commands/ui/events/settings/diagnostics/services/authorization 与全部业务命名空间；`PluginHost.apiFor(owner)` 校验 owner id 并返回绑定 facade；`ExtensionManager.start` 改用 `apiFor(id)` 激活模块，阻止模块跨 owner 写 settings、注册贡献或调用命名空间；共享 `host.api` 保留为宿主受信任表面。

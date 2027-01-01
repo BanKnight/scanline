@@ -188,12 +188,27 @@ export function createExtensionApi(
   authorization: AuthorizationKernel = new AuthorizationKernel(),
   namespaces: NamespaceHost = new NamespaceHost(authorization),
   boundOwner?: string,
+  allowedOwners?: ReadonlySet<string>,
 ): ExtensionApi {
   const requireOwnerMatch = (owner: string): void => {
     if (boundOwner !== undefined && owner !== boundOwner) {
       throw new KernelError(
         "ERR_KERNEL_DENIED",
         "extension api is bound to another owner",
+      );
+    }
+    if (allowedOwners !== undefined && !allowedOwners.has(owner)) {
+      throw new KernelError(
+        "ERR_KERNEL_DENIED",
+        "extension api is restricted to installed extension owners",
+      );
+    }
+  };
+  const requireReplaceAllowed = (options?: RegisterOptions): void => {
+    if (allowedOwners !== undefined && options?.replace === true) {
+      throw new KernelError(
+        "ERR_KERNEL_DENIED",
+        "shared extension api cannot replace existing contributions",
       );
     }
   };
@@ -206,6 +221,7 @@ export function createExtensionApi(
         options?: RegisterOptions,
       ): Disposer => {
         requireOwnerMatch(owner);
+        requireReplaceAllowed(options);
         return kernel.registerCommand(owner, def, options);
       },
     }),
@@ -217,6 +233,7 @@ export function createExtensionApi(
         options?: RegisterOptions,
       ): Disposer => {
         requireOwnerMatch(owner);
+        requireReplaceAllowed(options);
         return kernel.registerUi(owner, slot, contribution, options);
       },
     }),
@@ -229,6 +246,12 @@ export function createExtensionApi(
     settings: Object.freeze({
       get: (owner: string, key: string): string | undefined => {
         requireOwnerMatch(owner);
+        if (allowedOwners !== undefined && kernel.isSecretSetting(owner, key)) {
+          throw new KernelError(
+            "ERR_KERNEL_DENIED",
+            "secret settings are not readable through the shared extension api",
+          );
+        }
         return kernel.getSetting(owner, key);
       },
       set: (owner: string, key: string, value: string): void => {
@@ -245,6 +268,7 @@ export function createExtensionApi(
         options?: RegisterOptions,
       ): Disposer => {
         requireOwnerMatch(owner);
+        requireReplaceAllowed(options);
         return kernel.registerSetting(owner, def, options);
       },
     }),
@@ -492,6 +516,32 @@ export class PluginHost {
       this.authorization,
       this.namespaces,
       owner,
+    );
+  }
+
+  /**
+   * Returns the shared API surface handed to NSH extension packages, limited
+   * to the installed extension owner set. NSH passes one API object to every
+   * package without an owner id (ADR 0002 §1); this facade denies host/trusted
+   * owners, secret reads and contribution replacement. The set is read live,
+   * so removing an owner revokes access for pending callbacks.
+   */
+  apiForOwners(owners: ReadonlySet<string>): ExtensionApi {
+    for (const owner of owners) {
+      if (!isValidOwnerId(owner)) {
+        throw new KernelError(
+          "ERR_KERNEL_INVALID",
+          `invalid extension owner: ${String(owner)}`,
+        );
+      }
+    }
+    return createExtensionApi(
+      this.kernel,
+      this.composition,
+      this.authorization,
+      this.namespaces,
+      undefined,
+      owners,
     );
   }
 
