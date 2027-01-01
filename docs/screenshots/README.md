@@ -2,7 +2,7 @@
 
 本目录始终保存最新版本的真实渲染截图。UI 改动后必须刷新、查看并随改动同步（约定见 `AGENTS.md`「关键约定」）。
 
-> 采集环境：Linux 无头 GTK 开发宿主（`xvfb-run` + `nsh test --target linux --headless`，32 张）与 Chromium Web 目标（`chrome-headless-shell`，`current-web.png` 1 张；Web 图最后刷新 2026-12-30），GTK 图最后刷新 2027-01-01（共 32 张；本目录共 33 张；终端面默认带 CRT 扫描线叠层 `scanlines`，特性 23；左侧为 48px 活动栏）。
+> 采集环境：Linux 无头 GTK 开发宿主（`xvfb-run` + `nsh test --target linux --headless`，35 张）与 Chromium Web 目标（`chrome-headless-shell`，`current-web.png` 1 张；Web 图最后刷新 2026-12-30），GTK 图最后刷新 2027-01-01（共 35 张；本目录共 36 张；终端面默认带 CRT 扫描线叠层 `scanlines`，特性 23；左侧为 48px 活动栏）。
 > 截图只证明 Linux GTK 开发宿主与 Chromium Web 目标的渲染，不能替代 Windows 真机验收（见 `docs/gtd/waiting.md`）。
 > 采集脚本会先在终端执行清洁命令（`PS1='scanline$ '`、清空 `PROMPT_COMMAND`、OSC 标题设为 `Scanline`、`clear`），
 > 因此仓库里的截图不含构建机的用户名/主机名提示符或窗口标题。
@@ -41,9 +41,12 @@
 | `current-import-key.png` | 默认桌面尺寸，light，en-US；导入密钥文件 push 页（`Keys › Import key`）：明文提示卡、已选私钥 `id_import` 与 Ed25519 + SHA-256 指纹、`Choose another…`、Key details 卡（可编辑名称 `id_import` + 公钥）、底部 Import key；采集经 `app.onPick` 注入运行时生成的测试 ed25519 私钥，仓库不含私钥 |
 | `current-tunnel.png` | 默认桌面尺寸，light，en-US；隧道会话（`TunnelApp.tsx`）：标签条含隧道图标 `bastion` 标签，横幅 `Tunnel established` / `via bastion` / `up 1s` / `↑ 120 MB · ↓ 340 MB` / New rule / Disconnect tunnel，规则表 3 条（`web-local` Local L、`db-remote` Remote R、`socks` Dynamic SOCKS5，路径与 Active chip、暂停/菜单操作），底部 `Recent events` 日志，状态条 `bastion Tunnel 3 rules · all active` + `SOCKS5:1080`；采集使用确定性 fake `HostConnector` |
 | `current-tunnel-form.png` | 默认桌面尺寸，light，en-US；新建隧道规则浮层（`TunnelApp.tsx`）：`w-[480px]` 卡片 + `term` 0.45 遮罩，`tunnel` 图标 + `New tunnel rule`，Rule name / Type 分段（Local L 选中）/ Listen host+port / Target host+port / Saved to 分段（This host 选中），提示文案与 Cancel / Save rule；采集使用确定性 fake `HostConnector` |
+| `current-sftp.png` | 默认桌面尺寸，light，en-US；SFTP 单栏会话（`SftpApp.tsx`）：`prod` 标签（folder 图标）、路径条 `deploy@prod:/srv/app` + `1 selected in this folder` + `Connected · SFTP` + `Dual pane` / Upload / Download，文件表 `logs`/`src`/`app.py`/`dist.tar.gz`（选中，18.4 MB）/`docker-compose.yml` 与大小/修改时间/权限列，底部传输队列 2 行（`app.py ← /srv/app/app.py` Done（reveal/remove）、`dist.tar.gz → /srv/app` 45% 进行中（pause/cancel））与 Pause all / Clear finished，状态条 `deploy@prod SFTP Latency 1ms` / `Transfers 2`；采集使用确定性 fake `HostConnector` 与内存本地文件系统 |
+| `current-sftp-dual.png` | 默认桌面尺寸，light，en-US；SFTP 双栏（`SftpApp.tsx`）：路径条 `Dual pane · Local ⇄ Remote` + `Connected · SFTP` + `Single pane`，左本地栏 `Local · /home/deploy/dev/pkg`（`charts`/`app.py`/`dist.tar.gz` 选中/`release-notes.md`）与 `Choose local folder`，中缝 `Transfer to remote` / `Transfer to local`，右远端栏 `Remote · deploy@prod:/srv/app`；队列与状态条 `deploy@prod SFTP · Dual pane Latency 1ms` / `Transfers 2`；采集使用确定性 fake `HostConnector` |
+| `current-sftp-conflict.png` | 默认桌面尺寸，light，en-US；SFTP 同名冲突浮层（`SftpApp.tsx`）：`w-[440px]` 卡片 + `term` 0.45 遮罩，warning 图标 + `A file with this name already exists`，描述 `dist.tar.gz already exists. Choose how to continue.` 与目标路径 `/srv/app/dist.tar.gz`，Replace / Keep both / Skip（仅剩一个待处理冲突，故无 `Apply to all remaining conflicts` 行；多个排队冲突时才出现）；背景为双栏与 3 行传输队列（Done 下载行 reveal/remove、Done 上传行仅 remove、Queued 上传行 pause/cancel），状态条 `Transfers 3`；采集使用确定性 fake `HostConnector` |
 | `current-web.png` | Web 目标（Chromium headless shell，1240×710 内容区）：桌面活动栏与终端网格正常渲染，本地 PTY 降级为状态条 `Failed · Local terminals are not available in the browser yet; remote sessions arrive in a later milestone.`；无窗口控制按钮 |
 
-> **采集说明（2027-01-01）**：隧道两张（`current-tunnel.png`、`current-tunnel-form.png`）由 `.visual/TunnelApp.tsx` 经确定性 fake `HostConnector` 触发真实隧道连接流程采集（含密码凭据输入，不含真实凭据；移动端隧道布局由 `terminal/TunnelUi.test.tsx` 的 Android headless 用例覆盖，GTK `--target linux` 无法切换 android 平台故无移动端截图）。
+> **采集说明（2027-01-01）**：隧道两张（`current-tunnel.png`、`current-tunnel-form.png`）由 `.visual/TunnelApp.tsx` 经确定性 fake `HostConnector` 触发真实隧道连接流程采集（含密码凭据输入，不含真实凭据；移动端隧道布局由 `terminal/TunnelUi.test.tsx` 的 Android headless 用例覆盖，GTK `--target linux` 无法切换 android 平台故无移动端截图）。SFTP 三张（`current-sftp.png`、`current-sftp-dual.png`、`current-sftp-conflict.png`）由 `.visual/SftpApp.tsx` 经确定性 fake `HostConnector`（初始目录 `/srv/app`，上传在 45% 处短暂停留以展示进行中队列行）与内存本地文件系统采集（不含真实凭据或本地文件；Android SFTP 布局由 `terminal/SftpUi.test.tsx` 的 Android headless 用例覆盖，无移动端截图）。
 > **采集说明（2026-12-31）**：主机库/密钥库 8 张由 `HostsApp.tsx` 确定性种子数据与 fake `SshSource`/`agentKeySource` 采集（不含真实 `~/.ssh` 内容或密钥）；`current-host-import.png` / `current-identity.png` 由 `.visual/Capture.test.tsx` 的 `refreshes docs/screenshots/current-host-import.png and current-identity.png` 用例采集，`current-import-key.png` 由 `refreshes docs/screenshots/current-import-key.png` 经 `app.onPick` 注入运行时测试密钥采集。主机密钥/凭据浮层两张（`current-host-credential.png`、`current-host-key.png`）由 `.visual/HostOverlayApp.tsx` 经确定性 fake `HostConnector` 触发真实连接流程采集。GTK 截图此前的链接失败/rustc ICE 根因为瞬时 page cache 污染（磁盘 rlib 未损坏），通过只读 `POSIX_FADV_DONTNEED` 驱逐页缓存并清理项目 incremental 后恢复，无需重建共享缓存。
 
 ## 刷新
@@ -57,7 +60,7 @@ xvfb-run -a -s "-screen 0 1440x900x24 -extension GLX" \
   nsh test .visual/Capture.test.tsx --target linux --headless
 ```
 
-运行后三十二张 GTK 图覆盖写入本目录（单张用例可追加 `--filter "<名称>"`）。请先确认 `nsh check && nsh build && nsh test` 通过，再刷新并打开截图核对。
+运行后三十五张 GTK 图覆盖写入本目录（单张用例可追加 `--filter "<名称>"`）。请先确认 `nsh check && nsh build && nsh test` 通过，再刷新并打开截图核对。
 
 Web 目标截图（`current-web.png`）由 `.visual/WebCapture.test.tsx` 生成：
 

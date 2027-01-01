@@ -793,3 +793,85 @@ test(
   },
   180_000,
 );
+
+test(
+  "refreshes docs/screenshots/current-sftp.png, current-sftp-dual.png and current-sftp-conflict.png",
+  async () => {
+    const app = await open("./SftpApp.tsx", {
+      width: 1240,
+      height: 710,
+      colorScheme: "light",
+      locale: "en-US",
+      localeSettings: { languages: ["en-US"] },
+    });
+    await app.waitUntil(() => app.texts().includes("Running"), { timeout: 15000 });
+    await cleanPrompt(app);
+    await app.press("id:rail-hosts");
+    await app.waitUntil(() => app.shows("id:host-row-h-deploy"), {
+      timeout: 5000,
+    });
+    await app.press("id:host-connect-menu-h-deploy");
+    await app.waitUntil(() => app.shows("id:host-connect-sftp-h-deploy"), {
+      timeout: 5000,
+    });
+    await app.press("id:host-connect-sftp-h-deploy");
+    await app.waitUntil(() => app.shows("id:host-credential-card"), {
+      timeout: 5000,
+    });
+    await app.type("id:host-credential-input", "s3cret");
+    await app.press("id:host-credential-submit");
+    await app.waitUntil(() => app.shows("id:sftp-remote-row-dist.tar.gz"), {
+      timeout: 8000,
+    });
+    expect(app.texts("id:sftp-remote-label").join("")).toBe(
+      "deploy@prod:/srv/app",
+    );
+    // A finished download row.
+    await app.press("id:sftp-remote-row-app.py");
+    await app.press("id:sftp-download");
+    await app.waitUntil(
+      () => app.texts("id:sftp-queue").join("\n").includes("Done"),
+      { timeout: 8000 },
+    );
+    // Select dist.tar.gz, upload the local copy, answer the conflict with
+    // Replace: the upload then holds at 45% so the live queue row is visible.
+    await app.press("id:sftp-remote-row-dist.tar.gz");
+    app.onPick(() => [
+      { name: "dist.tar.gz", data: new Uint8Array(19_293_542) },
+    ]);
+    await app.press("id:sftp-upload");
+    await app.waitUntil(() => app.shows("id:sftp-conflict-card"), {
+      timeout: 8000,
+    });
+    await app.press("id:sftp-conflict-replace");
+    await app.waitUntil(
+      () => app.texts("id:sftp-queue").join("\n").includes("45%"),
+      { timeout: 20000 },
+    );
+    await app.wait(250);
+    await app.screenshot("../docs/screenshots/current-sftp.png");
+    // Dual pane: select the local dist.tar.gz, capture while the upload holds.
+    await app.press("id:sftp-toggle-dual");
+    await app.waitUntil(() => app.shows("id:sftp-dual-body"), { timeout: 5000 });
+    await app.waitUntil(() => app.shows("id:sftp-local-row-dist.tar.gz"), {
+      timeout: 5000,
+    });
+    await app.press("id:sftp-local-row-dist.tar.gz");
+    await app.waitUntil(
+      () => app.accessibility("id:sftp-transfer-upload")?.disabled === false,
+      { timeout: 5000 },
+    );
+    await app.wait(250);
+    await app.screenshot("../docs/screenshots/current-sftp-dual.png");
+    // Upload the selected local file into /srv/app: the name exists, so once
+    // the held upload finishes the conflict card opens.
+    await app.press("id:sftp-transfer-upload");
+    await app.waitUntil(() => app.shows("id:sftp-conflict-card"), {
+      timeout: 30000,
+    });
+    await app.wait(250);
+    await app.screenshot("../docs/screenshots/current-sftp-conflict.png");
+    await app.press("id:sftp-conflict-skip");
+  },
+  240_000,
+);

@@ -638,9 +638,12 @@ request still passes the feature-20 trust gate. The surfaces follow the design a
 | Tunnel session panel (feature 26 D) | Tunnel tab mounts in place (banner with status chip, `via <host>`, `up <duration>`, traffic, New rule / Disconnect; desktop rule table and 172px Recent events log; compact rule-card stack); rule rows swap state chip (`Starting`/`Active`/`Paused`/`Stopped`/`Failed`), path, bind/actual port, inline error and stats in place on each 1s tick and action; pause/resume disables its button while busy; delete opens an inline confirm bar (Cancel / Delete); compact cards expand in place on tap to show the up/down traffic detail; disconnecting swaps the chip to `Tunnel disconnected`, mounts the disconnected note with Close tunnel tab and disables New rule/Disconnect/pause; rule menus use the `Menu` popup transition; banner/table/log buttons share `Button`/`IconButton` transitions | instant (`If`/`Each`) bindings keyed by rule id; `Menu` popup transition; button hover/press/focus via `Button` (`duration-[120ms]`, `motion-reduce:transition-none`; status dot/chip `transition-colors duration-[120ms]`); status bar tunnel segment (`status-tunnel`) is a static `role="status"` reading (live region), dot `transition-colors duration-[120ms]` |
 | Tunnel rule form open / close | Root-level global overlay (`TerminalScreen`) mounts over the whole window: card `w-[480px]` (full width compact, scrollable inside) at top offset 110px, header with close `IconButton`, name/kind (`Segmented` Local L / Remote R / Dynamic SOCKS5 with SOCKS unauth note), listen host/port, target host/port (hidden for Dynamic), scope (`Segmented` This host / Global library), inline error (`role="alert"` live region) / wildcard warning block, Cancel / Save rule; wildcard listen addresses need a second confirming press (`Save on all interfaces`, danger); Enter in a field submits; Esc, scrim click or Cancel closes (blocked while saving) | instant (`If` mount/unmount); scrim `token("term")` at 0.45; `zIndex: 22`; inputs/segmented/buttons share `Button` transitions; `motion-reduce:transition-none` |
 | Session type menu (tabs + compact drawer) | The desktop tab-bar chevron after `+` opens the `Menu` list (new terminal, new SFTP, tunnel disabled with hint, new remote desktop, new agent pane; entries follow host services); on mobile the same type entries live in the `⋯` sessions drawer with the tunnel hint directly under the disabled tunnel item; selecting opens the tab/placeholder in place; the tunnel menu entry is disabled with a hint pointing to the host library's Open tunnel menu | `Menu` popup transition; instant (`If`/`Each`) bindings; `Menu` item hover/active `transition-colors duration-[120ms]`; `motion-reduce:transition-none` |
-| SFTP / RDP honest placeholders | Placeholder panel mounts in place in the tab (folder/monitor icon tile, title, description, Close on keyboard/desktop); app bar/title bar swaps to `Files (SFTP)` / `Remote desktop`; status bar shows the placeholder identity instead of a terminal state/size; Close removes the tab and returns to the previous panel; on compact the `⋯` drawer carries the close item | instant (`If` mount/unmount); close button shares `Button`/`IconButton` transitions; reduced motion unaffected |
-| Host connect options menu | The host row/edit overflow menu opens as a `Menu` popup (`Connect terminal`, `Open tunnel`, SFTP/RDP disabled with honest labels, tunnel disabled with a hint when the saved host lacks the tunnel service); choosing Open tunnel pushes the credential overlay when needed and opens the tunnel tab | `Menu` popup transition; item hover/active `transition-colors duration-[120ms]`; disabled items 40% opacity; `motion-reduce:transition-none` |
-| Mobile tunnel app bar / cards | Android app bar keeps the title (`<host>`), trailing `+` new-rule and `⋯` tunnel menu (sessions list, Disconnect, Close tunnel tab); compact tunnel body shows rule cards with `↑/↓` traffic, expandable traffic detail and pause/resume/menu; new-rule form takes the compact card width and scrolls inside the card; SFTP/RDP placeholders show a `⋯` sessions drawer (session rows, new session items, close item) | instant (`If`/`Each`) bindings; `IconButton`/`Menu` transitions (`duration-[120ms]`, `motion-reduce:transition-none`); compact touch targets `min-h-[44px]` | 
+| RDP honest placeholder | RDP placeholder panel mounts in place in the tab (monitor icon tile, title, description, Close on keyboard/desktop); app bar/title bar swaps to `Remote desktop`; status bar shows the placeholder identity instead of a terminal state/size; Close removes the tab and returns to the previous panel; on compact the `⋯` drawer carries the close item | instant (`If` mount/unmount); close button shares `Button`/`IconButton` transitions; reduced motion unaffected |
+| Host connect options menu | The host row/edit overflow menu opens as a `Menu` popup (`Connect terminal`, `Open tunnel`, `Open SFTP` enabled when the saved host has the sftp service and disabled with a hint otherwise, RDP disabled with an honest label, tunnel disabled with a hint when the saved host lacks the tunnel service); choosing Open tunnel / Open SFTP pushes the credential overlay when needed and opens the tunnel / SFTP tab | `Menu` popup transition; item hover/active `transition-colors duration-[120ms]`; disabled items 40% opacity; `motion-reduce:transition-none` |
+| Mobile tunnel app bar / cards | Android app bar keeps the title (`<host>`), trailing `+` new-rule and `⋯` tunnel menu (sessions list, Disconnect, Close tunnel tab); compact tunnel body shows rule cards with `↑/↓` traffic, expandable traffic detail and pause/resume/menu; new-rule form takes the compact card width and scrolls inside the card; RDP placeholder shows a `⋯` sessions drawer (session rows, new session items, close item) | instant (`If`/`Each`) bindings; `IconButton`/`Menu` transitions (`duration-[120ms]`, `motion-reduce:transition-none`); compact touch targets `min-h-[44px]` | 
+| SFTP session panel (feature 26 D, v1.0) | SFTP tab mounts in place: single-pane desktop is a 40px path bar (up button, `user@host:/path` mono label, chevron, selected count, Connected chip, `Dual pane` toggle, Upload / Download) over a 34px-header file table (Name / Size / Modified / Permissions, 34px rows with folder/doc/sync icons) and the 162px transfer queue; row hover/selection crossfades (`bg-tint`), selected count and Download enabled state update in place; entering a folder / downloading on double press swaps the listing in place with the path label; the optional dual-pane layout swaps the body for local (`bg-card`) + 130px middle transfer column (`Transfer to remote`/`Transfer to local`, enabled by selection) + remote (`bg-term`) panes, with the path bar reduced to the `Dual pane · Local ⇄ Remote` state label, chip and `Single pane` toggle; queue rows (30px) update progress bars and state text in place on every chunk (primary upload / success download / danger error fill, done success fill), Pause all/Resume all and Clear finished mount/unmount with live/finished rows, per-row pause/resume/retry/reveal/remove buttons swap by state, each row carries an accessible `Transfer <name>: <state>` label; errors mount as inline `role="alert"` danger lines; disconnected status swaps the chip to Disconnected, mounts the note strip with Close session and disables Upload/Download; no-session SFTP tab shows the connect guide (icon tile, title, description, Open host library) | instant (`If`/`Each`) bindings keyed by entry name / transfer id; row, remote dual-pane row hover, and status chip `transition-colors duration-[120ms]`, buttons via `Button`/`IconButton` (`duration-[120ms]`, `motion-reduce:transition-none`); queue progress width is a direct binding (no CSS transition) |
+| SFTP conflict dialog | Root-level global overlay (`TerminalScreen`) mounts over the whole window when a same-name target exists: card `w-[440px]` (full width compact) with warning icon + title, description with the file name, mono destination line, Replace (danger) / Keep both (primary) / Skip (secondary) and, only when more than one queued transfer remains, an `Apply to all remaining conflicts` footer row (outline buttons with distinct accessible labels); Esc, scrim press or close IconButton skips; choosing resolves the transfer and unmounts the dialog in place; buttons disable while busy | instant (`If` mount/unmount); scrim `token("term")` at 0.45; `zIndex: 22`; shadow deviation `0 24px 64px rgba(0, 0, 0, 0.5)` as other overlays; buttons share `Button` transitions; `motion-reduce:transition-none` |
+| Mobile SFTP session | Android app bar keeps the host title with trailing upload IconButton and `⋯` menu (Disconnect, Close session, sessions list); body is the path bar (up, `user@host:/path`, Connected chip) over a single-column list of tap rows (44px-min pressable rows: icon, name, folder/file meta with time/size, 16px icons; tap a folder enters it, tap a file selects and opens the meta detail row with size/time/permissions, long press toggles multi-selection); the selection action bar mounts in place with count and Download / Clear selection; bottom 42px queue bar shows the live row (icon, name, progress bar, state text/percent, pause/resume/cancel or retry/remove) or the idle queue title, and its chevron expands the full queue sheet (max 220px) in place; the round 44px upload FAB sits above the queue bar while connected and the queue sheet is closed; disconnected note strip with Close session | instant (`If`/`Each`) bindings; row `active:bg-tint` + `transition-colors duration-[120ms]`, bars/buttons via `Button`/`IconButton`; queue bar expand/collapse swaps the sheet in place (no height animation); touch targets `min-h-[44px]`; `motion-reduce:transition-none` |
 
 Verification: inspect the running shell in light and dark (plus amber/ice screenshots) with scanlines on and off, hover/press/focus
 controls, resize the window (regular and compact), switch locale (`zh-CN`), open/close/switch tabs, split
@@ -664,6 +667,22 @@ and expands to the full up/down detail; compact banner/event-header typography i
 the prototype (event header 12 vs 11); the placeholder panels carry no per-host note; no Android
 screenshot is generated by the Linux GTK capture pass (`--target linux` cannot switch to android), so
 the compact tunnel/app-bar/placeholder states are covered by `TunnelUi.test.tsx` under Android headless.
+Feature 26 D SFTP deviations recorded on 2027-01-01: the single-pane desktop path bar keeps the
+prototype's order (up, `user@host:/path`, chevron, selected count, Connected chip, Dual pane toggle,
+Upload, Download); the file table renders `—` for folder sizes and sorts folders first then names
+(prototype order is static seed order); the conflict dialog has no prototype and follows the approval /
+tunnel overlay language (`w-[440px]`, `term` 0.45 scrim, `0 24px 64px rgba(0, 0, 0, 0.5)` shadow as the
+other overlays), shows the file name in the description and the full destination only once in the mono
+line, and shows the apply-to-all footer only when more than one queued transfer remains; the
+dual-pane layout is desktop-only (`terminal.dual_pane` in `scanline.toml`); mobile renders the
+prototype's 44px round upload FAB above the queue bar (hidden while the queue sheet is open); drag-and-
+drop file transfer (prototype pin 1) is not implemented in this slice; double-pressing a file downloads
+it instead of an in-app viewer (the prototype's "view" action); on mobile the up button pops one
+directory instead of the prototype's per-segment path backtracking, and the file row meta shows
+size/time while permissions live in the expansion detail row; the mobile queue sheet has no animation
+(`If` mount/unmount); GTK capture covers the single, dual and conflict states only
+(`current-sftp.png`, `current-sftp-dual.png`, `current-sftp-conflict.png`); the Android SFTP
+app bar/list/selection/queue/FAB states are covered by `SftpUi.test.tsx` (no Android PNG).
 
 ## Finishing checklist
 
@@ -673,7 +692,8 @@ the compact tunnel/app-bar/placeholder states are covered by `TunnelUi.test.tsx`
   `r-seg`, approval card `r-btn` (14), approval command/impact boxes `r-seg`, trust push header Back
   `r-seg`, guide strip/editor/rule rows `r-input`, hit chips `r-chip`, block detail command/output boxes
   `r-input`, toast `r-input`, tunnel chip `r-chip`, tunnel rule-card/empty card/events card `r-card`,
-  tunnel new-rule overlay card `r-btn` (14), tunnel form inputs `r-input`.
+  tunnel new-rule overlay card `r-btn` (14), tunnel form inputs `r-input`; SFTP path-bar chip `r-chip`,
+  dual panes `r-input`, conflict card `r-btn` (14), conflict scrim `term` 0.45.
 - Typography: caption-bar name 12/600 `ink-2`; subtitle 12 `ink-2`; status text 12 `ink-2`; tab label
   `text-caption`, tab ordinal/mirror `text-micro`; search field `text-caption`, count `text-caption` 600
   `ink-3` tabular, preview `text-micro` mono `ink-2`, line label `text-micro` `ink-3`, invalid
@@ -691,7 +711,11 @@ the compact tunnel/app-bar/placeholder states are covered by `TunnelUi.test.tsx`
   `text-caption` (`ink-2`/`ink-1` mono for path), rule table header `text-micro` 600 uppercase `ink-3`,
   row name `text-caption` 500 `ink-1`, events log `text-caption` mono `term-ink-2` with time `ink-3`;
   tunnel rule form title `text-body` 600 `ink-title`, field labels `text-caption` 500 `ink-2`, error
-  `text-caption` `danger-text`; terminal mono 13/18.
+  `text-caption` `danger-text`; SFTP path label `text-caption` mono `ink-2`, table header `text-micro`
+  `ink-3`, row name `text-footnote` `ink-1`, size mono `text-caption` `ink-2` tabular, time/permissions
+  `text-caption` `ink-3` (permissions mono), queue title `text-caption` 600 `ink-2`, row label
+  `text-caption` `ink-1`, state mono `text-caption` `ink-2`, conflict title `text-subhead` 600 `ink-1`,
+  description `text-caption` `ink-2`, destination mono `text-caption` `ink-3`; terminal mono 13/18.
 - Spacing: caption bar 36 high with 12pt left + native inset, 4pt right + native inset; tab strip 38 high
   with 8pt horizontal padding and 4pt gaps; tab 27 high with 11pt horizontal padding; split handle 3×38
   thumb; status bar 28 high with 12pt padding; search overlay `p-2` (8) with 8pt row gaps/6pt preview gap,
@@ -707,7 +731,11 @@ the compact tunnel/app-bar/placeholder states are covered by `TunnelUi.test.tsx`
   `px-3.5 py-2.5`; block detail body `px-4 pb-4`; toast `bottom-3 right-3 px-3 py-2`; terminal surface
   12pt x / 8pt y; gaps 8/12; tunnel overlay `pt-[110px] px-3` (compact `pt-[72px] pb-3`), card `p-[18px]`
   gap 14, rule cards `p-3` gap 2, banner `px-3 py-2`, rule table header `px-3 py-2`, form inputs `size="md"`
-  (compact `lg` 44pt), segmented `touch` 44pt on compact.
+  (compact `lg` 44pt), segmented `touch` 44pt on compact; SFTP path bar 40 high `px-3.5 gap-2.5`, table
+  header 34 high, rows 34 high `px-3.5`, dual local/remote rows 32 high `px-3` (remote pane header
+  `px-3 py-2`), middle transfer column 130 wide `gap-1.5`, queue 162 high with `px-3.5 py-2` header and
+  30px rows, conflict overlay `pt-[110px] px-3` (compact `pt-[72px] pb-3`), card `w-[440px]` with
+  `px-4 py-3` header, mobile queue bar 42 high, mobile queue sheet `max-h-[220px]`.
 - Alignment: caption bar row centered; tab bar tabs + `+` + grow + blocks toggle + menu; status bar
   space-between; search overlay right-anchored in the pane's top-right (compact spans `left-3`–`right-3`);
   block drawer right-anchored over the pane (compact spans `left-3`–`right-3`), card header title grows
@@ -761,8 +789,13 @@ the compact tunnel/app-bar/placeholder states are covered by `TunnelUi.test.tsx`
   failed with inline error, traffic tick and per-rule stats, pause/resume, rule menu copy ssh/delete,
   events log, new-rule form validation (name/bind port/conflict) and Local/Remote/Dynamic + host/global
   scopes, disconnected note and close, session-type menu entries with service flags and tunnel hint,
-  SFTP/RDP honest placeholders (close returns to the previous tab), Host Connect as… menu entries and
-  disabled hints, Android tunnel app bar/cards/menu and sessions drawer type entries.
+  RDP honest placeholder (close returns to the previous tab), Host Connect as… menu entries and
+  disabled hints, Android tunnel app bar/cards/menu and sessions drawer type entries; SFTP panel
+  connected/disconnected/no-session guide, file table selection and double-press navigation, single vs
+  dual pane toggle persisting `dual_pane`, local pane choose folder, upload/download with conflict
+  replace/keep-both/skip and apply-to-all, queue rows queued/active/paused/done/error/cancelled with
+  pause/resume/retry/reveal/remove, pause-all/resume-all/clear-finished, folder download expansion,
+  inline errors, Android SFTP app bar/list/selection bar/queue bar/expanded queue sheet and FAB.
 - Motion: every line of the inventory above checked in the running app (see changelog for evidence).
 
 ## Command blocks adapter (M2, data layer only)
