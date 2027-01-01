@@ -186,6 +186,54 @@ test("a host module cannot take over an owner id already owned by NSH", async ()
   control.dispose();
 });
 
+test("unified control installs packages through the NSH loader and notifies", async () => {
+  const host = new PluginHost();
+  host.syncOwners([{ id: "core", trusted: true }]);
+  const INSTALLED = "com.example.installed";
+  let listed: NshExtensionInfo[] = [];
+  let changes = 0;
+  const loader = new NshExtensionLoader(host, {
+    list: () => listed,
+    activate: async () => [],
+    install: async () => {
+      listed = [info(INSTALLED)];
+      return { id: INSTALLED, ok: true };
+    },
+  });
+  const control = new ExtensionControl({
+    host,
+    loader,
+    onChange: () => {
+      changes += 1;
+    },
+  });
+  await loader.start();
+  expect(changes).toBe(0);
+  const installed = await control.install(new Uint8Array([1, 2, 3]));
+  expect(installed).toEqual({ id: INSTALLED, ok: true });
+  expect(changes).toBe(1);
+  expect(control.status(INSTALLED)?.source).toBe("nsh");
+  expect(control.status(INSTALLED)?.state).toBe("activated");
+  expect(host.kernel.hasOwner(INSTALLED)).toBe(true);
+
+  await control.setSafeMode(true);
+  const refused = await control.install(new Uint8Array([4]));
+  expect(refused.ok).toBe(false);
+  expect(refused.id).toBe("");
+  expect(refused.error).toContain("safe mode");
+  expect(changes).toBe(3);
+  control.dispose();
+
+  const noLoader = new ExtensionControl({ host: new PluginHost() });
+  const unavailable = await noLoader.install(new Uint8Array([1]));
+  expect(unavailable).toEqual({
+    id: "",
+    ok: false,
+    error: "NSH extension loading is not available",
+  });
+  noLoader.dispose();
+});
+
 test("workspace exposes the unified control over its shared plugin host", async () => {
   const workspace = new TerminalWorkspace({
     trustPersistence: null,

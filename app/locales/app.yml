@@ -2612,8 +2612,76 @@ settings.aiInvalid:
   zh-CN: "AI 设置校验失败：%{error}"
 
 settings.pluginGuide:
-  en: "Plugins extend Scanline through the signed extension API. Host modules can be enabled, disabled, or reloaded here; NSH packages activate only at startup, so re-enabling or reloading one requires restarting Scanline. Safe mode blocks untrusted plugins. Installing signed packages isn't available in this build. Plugin settings are saved to scanline.toml under [plugin_settings] and restored on launch; text values are plain text, so use secret settings (memory only) for credentials."
-  zh-CN: "插件通过签名扩展 API 扩展 Scanline。宿主模块可在此启用、禁用或重新加载；NSH 包仅在启动时激活，因此重新启用或重新加载需要重启 Scanline。安全模式会阻止未受信任的插件。当前版本不支持安装签名包。插件设置会保存到 scanline.toml 的 [plugin_settings] 并在启动时恢复；文本设置以明文保存，凭据请使用 secret 设置（仅保存在内存中）。"
+  en: "Plugins extend Scanline through the signed extension API. Host modules can be enabled, disabled, or reloaded here; NSH packages activate only at startup, so re-enabling or reloading one requires restarting Scanline. Install signed .nshpkg packages below (installing a package with an existing id upgrades it) and uninstall NSH packages from their rows. Safe mode blocks untrusted plugins and package installation. Plugin settings are saved to scanline.toml under [plugin_settings] and restored on launch; text values are plain text, so use secret settings (memory only) for credentials."
+  zh-CN: "插件通过签名扩展 API 扩展 Scanline。宿主模块可在此启用、禁用或重新加载；NSH 包仅在启动时激活，因此重新启用或重新加载需要重启 Scanline。可在下方安装已签名的 .nshpkg 包（安装相同 id 的包会升级现有包），并在 NSH 包行中卸载。安全模式会阻止未受信任的插件与安装包。插件设置会保存到 scanline.toml 的 [plugin_settings] 并在启动时恢复；文本设置以明文保存，凭据请使用 secret 设置（仅保存在内存中）。"
+
+settings.pluginInstall:
+  en: Plugin package
+  zh-CN: 插件包
+
+settings.pluginInstallHint:
+  en: Choose a signed .nshpkg package.
+  zh-CN: 选择已签名的 .nshpkg 包。
+
+settings.pluginInstallSafeModeHint:
+  en: Safe mode blocks package installation; turn it off first.
+  zh-CN: 安全模式会阻止安装包；请先关闭安全模式。
+
+settings.pluginInstallAction:
+  en: Install package…
+  zh-CN: 安装包…
+
+settings.pluginPackageFilter:
+  en: NSH extension package
+  zh-CN: NSH 扩展包
+
+settings.pluginInstallDone:
+  en: "Installed %{id}."
+  zh-CN: "已安装 %{id}。"
+
+settings.pluginInstallUpdated:
+  en: "Updated %{id}."
+  zh-CN: "已更新 %{id}。"
+
+settings.pluginInstallFailed:
+  en: Could not install the package.
+  zh-CN: 无法安装该包。
+
+settings.pluginInstallTooLarge:
+  en: "The selected file is too large (limit %{max} MiB)."
+  zh-CN: "所选文件过大（上限 %{max} MiB）。"
+
+settings.pluginInstallUnreadable:
+  en: The selected file could not be read.
+  zh-CN: 无法读取所选文件。
+
+settings.pluginUninstall:
+  en: Uninstall
+  zh-CN: 卸载
+
+settings.pluginUninstallLabel:
+  en: "Uninstall %{id}"
+  zh-CN: "卸载 %{id}"
+
+settings.pluginUninstallConfirm:
+  en: "Uninstall \"%{id}\"? This removes the package and its contributions; this cannot be undone."
+  zh-CN: "卸载“%{id}”？此操作会移除该包及其贡献，且无法撤销。"
+
+settings.pluginCancel:
+  en: Cancel
+  zh-CN: 取消
+
+settings.pluginCancelLabel:
+  en: "Cancel uninstalling %{id}"
+  zh-CN: "取消卸载 %{id}"
+
+settings.pluginUninstallDone:
+  en: "Uninstalled %{id}."
+  zh-CN: "已卸载 %{id}。"
+
+settings.pluginRemoveFailed:
+  en: The package could not be uninstalled.
+  zh-CN: 无法卸载该包。
 
 settings.pluginSafeMode:
   en: Safe mode

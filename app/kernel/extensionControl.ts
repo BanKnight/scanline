@@ -6,7 +6,8 @@
  * facade presents one status list and one safe-mode switch over both sources
  * so host views never need to know which loader owns a given id.
  *
- * Enable/disable/reload/remove route to the owning source. NSH packages are
+ * Enable/disable/reload/remove route to the owning source; signed packages
+ * install/upgrade through the NSH loader (`install`). NSH packages are
  * imported and activated once at startup, so re-enabling or reloading an
  * NSH package after activation returns `false` and leaves it blocked until a
  * restart; the loader reports the restart diagnostic itself.
@@ -15,6 +16,7 @@
 import type { PluginHost } from "./hostApi";
 import type { ExtensionManager, ExtensionState } from "./manager";
 import type {
+  NshExtensionInstallResult,
   NshExtensionLoader,
   NshExtensionRecordState,
 } from "./nshExtensions";
@@ -184,6 +186,28 @@ export class ExtensionControl {
         return await this.loader.reload(id);
       }
       return false;
+    } finally {
+      this.notify();
+    }
+  }
+
+  /**
+   * Installs or upgrades a signed NSH package from bytes or a staged id.
+   * Resolves with the loader's `{id, ok, error}` result; without an NSH
+   * loader it reports a refusal instead of throwing.
+   */
+  async install(
+    source: Uint8Array | ArrayBuffer | string,
+  ): Promise<NshExtensionInstallResult> {
+    try {
+      if (this.loader === null) {
+        return {
+          id: "",
+          ok: false,
+          error: "NSH extension loading is not available",
+        };
+      }
+      return await this.loader.install(source);
     } finally {
       this.notify();
     }

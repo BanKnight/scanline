@@ -6,6 +6,7 @@ import {
   keymap,
   locale,
   openUrl,
+  Picker,
   platform,
   Scroll,
   signal,
@@ -24,6 +25,8 @@ import type {
   ManagedExtensionSource,
   ManagedExtensionState,
 } from "../kernel/extensionControl";
+import { NSH_EXTENSION_MAX_PACKAGE_BYTES } from "../kernel/nshExtensions";
+import { sanitizeInlineText } from "./safeText";
 import {
   KernelError,
   localizedSettingText,
@@ -1349,12 +1352,17 @@ function PluginOwnerRow(props: {
   entry: Accessor<PluginOwnerView>;
   mobile: boolean;
   last?: boolean;
+  onRemoved: (id: string) => void;
 }) {
   const row = computed(() => props.entry());
   const rowID = computed(() => `settings-plugin-owner-${row().id}`);
-  const busyAction = signal<"" | "enable" | "disable" | "reload">("");
+  const busyAction = signal<"" | "enable" | "disable" | "reload" | "remove">(
+    "",
+  );
   const busy = computed(() => busyAction() !== "");
   const actionError = signal("");
+  const removeError = signal("");
+  const confirmRemove = signal(false);
   const safeMode = computed(() => {
     props.workspace.pluginRevision();
     return props.workspace.extensionControl.safeMode;
@@ -1425,6 +1433,7 @@ function PluginOwnerRow(props: {
     const control = props.workspace.extensionControl;
     busyAction.set(action);
     actionError.set("");
+    removeError.set("");
     const pending =
       action === "enable"
         ? control.enable(id)
@@ -1436,6 +1445,24 @@ function PluginOwnerRow(props: {
         if (!ok) actionError.set(t("settings.pluginActionRefused"));
       })
       .catch(() => actionError.set(t("settings.pluginActionFailed")))
+      .finally(() => busyAction.set(""));
+  };
+  const removeRow = () => {
+    if (busy()) return;
+    const id = row().id;
+    busyAction.set("remove");
+    actionError.set("");
+    removeError.set("");
+    void props.workspace.extensionControl
+      .remove(id)
+      .then((ok) => {
+        if (ok) {
+          props.onRemoved(id);
+        } else {
+          removeError.set(t("settings.pluginRemoveFailed"));
+        }
+      })
+      .catch(() => removeError.set(t("settings.pluginRemoveFailed")))
       .finally(() => busyAction.set(""));
   };
   return (
@@ -1509,7 +1536,12 @@ function PluginOwnerRow(props: {
           </Text>
         </View>
       </If>
-      <If when={row().managed && (active() || canEnable())}>
+      <If
+        when={
+          row().managed &&
+          (active() || canEnable() || row().source === "nsh")
+        }
+      >
         <View class="flex-row flex-wrap items-center gap-2">
           <If when={active()}>
             <View class="flex-row flex-wrap items-center gap-2">
@@ -1521,7 +1553,7 @@ function PluginOwnerRow(props: {
                 variant="secondary"
                 size="sm"
                 compactTouch={props.mobile}
-                disabled={busy()}
+                disabled={busy() || confirmRemove()}
                 busy={busyAction() === "disable"}
                 onPress={() => runAction("disable")}
                 testID={`settings-plugin-disable-${row().id}`}
@@ -1535,7 +1567,7 @@ function PluginOwnerRow(props: {
                   variant="secondary"
                   size="sm"
                   compactTouch={props.mobile}
-                  disabled={busy()}
+                  disabled={busy() || confirmRemove()}
                   busy={busyAction() === "reload"}
                   onPress={() => runAction("reload")}
                   testID={`settings-plugin-reload-${row().id}`}
@@ -1543,7 +1575,7 @@ function PluginOwnerRow(props: {
               </If>
             </View>
           </If>
-          <If when={!active()}>
+          <If when={!active() && canEnable()}>
             <Button
               label={t("settings.pluginEnable")}
               accessibilityLabel={t("settings.pluginEnableLabel", {
@@ -1552,12 +1584,80 @@ function PluginOwnerRow(props: {
               variant="secondary"
               size="sm"
               compactTouch={props.mobile}
-              disabled={busy() || enableBlocked()}
+              disabled={busy() || enableBlocked() || confirmRemove()}
               busy={busyAction() === "enable"}
               onPress={() => runAction("enable")}
               testID={`settings-plugin-enable-${row().id}`}
             />
           </If>
+          <If when={row().source === "nsh"}>
+            <Button
+              label={t("settings.pluginUninstall")}
+              accessibilityLabel={t("settings.pluginUninstallLabel", {
+                id: row().id,
+              })}
+              variant="danger"
+              size="sm"
+              compactTouch={props.mobile}
+              disabled={busy() || confirmRemove()}
+              onPress={() => {
+                actionError.set("");
+                removeError.set("");
+                confirmRemove.set(true);
+              }}
+              testID={`settings-plugin-uninstall-${row().id}`}
+            />
+          </If>
+        </View>
+      </If>
+      <If when={row().managed && row().source === "nsh" && confirmRemove()}>
+        <View
+          role="alert"
+          accessibilityLiveRegion="polite"
+          class="flex-col gap-2 rounded-(--r-input) border border-danger bg-card p-3"
+          testID={`settings-plugin-uninstall-prompt-${row().id}`}
+        >
+          <Text class="text-(length:--text-caption) text-ink-1">
+            {t("settings.pluginUninstallConfirm", { id: row().id })}
+          </Text>
+          <If when={removeError() !== ""}>
+            <Text
+              class="text-(length:--text-micro) text-danger-text"
+              testID={`settings-plugin-remove-error-${row().id}`}
+            >
+              {removeError()}
+            </Text>
+          </If>
+          <View class="flex-row items-center justify-end gap-2">
+            <Button
+              label={t("settings.pluginCancel")}
+              accessibilityLabel={t("settings.pluginCancelLabel", {
+                id: row().id,
+              })}
+              variant="ghost"
+              size="sm"
+              compactTouch={props.mobile}
+              disabled={busy()}
+              onPress={() => {
+                confirmRemove.set(false);
+                removeError.set("");
+              }}
+              testID={`settings-plugin-uninstall-cancel-${row().id}`}
+            />
+            <Button
+              label={t("settings.pluginUninstall")}
+              accessibilityLabel={t("settings.pluginUninstallLabel", {
+                id: row().id,
+              })}
+              variant="danger"
+              size="sm"
+              compactTouch={props.mobile}
+              disabled={busy()}
+              busy={busyAction() === "remove"}
+              onPress={removeRow}
+              testID={`settings-plugin-uninstall-confirm-${row().id}`}
+            />
+          </View>
         </View>
       </If>
     </View>
@@ -1619,6 +1719,120 @@ function PluginGroup(props: { workspace: TerminalWorkspace; mobile: boolean }) {
       .catch(() => safeModeError.set(t("settings.pluginSafeModeFailed")))
       .finally(() => safeModeBusy.set(false));
   };
+  const installBusy = signal(false);
+  const installOutcome = signal<
+    "" | "installed" | "updated" | "failed" | "tooLarge" | "unreadable"
+  >("");
+  const installID = signal("");
+  const installDetail = signal("");
+  const removedID = signal("");
+  const installHint = computed(() =>
+    safeMode()
+      ? t("settings.pluginInstallSafeModeHint")
+      : t("settings.pluginInstallHint"),
+  );
+  const installIsError = computed(
+    () =>
+      installOutcome() === "failed" ||
+      installOutcome() === "tooLarge" ||
+      installOutcome() === "unreadable",
+  );
+  const installText = computed(() => {
+    switch (installOutcome()) {
+      case "installed":
+        return t("settings.pluginInstallDone", { id: installID() });
+      case "updated":
+        return t("settings.pluginInstallUpdated", { id: installID() });
+      case "failed":
+        return t("settings.pluginInstallFailed");
+      case "tooLarge":
+        return t("settings.pluginInstallTooLarge", {
+          max: String(
+            Math.round(NSH_EXTENSION_MAX_PACKAGE_BYTES / (1024 * 1024)),
+          ),
+        });
+      case "unreadable":
+        return t("settings.pluginInstallUnreadable");
+      default:
+        return "";
+    }
+  });
+  const installPackage = () => {
+    if (installBusy() || safeMode()) return;
+    const control = props.workspace.extensionControl;
+    installBusy.set(true);
+    void (async () => {
+      try {
+        const picked = await Picker.pickFiles({
+          multiple: false,
+          filters: [
+            {
+              name: t("settings.pluginPackageFilter"),
+              extensions: ["nshpkg"],
+            },
+          ],
+          maxSize: NSH_EXTENSION_MAX_PACKAGE_BYTES,
+        });
+        const first = picked[0];
+        if (first === undefined) return;
+        // A new file was chosen: drop the prior outcome and uninstall notice
+        // only now, so cancelling the picker leaves them visible.
+        installOutcome.set("");
+        installID.set("");
+        installDetail.set("");
+        removedID.set("");
+        if (first.status !== "read" || first.file === null) {
+          installOutcome.set("tooLarge");
+          return;
+        }
+        let bytes: ArrayBuffer;
+        try {
+          bytes = await first.file.arrayBuffer();
+        } catch {
+          installOutcome.set("unreadable");
+          return;
+        }
+        const before = new Set(control.list().map((entry) => entry.id));
+        const result = await control.install(bytes);
+        if (result.ok) {
+          installID.set(result.id);
+          installOutcome.set(before.has(result.id) ? "updated" : "installed");
+        } else {
+          installDetail.set(
+            sanitizeInlineText(result.error ?? "").slice(0, 300),
+          );
+          installOutcome.set("failed");
+        }
+      } catch (cause) {
+        const message = cause instanceof Error ? cause.message : "";
+        installDetail.set(sanitizeInlineText(message).slice(0, 300));
+        installOutcome.set("failed");
+      } finally {
+        installBusy.set(false);
+      }
+    })();
+  };
+  const markRemoved = (id: string) => {
+    removedID.set(id);
+    installOutcome.set("");
+    installDetail.set("");
+  };
+  // Splits the list where the removed package sat so its confirmation stays
+  // next to the row the user just acted on instead of jumping to the top.
+  const listParts = computed(() => {
+    const rows = pluginRows();
+    const removed = removedID();
+    if (removed === "" || rows.some((row) => row.id === removed)) {
+      return { before: rows, after: [] as PluginOwnerView[], notice: false };
+    }
+    let at = rows.findIndex((row) => row.id.localeCompare(removed) > 0);
+    if (at < 0) at = rows.length;
+    return {
+      before: rows.slice(0, at),
+      after: rows.slice(at),
+      notice: true,
+    };
+  });
   const settingDefs = computed(() => {
     props.workspace.pluginRevision();
     return props.workspace.plugins.kernel.listSettingDefs();
@@ -1661,20 +1875,93 @@ function PluginGroup(props: { workspace: TerminalWorkspace; mobile: boolean }) {
             onChange={toggleSafeMode}
           />
         </SettingRow>
-        <If when={pluginRows().length === 0}>
+        <SettingRow
+          label={t("settings.pluginInstall")}
+          hint={installHint()}
+          testID="settings-plugin-install-row"
+        >
+          <Button
+            label={t("settings.pluginInstallAction")}
+            variant="secondary"
+            size="sm"
+            compactTouch={props.mobile}
+            disabled={safeMode() || installBusy()}
+            busy={installBusy()}
+            onPress={installPackage}
+            testID="settings-plugin-install"
+          />
+        </SettingRow>
+        <If when={installOutcome() !== ""}>
+          <View
+            role={installIsError() ? "alert" : "status"}
+            accessibilityLiveRegion="polite"
+            class="border-b border-sep-row px-3 py-2"
+            testID="settings-plugin-install-feedback"
+          >
+            <Text
+              class={`text-(length:--text-caption) ${
+                installIsError() ? "text-danger-text" : "text-ink-2"
+              }`}
+              testID="settings-plugin-install-status"
+            >
+              {installText()}
+            </Text>
+            <If when={installDetail() !== ""}>
+              <Text
+                class="text-(length:--text-micro) text-danger-text"
+                testID="settings-plugin-install-detail"
+              >
+                {installDetail()}
+              </Text>
+            </If>
+          </View>
+        </If>
+        <If when={pluginRows().length === 0 && !listParts().notice}>
           <SettingRow
             label={t("settings.pluginEmpty")}
             testID="settings-plugin-empty"
             last
           />
         </If>
-        <Each of={pluginRows()} key={(row) => row.id}>
+        <Each of={listParts().before} key={(row) => row.id}>
           {(row, index) => (
             <PluginOwnerRow
               workspace={props.workspace}
               entry={row}
               mobile={props.mobile}
-              last={index() === pluginRows().length - 1}
+              last={
+                index() === listParts().before.length - 1 &&
+                !listParts().notice
+              }
+              onRemoved={markRemoved}
+            />
+          )}
+        </Each>
+        <If when={listParts().notice}>
+          <View
+            role="status"
+            accessibilityLiveRegion="polite"
+            class={`flex-col gap-1 px-3 py-2.5 ${
+              listParts().after.length === 0 ? "" : "border-b border-sep-row"
+            }`}
+            testID="settings-plugin-uninstall-feedback"
+          >
+            <Text
+              class="text-(length:--text-caption) text-ink-2"
+              testID="settings-plugin-uninstall-status"
+            >
+              {t("settings.pluginUninstallDone", { id: removedID() })}
+            </Text>
+          </View>
+        </If>
+        <Each of={listParts().after} key={(row) => row.id}>
+          {(row, index) => (
+            <PluginOwnerRow
+              workspace={props.workspace}
+              entry={row}
+              mobile={props.mobile}
+              last={index() === listParts().after.length - 1}
+              onRemoved={markRemoved}
             />
           )}
         </Each>

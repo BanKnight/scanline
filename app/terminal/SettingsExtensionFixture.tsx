@@ -5,41 +5,46 @@ import { DEFAULT_CONFIG, type AppConfig } from "../settings/config";
 import { TerminalScreen } from "./TerminalScreen";
 import { TerminalWorkspace } from "./workspace";
 import type { ExtensionApi } from "../kernel/hostApi";
+import type { NshExtensionInfo } from "../kernel/nshExtensions";
 
 // Test/preview harness for the plugin management surface: host modules from
 // the ExtensionManager catalog plus NSH packages from a stubbed loader.
 const config = signal<AppConfig>({ ...DEFAULT_CONFIG });
+
+let listed: NshExtensionInfo[] = [
+  {
+    id: "com.example.nshmod",
+    version: "1.2.0",
+    build: 3,
+    api: "1.0",
+    state: "running",
+  },
+  {
+    id: "com.example.incompatible",
+    version: "0.9.0",
+    build: 1,
+    api: "0.9",
+    state: "incompatible",
+  },
+  {
+    id: "com.example.nshfail",
+    version: "1.0.0",
+    build: 1,
+    api: "1.0",
+    state: "running",
+  },
+];
+let installedApi: ExtensionApi | null = null;
 
 const workspace = new TerminalWorkspace({
   trustPersistence: null,
   historyPersistence: null,
   pluginSettingSave: null,
   nshExtensions: {
-    list: () => [
-      {
-        id: "com.example.nshmod",
-        version: "1.2.0",
-        build: 3,
-        api: "1.0",
-        state: "running",
-      },
-      {
-        id: "com.example.incompatible",
-        version: "0.9.0",
-        build: 1,
-        api: "0.9",
-        state: "incompatible",
-      },
-      {
-        id: "com.example.nshfail",
-        version: "1.0.0",
-        build: 1,
-        api: "1.0",
-        state: "running",
-      },
-    ],
+    list: () => listed,
     activate: async (raw) => {
       const api = raw as ExtensionApi;
+      installedApi = api;
       api.commands.register("com.example.nshmod", {
         id: "nsh.hello",
         title: "Nsh hello",
@@ -51,7 +56,49 @@ const workspace = new TerminalWorkspace({
         { id: "com.example.nshfail", ok: false, error: "boom" },
       ];
     },
-    uninstall: async () => {},
+    install: async (source) => {
+      if (typeof source === "string") {
+        throw new Error("staged ids are not supported in the fixture");
+      }
+      const bytes =
+        source instanceof Uint8Array ? source : new Uint8Array(source);
+      const parts = new TextDecoder().decode(bytes).split(":");
+      if (parts[0] !== "install" || parts.length !== 3) {
+        throw new Error("invalid package: bad signature");
+      }
+      const id = parts[1] ?? "";
+      const version = parts[2] ?? "";
+      if (!id.startsWith("com.example.")) {
+        throw new Error("invalid package id");
+      }
+      if (id === "com.example.installfail") {
+        return { id, ok: false, error: new Error("activation failed") };
+      }
+      if (listed.some((entry) => entry.id === id)) {
+        listed = listed.map((entry) =>
+          entry.id === id
+            ? { ...entry, version, build: entry.build + 1, state: "running" }
+            : entry,
+        );
+      } else {
+        listed = [
+          ...listed,
+          { id, version, build: 1, api: "1.0", state: "running" },
+        ];
+        installedApi?.commands.register(id, {
+          id: `${id}.hello`,
+          title: "Installed hello",
+          run() {},
+        });
+      }
+      return { id, ok: true };
+    },
+    uninstall: async (id) => {
+      if (id === "com.example.incompatible") {
+        throw new Error("file is busy");
+      }
+      listed = listed.filter((entry) => entry.id !== id);
+    },
   },
 });
 
