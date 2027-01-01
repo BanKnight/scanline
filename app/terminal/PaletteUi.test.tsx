@@ -479,6 +479,9 @@ test("plugin commands appear in the palette, filter and run through the kernel",
   await app.waitUntil(() => app.shows("id:palette-row-plugin-demo-hello"), {
     timeout: 5000,
   });
+  // Core-contributed built-ins stay in Commands, not in the Plugins group.
+  expect(app.shows("id:palette-row-cmd-search")).toBe(true);
+  expect(app.shows("id:palette-row-plugin-new-tab")).toBe(false);
   // The plugin title is sanitized before display; the owner labels the row.
   expect(app.texts("id:palette-row-plugin-demo-hello").join("")).toContain(
     "Plugin hello",

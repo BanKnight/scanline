@@ -80,7 +80,13 @@ export interface OwnerSpec {
 
 export interface CommandDef {
   id: string;
-  title?: string;
+  /**
+   * Display title, or a provider resolved whenever commands are listed so
+   * first-party commands can follow the active locale. Control characters are
+   * stripped and the result is bounded on every read; a throwing provider
+   * yields the empty title instead of failing the listing.
+   */
+  title?: string | (() => string);
   run(args?: unknown): void | Promise<void>;
 }
 
@@ -219,6 +225,7 @@ interface CommandEntry {
   id: string;
   owner: string;
   title: string;
+  titleSource?: () => string;
   run: CommandDef["run"];
   registration: Registration;
 }
@@ -272,6 +279,20 @@ function hasLoneSurrogate(text: string): boolean {
     }
   }
   return false;
+}
+
+function resolveCommandTitle(source: () => string | undefined): string {
+  try {
+    const title = source();
+    return typeof title === "string" ? cleanText(title, MAX_TITLE_CHARS) : "";
+  } catch {
+    return "";
+  }
+}
+
+function commandEntryTitle(entry: CommandEntry): string {
+  if (entry.titleSource === undefined) return entry.title;
+  return resolveCommandTitle(entry.titleSource);
 }
 
 function cleanText(text: string, max: number): string {
@@ -593,6 +614,7 @@ export class PluginKernel {
     }
     const title =
       typeof def.title === "string" ? cleanText(def.title, MAX_TITLE_CHARS) : "";
+    const titleSource = typeof def.title === "function" ? def.title : undefined;
     const existing = this.commands.get(def.id);
     let replaced: Registration | undefined;
     if (existing !== undefined) {
@@ -624,6 +646,7 @@ export class PluginKernel {
       id: def.id,
       owner,
       title,
+      ...(titleSource === undefined ? {} : { titleSource }),
       run: def.run,
       registration,
     };
@@ -635,12 +658,20 @@ export class PluginKernel {
   commandInfo(id: string): CommandInfo | undefined {
     const entry = this.commands.get(id);
     if (entry === undefined) return undefined;
-    return { id: entry.id, owner: entry.owner, title: entry.title };
+    return {
+      id: entry.id,
+      owner: entry.owner,
+      title: commandEntryTitle(entry),
+    };
   }
 
   listCommands(): CommandInfo[] {
     return [...this.commands.values()]
-      .map((entry) => ({ id: entry.id, owner: entry.owner, title: entry.title }))
+      .map((entry) => ({
+        id: entry.id,
+        owner: entry.owner,
+        title: commandEntryTitle(entry),
+      }))
       .sort((a, b) => a.id.localeCompare(b.id));
   }
 

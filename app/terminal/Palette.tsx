@@ -45,6 +45,10 @@ import { RECENT_BLOCKS_LIMIT } from "./session";
 import { clipTextEnd, isRerunAllowed, sanitizeInlineText } from "./safeText";
 import type { TerminalWorkspace } from "./workspace";
 
+const BUILTIN_BY_ID = new Map<string, BuiltinCommand>(
+  BUILTIN_COMMANDS.map((def) => [def.id, def]),
+);
+
 const MAX_PALETTE_COMMAND_CHARS = 1024;
 const MAX_PALETTE_SNIPPETS = 12;
 const MAX_PALETTE_BLOCKS = 8;
@@ -60,7 +64,8 @@ type PaletteItem =
       subtitle: string;
       shortcut: string;
       icon: IconName;
-      command: BuiltinCommand;
+      commandId: string;
+      revealFocus: boolean;
     }
   | {
       kind: "plugin";
@@ -207,30 +212,48 @@ export function Palette(props: PaletteProps) {
   const built = computed<PaletteSections>(() => {
     const q = query().trim().toLowerCase();
     const config = props.config();
+    // First-party commands are contributed by the `core` owner through the
+    // public commands API; the catalog adds localized captions, icons and
+    // shortcut hints on top of the kernel's command list.
+    const kernelCommands = workspace.plugins.kernel.listCommands();
+    const coreCommands = kernelCommands.filter((def) => def.owner === "core");
+    const coreIds = new Set(coreCommands.map((def) => def.id));
     const commandItems: PaletteItem[] = [];
+    const ordered: Array<{ id: string; title: string; meta?: BuiltinCommand }> = [];
     for (const def of BUILTIN_COMMANDS) {
-      const title = t(def.titleKey);
+      if (!coreIds.has(def.id)) continue;
+      ordered.push({ id: def.id, title: t(def.titleKey), meta: def });
+    }
+    for (const def of coreCommands) {
+      if (BUILTIN_BY_ID.has(def.id)) continue;
+      const title = sanitizeInlineText(clipTextEnd(def.title, 120)).trim();
+      ordered.push({ id: def.id, title: title.length > 0 ? title : def.id });
+    }
+    for (const entry of ordered) {
       if (
         q.length > 0 &&
-        !title.toLowerCase().includes(q) &&
-        !def.id.toLowerCase().includes(q)
+        !entry.title.toLowerCase().includes(q) &&
+        !entry.id.toLowerCase().includes(q)
       ) {
         continue;
       }
+      const meta = entry.meta;
       commandItems.push({
         kind: "command",
-        id: `cmd-${def.id}`,
-        title,
+        id: `cmd-${entry.id}`,
+        title: entry.title,
         subtitle: "",
-        shortcut: def.actionId
-          ? resolveShortcut(config.shortcuts, def.actionId)
-          : def.shortcutKey ?? "",
-        icon: def.icon,
-        command: def,
+        shortcut: meta?.actionId
+          ? resolveShortcut(config.shortcuts, meta.actionId)
+          : meta?.shortcutKey ?? "",
+        icon: meta?.icon ?? "terminal",
+        commandId: entry.id,
+        revealFocus: meta?.revealFocus === true,
       });
     }
     const pluginItems: PaletteItem[] = [];
-    for (const def of workspace.plugins.kernel.listCommands()) {
+    for (const def of kernelCommands) {
+      if (def.owner === "core") continue;
       const title = sanitizeInlineText(clipTextEnd(def.title, 120)).trim();
       const displayTitle = title.length > 0 ? title : def.id;
       if (
@@ -612,7 +635,10 @@ export function Palette(props: PaletteProps) {
   function activate(item: PaletteItem) {
     switch (item.kind) {
       case "command":
-        item.command.run(workspace, props.onFocusChanged);
+        workspace.closePalette(false);
+        // Command failures are isolated and reported to kernel diagnostics.
+        void workspace.plugins.kernel.runCommand(item.commandId);
+        if (item.revealFocus) props.onFocusChanged();
         break;
       case "plugin":
         workspace.closePalette(false);

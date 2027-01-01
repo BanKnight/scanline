@@ -118,6 +118,35 @@ test("commands register, list, run, dispose and isolate handler failures", async
   expect(kernel.listCommands().map((c) => c.id)).toEqual(["ext-a.fail", "ext-a.reject"]);
 });
 
+test("command titles may be providers resolved on every listing", () => {
+  const kernel = new PluginKernel();
+  kernel.syncOwners([{ id: "core", trusted: true }, { id: "ext-a" }]);
+  const bell = String.fromCharCode(7);
+  let label = "New tab";
+  kernel.registerCommand("core", {
+    id: "core.dynamic",
+    title: () => `${label}${bell}`,
+    run() {},
+  });
+  expect(kernel.commandInfo("core.dynamic")?.title).toBe("New tab");
+  label = "新建标签";
+  expect(
+    kernel.listCommands().find((entry) => entry.id === "core.dynamic")?.title,
+  ).toBe("新建标签");
+  kernel.registerCommand("ext-a", {
+    id: "ext-a.throwing-title",
+    title: () => {
+      throw new Error("boom");
+    },
+    run() {},
+  });
+  expect(kernel.commandInfo("ext-a.throwing-title")).toEqual({
+    id: "ext-a.throwing-title",
+    owner: "ext-a",
+    title: "",
+  });
+});
+
 test("command conflicts keep the old owner; only trusted owners replace and restore on dispose", () => {
   const kernel = new PluginKernel();
   kernel.syncOwners([
@@ -564,6 +593,22 @@ test("workspace owns a plugin host with the trusted core owner and disposes it",
   expect(workspace.plugins.kernel.owners()).toEqual([
     { id: "core", trusted: true },
   ]);
+  // First-party Ctrl+K commands are contributed by core through the public API.
+  const coreCommands = workspace.plugins.kernel
+    .listCommands()
+    .filter((entry) => entry.owner === "core");
+  expect(coreCommands.map((entry) => entry.id)).toEqual([
+    "agent-pane",
+    "blocks",
+    "new-tab",
+    "search",
+    "split-down",
+    "split-right",
+    "trust-rules",
+  ]);
+  expect(
+    coreCommands.every((entry) => entry.title.length > 0),
+  ).toBe(true);
   const dispose = workspace.plugins.api.commands.register("core", {
     id: "core.workspace-probe",
     run() {},
@@ -581,6 +626,7 @@ test("workspace owns a plugin host with the trusted core owner and disposes it",
   expect(workspace.plugins.kernel.commandInfo("core.workspace-probe")).toBe(undefined);
   workspace.dispose();
   expect(workspace.plugins.kernel.owners()).toEqual([]);
+  expect(workspace.plugins.kernel.listCommands()).toEqual([]);
 });
 
 test("kernel dispose clears registries and allows a fresh owner sync", async () => {

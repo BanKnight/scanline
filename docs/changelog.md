@@ -3,6 +3,17 @@
 > 项目变更 / 交付 / 规则进化的**唯一流水账**（倒序追加）。
 > 当前状态快照见 [STATUS.md](STATUS.md)；待办见 [gtd/next-actions.md](gtd/next-actions.md)；会话交接见 [handoff/current.md](handoff/current.md)。
 
+## 2027-01-01 — 🧩 特性 29（第一方 Ctrl+K 命令迁移到公开 commands API）
+
+- **背景**：ADR 0001/0002 要求第一方功能与第三方扩展同走公开扩展 API；此前 `terminal/commands.ts` 的内置命令直接由 `Palette.tsx` 调用 `BuiltinCommand.run`，绕过 `commands.register`/`kernel.runCommand`，Palette 也无法把第一方命令与插件贡献统一处理。
+- **内核**：`kernel/registry.ts` `CommandDef.title` 扩展为 `string | (() => string)`；`CommandEntry` 存 `titleSource`，字符串注册时净化截断，provider 在每次 `commandInfo`/`listCommands` 时求值并 `cleanText` 净化截断（≤120 字符），抛错或返回非字符串回退空字符串；`registerCommand` 不执行 provider，避免注册期副作用。
+- **第一方贡献与执行**：`terminal/workspace.ts` 构造时在预载 `core` 后调用 `registerCoreCommands()`，经公开 `plugins.api.commands.register("core", { id, title: () => t(titleKey), run })` 注册 `BUILTIN_COMMANDS` 的 7 个命令（`new-tab`/`split-right`/`split-down`/`agent-pane`/`blocks`/`trust-rules`/`search`），注册失败记 `ERR_KERNEL_COMMAND_FAILED` 诊断；`terminal/commands.ts` 改为目录（`titleKey`/`actionId`/`shortcutKey`/`icon`/`revealFocus`/`run(workspace)`），去掉直接 `closePalette`；`terminal/Palette.tsx` 从 `kernel.listCommands()` 读取 `core` 命令并按目录附加本地化标题、图标、快捷键提示与 `revealFocus`，其他 owner 仍进 Plugin commands 分组；`activate` 对命令统一先 `closePalette(false)` 再 `void kernel.runCommand(commandId)`，`revealFocus` 时调 `onFocusChanged()`；testID `palette-row-cmd-<id>`、分组标题、插件副标题与排序保持。
+- **UI 与截图**：命令面板画面不变（`current-palette.png` 已重新采集查看）；插件设置页 `core` 行由 `0 commands` 变为 `7 commands`（`current-settings-plugin.png` 已重新采集查看；`PluginSettingsApp`/`SettingsExtensionFixture` 经 `TerminalWorkspace` 自动包含 core 命令）。
+- **测试**：`kernel/Kernel.test.tsx` 新增 1 项动态标题 provider 用例（每次 listing 更新、控制字符净化、抛错回退空标题）；`terminal/PluginUi.test.tsx` core 计数断言更新为 `commands: 7`；`terminal/PaletteUi.test.tsx` 插件面板用例补充 core 命令留在 Commands 分组且不出现在 Plugins 行的断言；快速档 276 项、目标 UI 测试（`PaletteUi`/`PluginUi`）通过；全量门禁 `nsh check`/`nsh build`（1.4 MB js / 4.3 MB bytecode / 38 assets）/`nsh test` 通过（**488 项：487 通过 + 0 失败 + 1 跳过 release 延迟基准**）。
+- **reviewer**：code/security reviewer 各两次调用（含重试）均因 API `unexpected EOF` 中止；已人工复核无阻断：标题 provider 求值受 try/catch + `cleanText`（去控制/不可见字符、≤120 字符、非字符串回退空串）保护且不在注册期执行；`core` 命令 id 由可信 `core` 注册，未信任 owner 冲突/替换仍被 `ERR_KERNEL_CONFLICT`/`ERR_KERNEL_UNTRUSTED_REPLACE` 拦截；Palette 仅按 `owner === "core"` 分组，其他 owner 标题仍经 `sanitizeInlineText`/`clipTextEnd` 净化，执行统一走 `kernel.runCommand`；命令目录/焦点语义逐项对照原实现（new-tab/split/blocks 归还焦点，agent-pane/trust-rules/search 不归还，closePalette 先于执行）。
+- **文档**：同步 `app/README.md`（命令面板、注册表动态标题与 workspace core 注册说明）、`docs/screenshots/README.md`、`docs/STATUS.md`、`docs/gtd/next-actions.md`。
+- **限制 / 后续**：`core` 命令仅在 workspace 构造时注册，运行期热更新 core 目录不在本批；其余第一方功能（themes/sessions 等）尚未迁移；Palette 仍不订阅内核变更。
+
 ## 2027-01-01 — 🧪 测试分档（快速 / 正常 / 稳健）
 
 - **背景**：全量 `nsh test` 约 1 分 35 秒（487 项，71 文件；打开应用的 `*Ui.test.tsx` 占绝大部分耗时，如 `HostsUi` 23s、`MobileLayout` 23s、`HostConnectUi` 22s、`TunnelUi` 21s），堆特性阶段每次迭代跑全量拖慢开发（2027-01-01 用户反馈）。

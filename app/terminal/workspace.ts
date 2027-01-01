@@ -47,6 +47,7 @@ import {
   type ProgramStatus,
 } from "./agent";
 import type { BlockAiExplain, BlockApproval, CommandBlock } from "./blocks";
+import { BUILTIN_COMMANDS } from "./commands";
 import {
   boundHistoryRecords,
   defaultHistoryPersistence,
@@ -698,6 +699,7 @@ export class TerminalWorkspace {
       requestTerminalWrite: (request) => this.hostRequestTerminalWrite(request),
     });
     this.plugins.syncOwners([{ id: "core", trusted: true }]);
+    this.registerCoreCommands();
     this.nshExtensions =
       options.nshExtensions === null
         ? null
@@ -4270,6 +4272,28 @@ export class TerminalWorkspace {
     if (this.disposed) return;
     if (!this.panelSessions.has(panelId)) return;
     this.forgetPanel(panelId);
+  }
+
+  /** Contributes first-party Ctrl+K commands through the public commands API. */
+  private registerCoreCommands(): void {
+    for (const def of BUILTIN_COMMANDS) {
+      try {
+        this.plugins.api.commands.register("core", {
+          id: def.id,
+          title: () => t(def.titleKey),
+          run: () => {
+            def.run(this);
+          },
+        });
+      } catch (cause) {
+        this.plugins.kernel.report(
+          "core",
+          "error",
+          `core command ${def.id} failed to register: ${cause instanceof Error ? cause.message : String(cause)}`,
+          "ERR_KERNEL_COMMAND_FAILED",
+        );
+      }
+    }
   }
 
   dispose() {

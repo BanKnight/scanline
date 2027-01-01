@@ -282,7 +282,7 @@ test("workspace wires terminal, transport, ai and plugin status namespaces", () 
     expect(plugins).toContainEqual({
       id: "core",
       trusted: true,
-      commands: 0,
+      commands: 7,
       ui: 0,
       diagnostics: 0,
     });

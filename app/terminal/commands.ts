@@ -1,6 +1,6 @@
-// First-party command registry for the Ctrl+K palette. The shape is the same
-// one plugin-provided commands will register with; plugins are not wired to
-// the palette yet (M3 uses these built-ins only).
+// First-party command catalog. The host `core` owner registers every entry
+// through the public commands API; the palette uses this catalog only for
+// presentation metadata (localized title key, icon, shortcut hint, focus).
 
 import type { TranslationKey } from "nsh/i18n";
 
@@ -16,8 +16,10 @@ export interface BuiltinCommand {
   /** Fixed key chord shown as a hint, passed to `keymap.label`. */
   shortcutKey?: string;
   icon: IconName;
-  /** Closes the palette and performs the command on the focused pane. */
-  run(workspace: TerminalWorkspace, revealFocused: () => void): void;
+  /** Whether the palette re-selects the focused pane after running. */
+  revealFocus?: boolean;
+  /** Performs the command on the focused pane; the palette closes first. */
+  run(workspace: TerminalWorkspace): void;
 }
 
 export const BUILTIN_COMMANDS: readonly BuiltinCommand[] = [
@@ -26,10 +28,9 @@ export const BUILTIN_COMMANDS: readonly BuiltinCommand[] = [
     titleKey: "palette.cmd.newTab",
     actionId: "new-tab",
     icon: "plus",
-    run(workspace, revealFocused) {
-      workspace.closePalette(false);
+    revealFocus: true,
+    run(workspace) {
       workspace.newTab();
-      revealFocused();
     },
   },
   {
@@ -37,10 +38,9 @@ export const BUILTIN_COMMANDS: readonly BuiltinCommand[] = [
     titleKey: "palette.cmd.splitRight",
     actionId: "split-right",
     icon: "split",
-    run(workspace, revealFocused) {
-      workspace.closePalette(false);
+    revealFocus: true,
+    run(workspace) {
       workspace.split(undefined, "right", false);
-      revealFocused();
     },
   },
   {
@@ -48,10 +48,9 @@ export const BUILTIN_COMMANDS: readonly BuiltinCommand[] = [
     titleKey: "palette.cmd.splitDown",
     actionId: "split-down",
     icon: "split",
-    run(workspace, revealFocused) {
-      workspace.closePalette(false);
+    revealFocus: true,
+    run(workspace) {
       workspace.split(undefined, "down", false);
-      revealFocused();
     },
   },
   {
@@ -60,7 +59,6 @@ export const BUILTIN_COMMANDS: readonly BuiltinCommand[] = [
     actionId: "agent-pane",
     icon: "sparkles",
     run(workspace) {
-      workspace.closePalette(false);
       workspace.toggleAgentPane();
     },
   },
@@ -68,10 +66,9 @@ export const BUILTIN_COMMANDS: readonly BuiltinCommand[] = [
     id: "blocks",
     titleKey: "palette.cmd.blocks",
     icon: "blocks",
-    run(workspace, revealFocused) {
-      workspace.closePalette(true);
+    revealFocus: true,
+    run(workspace) {
       workspace.toggleBlocksPanel();
-      revealFocused();
     },
   },
   {
@@ -79,7 +76,6 @@ export const BUILTIN_COMMANDS: readonly BuiltinCommand[] = [
     titleKey: "palette.cmd.trustRules",
     icon: "shield",
     run(workspace) {
-      workspace.closePalette(false);
       workspace.openTrustRules();
     },
   },
@@ -89,7 +85,6 @@ export const BUILTIN_COMMANDS: readonly BuiltinCommand[] = [
     actionId: "search",
     icon: "search",
     run(workspace) {
-      workspace.closePalette(false);
       workspace.openSearch();
     },
   },
