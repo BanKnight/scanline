@@ -1,4 +1,4 @@
-import { mount, signal, Text, View } from "nsh";
+import { computed, horizontalSizeClass, mount, signal, Text, View } from "nsh";
 import { Window } from "nsh/desktop";
 
 import { DEFAULT_CONFIG, type AppConfig } from "../settings/config";
@@ -16,9 +16,11 @@ const workspace = new TerminalWorkspace({
 const outcome = signal("idle");
 const ruleOutcome = signal("idle");
 const writeOutcome = signal("idle");
+const sessionOutcome = signal("idle");
 const audit = signal("");
 const rules = signal("");
 const blockCount = signal(0);
+const sessionCount = signal(0);
 
 workspace.plugins.kernel.syncOwners([
   { id: "core", trusted: true },
@@ -27,12 +29,21 @@ workspace.plugins.kernel.syncOwners([
 for (const capability of ["terminals.exec", "terminals.write", "blocks.exec", "blocks.read"]) {
   workspace.plugins.authorization.allow("demo", capability, "session:s1");
 }
+workspace.plugins.authorization.allow("demo", "sessions.read");
+workspace.plugins.authorization.allow("demo", "sessions.write", "workspace");
+workspace.plugins.authorization.allow("demo", "sessions.write", "session:s1");
+workspace.plugins.authorization.allow("demo", "sessions.write", "session:s2");
 workspace.plugins.authorization.allow("demo", "audit.read");
 workspace.plugins.authorization.allow("demo", "trust.rules");
 workspace.plugins.authorization.allow("demo", "trust.write", "scope:global");
 workspace.plugins.authorization.allow("demo", "trust.write", "scope:terminal");
 
+function refreshSessionCount() {
+  sessionCount.set(workspace.plugins.api.sessions.list("demo").length);
+}
+
 function refresh() {
+  refreshSessionCount();
   audit.set(
     workspace.plugins.api
       .audit.recent("demo")
@@ -59,6 +70,7 @@ function refresh() {
 }
 
 function PluginExecFixture() {
+  const compact = computed(() => horizontalSizeClass() === "compact");
   return (
     <Window
       id="main"
@@ -244,6 +256,33 @@ function PluginExecFixture() {
           <Text testID="fixture-rules">{rules()}</Text>
           <Text testID="fixture-audit">{audit()}</Text>
         </View>
+        <If when={!compact()}>
+          <View class="w-[150px] shrink-0 flex-col gap-1 border-r border-sep bg-elevated p-2">
+            <Button
+              label="create session"
+              size="sm"
+              testID="fixture-session-create"
+              onPress={() => {
+                const created = workspace.plugins.api.sessions.create("demo");
+                sessionOutcome.set(created === null ? "null" : `created:${created}`);
+                refreshSessionCount();
+              }}
+            />
+            <Button
+              label="close session"
+              size="sm"
+              testID="fixture-session-close"
+              onPress={() => {
+                sessionOutcome.set(
+                  workspace.plugins.api.sessions.close("demo", "s1", "from plugin"),
+                );
+                refreshSessionCount();
+              }}
+            />
+            <Text testID="fixture-session-outcome">{sessionOutcome()}</Text>
+            <Text testID="fixture-session-count">{`sessions:${sessionCount()}`}</Text>
+          </View>
+        </If>
         <TerminalScreen workspace={workspace} config={config} />
       </View>
     </Window>

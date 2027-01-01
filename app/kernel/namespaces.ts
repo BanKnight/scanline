@@ -171,6 +171,21 @@ export interface HostTerminalWriteRequest {
   task: string;
 }
 
+/**
+ * Outcome of an extension-originated session close request: `pending` means
+ * the host confirmation overlay opened (the session stays open until the user
+ * approves); `refused` means busy overlays, an unknown session or a missing
+ * host provider rejected it.
+ */
+export type HostSessionCloseOutcome = "pending" | "refused";
+
+export interface HostSessionCloseRequest {
+  owner: string;
+  sessionId: string;
+  /** Optional task label shown in the confirmation overlay and audit detail. */
+  task: string;
+}
+
 /** Kernel owner summary exposed through the read-only plugins namespace. */
 export interface HostPluginInfo {
   id: string;
@@ -192,6 +207,10 @@ export interface HostNamespaceProvider {
   readTransportStatus?(): HostTransportStatus;
   readTerminalStatus?(): HostTerminalStatus;
   listPlugins?(): HostPluginInfo[];
+  /** Open a new terminal session/tab for the extension; returns its id or null. */
+  openSession?(): string | null;
+  /** Ask the user to confirm closing a session; never closes directly. */
+  requestSessionClose?(request: HostSessionCloseRequest): HostSessionCloseOutcome;
   /** Route an extension command through approval + allowlist + trust audit. */
   requestExec?(request: HostExecRequest): HostExecOutcome;
   /** Re-run an existing block's command through the same trust gate. */
@@ -333,6 +352,61 @@ export class NamespaceHost {
       });
     }
     return result;
+  }
+
+  /**
+   * Opens a new terminal session for an extension. Requires `sessions.write`
+   * on the `workspace` resource (default deny, audited); returns the new
+   * session id, or null when the host refused (busy overlay, no provider).
+   * Only a validated session id ever crosses back to the extension.
+   */
+  sessionsCreate(owner: string): string | null {
+    this.require(owner, "sessions.write", "workspace");
+    let id: unknown;
+    try {
+      id = this.provider.openSession?.();
+    } catch {
+      id = undefined;
+    }
+    if (
+      typeof id !== "string" ||
+      id.length === 0 ||
+      id.length > NAMESPACE_LIMITS.sessionIdChars ||
+      !SESSION_ID.test(id)
+    ) {
+      return null;
+    }
+    return id;
+  }
+
+  /**
+   * Requests closing one session. Requires `sessions.write` for the session
+   * resource (default deny, audited); the provider only opens a confirmation
+   * overlay and returns `pending`, and the host closes the session only after
+   * the user approves. Provider failures settle as `refused`.
+   */
+  sessionsClose(
+    owner: string,
+    sessionId: string,
+    task: string = "",
+  ): HostSessionCloseOutcome {
+    this.requireSessionId(sessionId);
+    const context: AuthorizationContext = { session: sessionId };
+    this.require(owner, "sessions.write", `session:${sessionId}`, context);
+    const label = typeof task === "string"
+      ? cleanLine(task, NAMESPACE_LIMITS.detailChars)
+      : "";
+    let outcome: unknown;
+    try {
+      outcome = this.provider.requestSessionClose?.({
+        owner,
+        sessionId,
+        task: label,
+      });
+    } catch {
+      outcome = undefined;
+    }
+    return outcome === "pending" ? "pending" : "refused";
   }
 
   /** Authorized recent blocks of one session, bounded and text-sanitized. */

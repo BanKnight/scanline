@@ -60,6 +60,7 @@ import { AgentRadar } from "./AgentRadar";
 import type { PaneDirection } from "./layout";
 import { ApprovalOverlay } from "./ApprovalOverlay";
 import { TerminalWriteOverlay } from "./TerminalWriteOverlay";
+import { SessionCloseOverlay } from "./SessionCloseOverlay";
 import { TrustRuleOverlay } from "./TrustRuleOverlay";
 import { HostKeyOverlay } from "./HostKeyOverlay";
 import { HostCredentialOverlay } from "./HostCredentialOverlay";
@@ -826,6 +827,9 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
       </If>
       <If when={workspace.terminalWriteRequest() !== null}>
         <TerminalWriteOverlay workspace={workspace} />
+      </If>
+      <If when={workspace.sessionCloseRequest() !== null}>
+        <SessionCloseOverlay workspace={workspace} />
       </If>
       <If when={workspace.hostKeyRequest() !== null}>
         <HostKeyOverlay workspace={workspace} />

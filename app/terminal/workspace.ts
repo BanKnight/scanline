@@ -118,6 +118,8 @@ import type {
   HostExecOutcome,
   HostExecRequest,
   HostPluginInfo,
+  HostSessionCloseOutcome,
+  HostSessionCloseRequest,
   HostSessionSummary,
   HostTerminalStatus,
   HostTransportStatus,
@@ -304,6 +306,18 @@ export interface TerminalWriteRequest {
   task: string;
   requestedAt: number;
   /** Set when approving failed (e.g. session stopped meanwhile); overlay stays open. */
+  error?: "unavailable";
+}
+
+/** Pending extension request to close one session after user confirmation. */
+export interface SessionCloseRequest {
+  sessionId: string;
+  panelId: string;
+  sessionLabel: string;
+  actor: string;
+  task: string;
+  requestedAt: number;
+  /** Set when approving failed (e.g. panel closed meanwhile); overlay stays open. */
   error?: "unavailable";
 }
 
@@ -517,6 +531,7 @@ export class TerminalWorkspace {
   readonly approvalRequest = signal<ApprovalRequest | null>(null);
   readonly ruleApprovalRequest = signal<RuleApprovalRequest | null>(null);
   readonly terminalWriteRequest = signal<TerminalWriteRequest | null>(null);
+  readonly sessionCloseRequest = signal<SessionCloseRequest | null>(null);
   /** Pending first-connection / changed host-key prompt; null when none. */
   readonly hostKeyRequest = signal<HostKeyRequest | null>(null);
   /** Pending password/passphrase prompt for a host connection; null when none. */
@@ -693,6 +708,8 @@ export class TerminalWorkspace {
       readTransportStatus: () => this.hostTransportStatus(),
       readTerminalStatus: () => this.hostTerminalStatus(),
       listPlugins: () => this.hostPluginList(),
+      openSession: () => this.hostOpenSession(),
+      requestSessionClose: (request) => this.hostRequestSessionClose(request),
       requestExec: (request) => this.hostRequestExec(request),
       requestBlockRerun: (request) => this.hostRequestBlockRerun(request),
       requestTrustRule: (request) => this.hostRequestTrustRule(request),
@@ -1299,6 +1316,11 @@ export class TerminalWorkspace {
       this.dismissTerminalWrite();
       return true;
     }
+    if (this.sessionCloseRequest() !== null) {
+      // Android back on a session close request denies it (never closes).
+      this.dismissSessionClose();
+      return true;
+    }
     if (this.hasGlobalApproval()) {
       // Android back on a pending approval denies it (never executes).
       this.dismissApproval();
@@ -1405,10 +1427,24 @@ export class TerminalWorkspace {
     return group === null ? 0 : group.panels.length;
   }
 
-  /** Opens a new terminal session as a tab in `anchorPanel`'s group. */
-  newTab(anchorPanel?: string) {
-    if (this.disposed || this.hasGlobalApproval()) return;
-    this.addTab(this.createSession(), "terminal", anchorPanel, false);
+  /**
+   * Opens a new terminal session as a tab in `anchorPanel`'s group. Returns
+   * the new session id, or null when the workspace is busy/disposed.
+   */
+  newTab(anchorPanel?: string): string | null {
+    if (this.disposed || this.hasGlobalApproval()) return null;
+    const sessionId = this.createSession();
+    if (!this.addTab(sessionId, "terminal", anchorPanel, false)) {
+      const session = this.sessions.get(sessionId);
+      if (session !== undefined) {
+        this.sessions.delete(sessionId);
+        this.sessionHistoryKeys.delete(sessionId);
+        session.dispose();
+        this.plugins.kernel.emit("session.disconnect", { session: sessionId });
+      }
+      return null;
+    }
+    return sessionId;
   }
 
   /**
@@ -1833,6 +1869,7 @@ export class TerminalWorkspace {
       (request !== null && request.surface === "global") ||
       this.ruleApprovalRequest() !== null ||
       this.terminalWriteRequest() !== null ||
+      this.sessionCloseRequest() !== null ||
       this.hostKeyRequest() !== null ||
       this.hostCredentialRequest() !== null
     );
@@ -3504,6 +3541,69 @@ export class TerminalWorkspace {
     this.resolveTerminalWrite("deny");
   }
 
+  /**
+   * Records the user's choice for a pending session close request. Approval
+   * closes the session's panel (spawning a fresh session when it was the last
+   * panel) and records an `approval` audit entry; deny, Esc and back record
+   * `deny`. Session close is never allowlisted. If the session already left
+   * the workspace the overlay stays open with an error and nothing closes or
+   * is audited as approved.
+   */
+  resolveSessionClose(decision: "allow" | "deny"): boolean {
+    const request = this.sessionCloseRequest();
+    if (request === null) return false;
+    if (this.disposed) {
+      this.sessionCloseRequest.set(null);
+      return false;
+    }
+    const now = Date.now();
+    const detail =
+      request.task.length > 0 ? request.task : request.sessionLabel;
+    if (decision === "deny") {
+      this.sessionCloseRequest.set(null);
+      this.recordAudit({
+        kind: "deny",
+        blockId: null,
+        decision: "deny",
+        source: "plugin",
+        actor: request.actor,
+        detail,
+        at: now,
+      });
+      this.scheduleRefocus(request.panelId);
+      return true;
+    }
+    const layout = this.layout();
+    const available =
+      this.sessions.has(request.sessionId) &&
+      this.panelSessions.get(request.panelId) === request.sessionId &&
+      layout !== null &&
+      allPanels(layout).includes(request.panelId);
+    if (!available) {
+      this.sessionCloseRequest.set({ ...request, error: "unavailable" });
+      return false;
+    }
+    // Clear first: closePanel refuses while a global approval is pending.
+    this.sessionCloseRequest.set(null);
+    this.closePanel(request.panelId);
+    this.recordAudit({
+      kind: "approval",
+      blockId: null,
+      decision: "allow",
+      source: "plugin",
+      actor: request.actor,
+      detail,
+      at: now,
+    });
+    this.scheduleRefocus(this.focusedPanel());
+    return true;
+  }
+
+  /** Esc / back / dismiss of the session close overlay counts as a deny. */
+  dismissSessionClose() {
+    this.resolveSessionClose("deny");
+  }
+
   private sendApproved(
     panelId: string,
     session: TerminalSession,
@@ -3693,6 +3793,7 @@ export class TerminalWorkspace {
   private clearApproval() {
     if (this.ruleApprovalRequest() !== null) this.ruleApprovalRequest.set(null);
     if (this.terminalWriteRequest() !== null) this.terminalWriteRequest.set(null);
+    if (this.sessionCloseRequest() !== null) this.sessionCloseRequest.set(null);
     const request = this.approvalRequest();
     if (request === null) return;
     this.approvalRequest.set(null);
@@ -3899,6 +4000,7 @@ export class TerminalWorkspace {
       this.disposed ||
       this.ruleApprovalRequest() !== null ||
       this.terminalWriteRequest() !== null ||
+      this.sessionCloseRequest() !== null ||
       this.approvalRequest() !== null ||
       this.pasteConfirmPanel() !== "" ||
       this.searchPanel() !== "" ||
@@ -4674,6 +4776,42 @@ export class TerminalWorkspace {
   }
 
   /**
+   * Opens a fresh terminal session for an extension. Returns the new session
+   * id or null when the workspace is disposed or a modal surface is open.
+   */
+  private hostOpenSession(): string | null {
+    if (this.disposed || this.transientHostOverlayOpen()) return null;
+    return this.newTab();
+  }
+
+  /**
+   * Opens the confirmation overlay for an extension-originated session close
+   * request. The extension only gets `pending`/`refused`; `resolveSessionClose`
+   * closes the panel exclusively after the user approves. Busy overlays and
+   * missing sessions are refused.
+   */
+  private hostRequestSessionClose(
+    request: HostSessionCloseRequest,
+  ): HostSessionCloseOutcome {
+    if (this.disposed || this.transientHostOverlayOpen()) return "refused";
+    const session = this.sessions.get(request.sessionId);
+    if (session === undefined) return "refused";
+    const panelId = this.panelForSession(request.sessionId);
+    if (panelId === null) return "refused";
+    if (this.agentRadarOpen()) this.agentRadarOpen.set(false);
+    this.resetGhost();
+    this.sessionCloseRequest.set({
+      sessionId: request.sessionId,
+      panelId,
+      sessionLabel: session.title().trim() || "terminal",
+      actor: pluginActor(request.owner),
+      task: request.task,
+      requestedAt: Date.now(),
+    });
+    return "pending";
+  }
+
+  /**
    * Routes an extension command request through the trust gate as a
    * `plugin` source; the actor is attributed as `plugin:<owner>`. The
    * approval overlay shows the sanitized command, allowlist rules may run it
@@ -5095,6 +5233,9 @@ export class TerminalWorkspace {
     if (this.approvalRequest()?.panelId === panelId) this.clearApproval();
     if (this.terminalWriteRequest()?.panelId === panelId) {
       this.dismissTerminalWrite();
+    }
+    if (this.sessionCloseRequest()?.panelId === panelId) {
+      this.dismissSessionClose();
     }
     if (this.blockDetail()?.panelId === panelId) this.blockDetail.set(null);
     if (this.ghostPanel() === panelId) this.resetGhost();

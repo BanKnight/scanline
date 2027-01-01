@@ -557,6 +557,27 @@ test(
 );
 
 test(
+  "refreshes docs/screenshots/current-session-close.png",
+  async () => {
+    const app = await open("./SessionCloseApp.tsx", {
+      width: 1240,
+      height: 710,
+      colorScheme: "light",
+      locale: "en-US",
+      localeSettings: { languages: ["en-US"] },
+    });
+    await app.waitUntil(() => app.texts().includes("Running"), { timeout: 15000 });
+    await cleanPrompt(app, true);
+    await app.waitUntil(() => app.shows("id:session-close-overlay"), {
+      timeout: 10000,
+    });
+    await app.wait(250);
+    await app.screenshot("../docs/screenshots/current-session-close.png");
+  },
+  120_000,
+);
+
+test(
   "refreshes docs/screenshots/current-trust-rules.png",
   async () => {
     const app = await open("./TrustRulesApp.tsx", {

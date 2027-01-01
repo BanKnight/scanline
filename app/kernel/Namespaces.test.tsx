@@ -816,6 +816,123 @@ test("terminal write namespace requires policy, validates raw input and only ret
   expect(missing.api.terminals.write("demo", "s1", "echo ok")).toBe("refused");
 });
 
+test("session create/close writes require policy, validate ids and only return pending or refused", () => {
+  const closeCalls: { owner: string; sessionId: string; task: string }[] = [];
+  let openResult: string | null = "s9";
+  let openThrows = false;
+  let closeResult: "pending" | "refused" = "pending";
+  let closeThrows = false;
+  const provider: HostNamespaceProvider = {
+    listSessions: () => [],
+    readBlocks: () => undefined,
+    openSession: () => {
+      if (openThrows) throw new Error("boom");
+      return openResult;
+    },
+    requestSessionClose: (request) => {
+      closeCalls.push(request);
+      if (closeThrows) throw new Error("boom");
+      return closeResult;
+    },
+  };
+  const host = new PluginHost(undefined, undefined, undefined, provider);
+  host.kernel.syncOwners([{ id: "core", trusted: true }, { id: "demo" }]);
+
+  // Default deny for both writes; authorization records the denied resources.
+  expect(codeOf(() => host.api.sessions.create("demo"))).toBe(
+    "ERR_KERNEL_DENIED",
+  );
+  expect(
+    host.authorization.audit("demo").some(
+      (event) =>
+        event.capability === "sessions.write" &&
+        event.resource === "workspace" &&
+        event.decision === "deny",
+    ),
+  ).toBe(true);
+  expect(codeOf(() => host.api.sessions.close("demo", "s1"))).toBe(
+    "ERR_KERNEL_DENIED",
+  );
+  expect(
+    host.authorization.audit("demo").some(
+      (event) =>
+        event.capability === "sessions.write" &&
+        event.resource === "session:s1" &&
+        event.decision === "deny",
+    ),
+  ).toBe(true);
+  expect(closeCalls).toEqual([]);
+
+  // Create: validated id passes, hostile/unvalidated provider output is null.
+  host.authorization.allow("demo", "sessions.write", "workspace");
+  expect(host.api.sessions.create("demo")).toBe("s9");
+  openResult = "bad id";
+  expect(host.api.sessions.create("demo")).toBeNull();
+  openResult = "";
+  expect(host.api.sessions.create("demo")).toBeNull();
+  openResult = "x".repeat(NAMESPACE_LIMITS.sessionIdChars + 1);
+  expect(host.api.sessions.create("demo")).toBeNull();
+  openResult = null;
+  expect(host.api.sessions.create("demo")).toBeNull();
+  openThrows = true;
+  expect(host.api.sessions.create("demo")).toBeNull();
+  openThrows = false;
+
+  // Close: ids are validated, policy is per session, task is cleaned.
+  expect(codeOf(() => host.api.sessions.close("demo", "bad id"))).toBe(
+    "ERR_KERNEL_INVALID",
+  );
+  expect(codeOf(() => host.api.sessions.close("demo", ""))).toBe(
+    "ERR_KERNEL_INVALID",
+  );
+  expect(codeOf(() => host.api.sessions.close("demo", "s2"))).toBe(
+    "ERR_KERNEL_DENIED",
+  );
+  host.authorization.allow("demo", "sessions.write", "session:s1");
+  expect(host.api.sessions.close("demo", "s1", " run\u0007 it ")).toBe(
+    "pending",
+  );
+  closeResult = "refused";
+  expect(host.api.sessions.close("demo", "s1")).toBe("refused");
+  closeThrows = true;
+  expect(host.api.sessions.close("demo", "s1")).toBe("refused");
+  closeThrows = false;
+  expect(closeCalls).toEqual([
+    { owner: "demo", sessionId: "s1", task: "run it" },
+    { owner: "demo", sessionId: "s1", task: "" },
+    { owner: "demo", sessionId: "s1", task: "" },
+  ]);
+
+  // The owner argument must match the calling extension; unknown owners fail.
+  host.kernel.syncOwners([
+    { id: "core", trusted: true },
+    { id: "demo" },
+    { id: "other" },
+  ]);
+  host.authorization.allow("other", "sessions.write");
+  expect(codeOf(() => host.apiFor("demo").sessions.create("other"))).toBe(
+    "ERR_KERNEL_DENIED",
+  );
+  expect(
+    codeOf(() => host.apiFor("demo").sessions.close("other", "s1")),
+  ).toBe("ERR_KERNEL_DENIED");
+  expect(codeOf(() => host.api.sessions.create("ghost"))).toBe(
+    "ERR_KERNEL_UNKNOWN_OWNER",
+  );
+  expect(codeOf(() => host.api.sessions.close("ghost", "s1"))).toBe(
+    "ERR_KERNEL_UNKNOWN_OWNER",
+  );
+
+  const missing = new PluginHost(undefined, undefined, undefined, {
+    listSessions: () => [],
+    readBlocks: () => undefined,
+  });
+  missing.kernel.syncOwners([{ id: "demo" }]);
+  missing.authorization.allow("demo", "sessions.write");
+  expect(missing.api.sessions.create("demo")).toBeNull();
+  expect(missing.api.sessions.close("demo", "s1")).toBe("refused");
+});
+
 test("trust rule requests require scoped policy, validate patterns and only return pending or refused", () => {
   const calls: {
     owner: string;

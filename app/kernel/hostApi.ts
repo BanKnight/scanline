@@ -41,6 +41,7 @@ import {
   type HostExecOutcome,
   type HostNamespaceProvider,
   type HostPluginInfo,
+  type HostSessionCloseOutcome,
   type HostSessionSummary,
   type HostTerminalStatus,
   type HostTerminalWriteOutcome,
@@ -136,6 +137,23 @@ export interface ExtensionApi {
    */
   readonly sessions: {
     list(owner: string): HostSessionSummary[];
+    /**
+     * Open a new terminal session/tab in the host (authorization
+     * `sessions.write` on `workspace` + audit). Returns the new session id,
+     * or null when the host refused (busy overlay or unavailable).
+     */
+    create(owner: string): string | null;
+    /**
+     * Requests closing one session through the host confirmation overlay
+     * (authorization `sessions.write` on `session:<id>` + trust audit).
+     * Returns `pending` when the overlay opened and `refused` otherwise; only
+     * the user's approval closes the session.
+     */
+    close(
+      owner: string,
+      sessionId: string,
+      task?: string,
+    ): HostSessionCloseOutcome;
   };
   readonly blocks: {
     recent(owner: string, sessionId: string, limit?: number): HostBlockSnapshot[];
@@ -398,6 +416,20 @@ export function createExtensionApi(
         requireOwnerMatch(owner);
         requireLoadedOwner(kernel, owner);
         return namespaces.sessionsList(owner);
+      },
+      create(owner: string): string | null {
+        requireOwnerMatch(owner);
+        requireLoadedOwner(kernel, owner);
+        return namespaces.sessionsCreate(owner);
+      },
+      close(
+        owner: string,
+        sessionId: string,
+        task?: string,
+      ): HostSessionCloseOutcome {
+        requireOwnerMatch(owner);
+        requireLoadedOwner(kernel, owner);
+        return namespaces.sessionsClose(owner, sessionId, task);
       },
     }),
     blocks: Object.freeze({

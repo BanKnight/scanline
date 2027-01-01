@@ -728,6 +728,38 @@ terminalWrite.unavailable:
   en: The target session is no longer running; nothing was written.
   zh-CN: 目标会话已不在运行；未写入任何内容。
 
+sessionClose.title:
+  en: Close session · plugin asks to close
+  zh-CN: 关闭会话 · 插件请求关闭
+
+sessionClose.source:
+  en: "Request source: %{actor}"
+  zh-CN: "请求来源：%{actor}"
+
+sessionClose.target:
+  en: "Target session: %{session}"
+  zh-CN: "目标会话：%{session}"
+
+sessionClose.task:
+  en: "Task: %{task}"
+  zh-CN: "任务说明：%{task}"
+
+sessionClose.warning:
+  en: Closing ends this session and its shell process. Any command still running in it is terminated.
+  zh-CN: 关闭会结束该会话及其 shell 进程，正在运行的命令会被终止。
+
+sessionClose.approve:
+  en: Close session
+  zh-CN: 关闭会话
+
+sessionClose.note:
+  en: Session close is never added to the allowlist; either choice is recorded in the trust audit log and the session closes only after you approve.
+  zh-CN: 关闭会话永远不会加入白名单；无论批准还是拒绝都会写入信任审计，且仅在批准后才会关闭。
+
+sessionClose.unavailable:
+  en: The session is no longer open; nothing was closed.
+  zh-CN: 会话已不存在；未关闭任何会话。
+
 trust.toastAllowlist:
   en: Added to allowlist
   zh-CN: 已加入白名单
