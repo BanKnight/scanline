@@ -186,6 +186,19 @@ test("updatePluginSettingToml preserves BOM and line endings and rejects bad inp
   expect(() => updatePluginSettingToml("", "demo", "k", "a\u0000b")).toThrow(
     "unsupported characters",
   );
+  expect(() => updatePluginSettingToml("", "demo", "k", "a\u061cb")).toThrow(
+    "unsupported characters",
+  );
+  expect(() => updatePluginSettingToml("", "demo", "k", "\ud83d")).toThrow(
+    "unsupported characters",
+  );
+  expect(() =>
+    updatePluginSettingToml("", "demo", "k", '"'.repeat(2500)),
+  ).toThrow("too long to save");
+  const emoji = updatePluginSettingToml("", "demo", "k", "hi 😀");
+  expect(parseConfigToml(emoji).overrides.pluginSettings).toEqual({
+    demo: { k: "hi 😀" },
+  });
   expect(() =>
     updatePluginSettingToml(
       "",

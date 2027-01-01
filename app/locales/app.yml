@@ -2548,8 +2548,8 @@ settings.aiInvalid:
   zh-CN: "AI 设置校验失败：%{error}"
 
 settings.pluginGuide:
-  en: "Plugins extend Scanline through the signed extension API; settings they contribute are saved to scanline.toml under [plugin_settings] and restored on launch. Installing, enabling, or disabling plugins isn't available in this build."
-  zh-CN: "插件通过签名扩展 API 扩展 Scanline；它们贡献的设置会保存到 scanline.toml 的 [plugin_settings] 并在启动时恢复。当前版本不支持安装、启用或禁用插件。"
+  en: "Plugins extend Scanline through the signed extension API; settings they contribute are saved to scanline.toml under [plugin_settings] and restored on launch. Values are stored in plain text, so don't put secrets in plugin settings. Installing, enabling, or disabling plugins isn't available in this build."
+  zh-CN: "插件通过签名扩展 API 扩展 Scanline；它们贡献的设置会保存到 scanline.toml 的 [plugin_settings] 并在启动时恢复。设置值以明文保存，请勿在其中存放密钥等敏感信息。当前版本不支持安装、启用或禁用插件。"
 
 settings.pluginStorageWarning:
   en: "Plugin settings could not be saved to scanline.toml; changes stay in memory for this session."

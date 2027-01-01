@@ -91,6 +91,23 @@ test("setting contributions validate, order, resolve defaults and roll back", ()
     resolveSettingValue(mirror, "x".repeat(KERNEL_LIMITS.settingValueChars + 1)),
   ).toBe("/srv/mirror");
   expect(resolveSettingValue(mirror, "a\u0000b")).toBe("/srv/mirror");
+  // Repeated calls must keep rejecting stored control/bidi text (no regex
+  // lastIndex state leaking between validations).
+  for (let i = 0; i < 3; i += 1) {
+    expect(resolveSettingValue(mirror, "a\u0000b")).toBe("/srv/mirror");
+    expect(resolveSettingValue(mirror, "a\u061cb")).toBe("/srv/mirror");
+    expect(resolveSettingValue(mirror, "a\u2066b")).toBe("/srv/mirror");
+    expect(resolveSettingValue(mirror, "\ud83d")).toBe("/srv/mirror");
+  }
+  expect(
+    codeOf(() => kernel.setSetting("demo", "enabled", "a\u0000b")),
+  ).toBe("ERR_KERNEL_INVALID");
+  expect(
+    codeOf(() => kernel.setSetting("demo", "enabled", "a\u2066b")),
+  ).toBe("ERR_KERNEL_INVALID");
+  expect(
+    codeOf(() => kernel.setSetting("demo", "enabled", "\ud83d")),
+  ).toBe("ERR_KERNEL_INVALID");
 
   // Conflict is per owner: a different owner may reuse the same key.
   expect(

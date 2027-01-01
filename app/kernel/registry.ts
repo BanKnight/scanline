@@ -241,7 +241,8 @@ const EVENT_NAME = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,95}$/;
 const SETTING_KEY = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const MAX_TITLE_CHARS = 120;
 const MAX_MESSAGE_CHARS = 300;
-const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2064\ufeff]/g;
+const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g;
+const CONTROL_TEXT = /[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/;
 const LOCALE_TAG = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/;
 
 /** Whether `value` is a valid owner id (shared with host config validation). */
@@ -254,8 +255,27 @@ export function isValidSettingKey(value: unknown): value is string {
   return typeof value === "string" && SETTING_KEY.test(value);
 }
 
+function hasLoneSurrogate(text: string): boolean {
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = text.charCodeAt(i + 1);
+      if (!(next >= 0xdc00 && next <= 0xdfff)) return true;
+      i += 1;
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function cleanText(text: string, max: number): string {
-  return text.replace(CONTROL_CHARS, "").slice(0, max);
+  const cleaned = text.replace(CONTROL_CHARS, "");
+  if (cleaned.length <= max) return cleaned;
+  const sliced = cleaned.slice(0, max);
+  // Do not cut a surrogate pair in half at the truncation boundary.
+  const last = sliced.charCodeAt(sliced.length - 1);
+  return last >= 0xd800 && last <= 0xdbff ? sliced.slice(0, -1) : sliced;
 }
 
 function isPromiseLike<T>(value: T | Promise<T>): value is Promise<T> {
@@ -273,7 +293,7 @@ function plainObject(value: unknown): value is Record<string, unknown> {
 }
 
 function validSettingText(text: string): boolean {
-  return !CONTROL_CHARS.test(text);
+  return !CONTROL_TEXT.test(text) && !hasLoneSurrogate(text);
 }
 
 function cleanOneLine(text: string, max: number): string {
@@ -799,6 +819,12 @@ export class PluginKernel {
       throw new KernelError(
         "ERR_KERNEL_LIMIT",
         `setting value exceeds ${KERNEL_LIMITS.settingValueChars} characters`,
+      );
+    }
+    if (!validSettingText(value)) {
+      throw new KernelError(
+        "ERR_KERNEL_INVALID",
+        "setting value contains unsupported characters",
       );
     }
     const mapKey = `${owner}\u0000${key}`;

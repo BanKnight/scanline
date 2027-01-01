@@ -884,8 +884,9 @@ native `ShellIntegration` (no TSX `fs.write` capability).
   written as TOML strings through `savePluginSetting`, hydrated into the kernel namespace on
   configure and when an owner loads later, external file edits followed while the session still
   holds the old value, and local divergence written back); a failed save shows a warning block
-  and leaves the session value live; the guide banner states this and that installing, enabling
-  or disabling plugins is not available yet; extension-supplied label/description/placeholder and
+  and leaves the session value live; the guide banner states this, warns that values are stored
+  in plain text (do not store secrets), and that installing, enabling or disabling plugins is not
+  available yet; extension-supplied label/description/placeholder and
   option text accepts a plain string or a bounded locale map resolved by `localizedSettingText`
   for the active locale; contributions render in one host group rather than the spec's per-plugin
   `settings_sections` model, and there is no trusted chip yet — the plugin manager UI awaits the

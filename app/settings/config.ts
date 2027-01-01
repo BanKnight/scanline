@@ -701,8 +701,22 @@ function parseScalar(raw: string): Parsed<Scalar> {
   return { ok: false, error: "unsupported value (expected a string or number)" };
 }
 
+function hasLoneSurrogate(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = value.charCodeAt(i + 1);
+      if (!(next >= 0xdc00 && next <= 0xdfff)) return true;
+      i += 1;
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function hasUnsafeChars(value: string): boolean {
-  return UNSAFE_TEXT.test(value);
+  return UNSAFE_TEXT.test(value) || hasLoneSurrogate(value);
 }
 
 /** Replaces unsafe characters in a trusted-shape message with `?`. */
@@ -1758,6 +1772,11 @@ export function updatePluginSettingToml(
     ? key
     : JSON.stringify(key);
   const rendered = `${keyText} = ${formatTomlValue(value ?? "")}`;
+  if (value !== null && rendered.length > CONFIG_MAX_LINE_LENGTH) {
+    throw new Error(
+      `plugin setting value is too long to save in scanline.toml (max ${CONFIG_MAX_LINE_LENGTH} characters per line after escaping)`,
+    );
+  }
   const tables: { header: number; end: number }[] = [];
   const keyLines: number[] = [];
   let currentTable: { header: number; end: number } | null = null;

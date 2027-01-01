@@ -231,7 +231,12 @@ export interface SaveConfigOptions {
 
 function configErrorMessage(cause: unknown): string {
   const text = cause instanceof Error ? cause.message : String(cause);
-  return text.replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ").slice(0, 512);
+  return text
+    .replace(
+      /[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u2069\ufeff]+/g,
+      " ",
+    )
+    .slice(0, 512);
 }
 
 /** Writes a regular config file through a sibling temp file and rename. */
