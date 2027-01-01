@@ -9,6 +9,7 @@ import {
   parseConfigToml,
   updateConfigToml,
   updateKeybarToml,
+  updatePluginSettingToml,
   type AppConfig,
   type ConfigError,
   type ConfigPatch,
@@ -83,8 +84,31 @@ function sameConfig(a: AppConfig, b: AppConfig): boolean {
     sameKeybarKeys(a.keybar.keys, b.keybar.keys) &&
     sameAi(a.ai, b.ai) &&
     sameSnippets(a.snippets, b.snippets) &&
-    sameShortcuts(a.shortcuts, b.shortcuts)
+    sameShortcuts(a.shortcuts, b.shortcuts) &&
+    samePluginSettings(a.pluginSettings, b.pluginSettings)
   );
+}
+
+function samePluginSettings(
+  a: Readonly<Record<string, Readonly<Record<string, string>>>>,
+  b: Readonly<Record<string, Readonly<Record<string, string>>>>,
+): boolean {
+  if (a === b) return true;
+  const aOwners = Object.keys(a);
+  const bOwners = Object.keys(b);
+  if (aOwners.length !== bOwners.length) return false;
+  for (const owner of aOwners) {
+    if (!Object.hasOwn(b, owner)) return false;
+    const left = a[owner]!;
+    const right = b[owner]!;
+    const leftKeys = Object.keys(left);
+    const rightKeys = Object.keys(right);
+    if (leftKeys.length !== rightKeys.length) return false;
+    for (const key of leftKeys) {
+      if (!Object.hasOwn(right, key) || left[key] !== right[key]) return false;
+    }
+  }
+  return true;
 }
 
 function sameKeybarKeys(
@@ -340,6 +364,61 @@ export interface SettingsSource {
   pollMs?: number;
   /** Apple shortcut conventions (`mod` = Command); defaults to the platform. */
   appleKeys?: boolean;
+}
+
+/**
+ * Persists one plugin setting under `[plugin_settings."<owner>"]` without
+ * disturbing other keys, comments or tables. Passing `null` removes the key.
+ * The written file is pre-validated by the parser before replacing it.
+ */
+export async function savePluginSetting(
+  owner: string,
+  key: string,
+  value: string | null,
+  options: SaveConfigOptions = {},
+): Promise<ConfigSaveResult> {
+  const path = options.path === undefined ? configFilePath() : options.path;
+  if (path === null) {
+    return { ok: false, error: "config path unavailable" };
+  }
+  const store = options.store ?? defaultConfigStore;
+  return enqueueConfigSave(async () => {
+    try {
+      const source = await store.read(path);
+      const next = updatePluginSettingToml(source ?? "", owner, key, value);
+      const parsed = parseConfigToml(next);
+      if (parsed.errors.length > 0) {
+        return {
+          ok: false,
+          error: "scanline.toml has errors; fix them before saving",
+        };
+      }
+      await store.write(path, next);
+      if (options.apply !== false) {
+        const current = appConfig();
+        const settings: Record<string, Record<string, string>> = {};
+        for (const existingOwner of Object.keys(current.pluginSettings)) {
+          settings[existingOwner] = { ...current.pluginSettings[existingOwner]! };
+        }
+        if (value === null) {
+          const ownerSettings = Object.hasOwn(settings, owner)
+            ? settings[owner]!
+            : undefined;
+          if (ownerSettings !== undefined) {
+            delete ownerSettings[key];
+            if (Object.keys(ownerSettings).length === 0) delete settings[owner];
+          }
+        } else {
+          if (!Object.hasOwn(settings, owner)) settings[owner] = {};
+          settings[owner]![key] = value;
+        }
+        appConfig.set({ ...current, pluginSettings: settings });
+      }
+      return { ok: true };
+    } catch (cause) {
+      return { ok: false, error: configErrorMessage(cause) };
+    }
+  });
 }
 
 /** Starts watching a settings source; returns a stop function for cleanup. */

@@ -5,6 +5,7 @@ import {
   KERNEL_LIMITS,
   KernelError,
   PluginKernel,
+  localizedSettingText,
   resolveSettingValue,
   type OwnerSpec,
 } from "./registry";
@@ -360,4 +361,175 @@ test("keepSettings keeps values but rolls contribution definitions back", () => 
   kernel.syncOwners([{ id: "core", trusted: true }, { id: "demo" }]);
   kernel.disposeOwner("demo");
   expect(kernel.getSetting("demo", "enabled")).toBe(undefined);
+});
+
+test("setting text accepts locale maps and resolves by locale", () => {
+  const kernel = new PluginKernel();
+  kernel.syncOwners([{ id: "core", trusted: true }, { id: "demo" }]);
+  kernel.registerSetting("demo", {
+    key: "mode",
+    label: { "zh-CN": "模式", en: "Mode" },
+    description: { en: "Mode desc", "zh-CN": "模式说明" },
+    kind: "select",
+    order: 1,
+    options: [
+      { label: { en: "Fast", "zh-CN": "快速" }, value: "fast" },
+      { label: { "zh-CN": "严格", en: "Strict" }, value: "strict" },
+    ],
+  });
+  kernel.registerSetting("demo", {
+    key: "mirror",
+    label: { "zh-CN": "镜像路径" },
+    kind: "text",
+    placeholder: { en: "Path", "zh-CN": "路径" },
+  });
+  const [mirror, mode] = kernel.listSettingDefs("demo");
+  expect(mode).toMatchObject({
+    label: "Mode",
+    description: "Mode desc",
+    labelLocales: { "zh-CN": "模式", en: "Mode" },
+  });
+  expect(mode.options).toEqual([
+    {
+      label: "Fast",
+      labelLocales: { en: "Fast", "zh-CN": "快速" },
+      value: "fast",
+    },
+    {
+      label: "Strict",
+      labelLocales: { "zh-CN": "严格", en: "Strict" },
+      value: "strict",
+    },
+  ]);
+  expect(
+    localizedSettingText(mode.label, mode.labelLocales, "en-US"),
+  ).toBe("Mode");
+  expect(localizedSettingText(mode.label, mode.labelLocales, "zh-CN")).toBe(
+    "模式",
+  );
+  expect(localizedSettingText(mode.label, mode.labelLocales, "zh")).toBe(
+    "模式",
+  );
+  expect(localizedSettingText(mode.label, mode.labelLocales, "fr-FR")).toBe(
+    "Mode",
+  );
+  // A map without `en` falls back to its alphabetically first tag.
+  expect(mirror!.label).toBe("镜像路径");
+  expect(localizedSettingText(mirror!.label, mirror!.labelLocales, "en")).toBe(
+    "镜像路径",
+  );
+  expect(
+    localizedSettingText(
+      mirror!.placeholder!,
+      mirror!.placeholderLocales,
+      "zh-CN",
+    ),
+  ).toBe("路径");
+
+  const bad = (def: Parameters<PluginKernel["registerSetting"]>[1]) =>
+    codeOf(() => kernel.registerSetting("demo", def));
+  expect(bad({ key: "bad1", label: {}, kind: "text" })).toBe(
+    "ERR_KERNEL_INVALID",
+  );
+  expect(
+    bad({ key: "bad2", label: { "bad tag!": "x" }, kind: "text" }),
+  ).toBe("ERR_KERNEL_INVALID");
+  expect(
+    bad({
+      key: "bad3",
+      label: {
+        en: "a",
+        zh: "b",
+        fr: "c",
+        de: "d",
+        es: "e",
+        it: "f",
+        pt: "g",
+        ja: "h",
+        ko: "i",
+      },
+      kind: "text",
+    }),
+  ).toBe("ERR_KERNEL_INVALID");
+  const badType: Parameters<PluginKernel["registerSetting"]>[1] = JSON.parse(
+    '{"key":"bad4","label":{"en":1},"kind":"text"}',
+  );
+  expect(bad(badType)).toBe("ERR_KERNEL_INVALID");
+
+  // Over-long localized text is clamped to the same per-field caps as strings.
+  kernel.registerSetting("demo", {
+    key: "clamped",
+    label: { en: "x".repeat(120) },
+    kind: "select",
+    options: [
+      { label: { en: "z".repeat(90), "zh-CN": "w".repeat(90) }, value: "a" },
+      { label: "B", value: "b" },
+    ],
+  });
+  kernel.registerSetting("demo", {
+    key: "clampedText",
+    label: "T",
+    kind: "text",
+    placeholder: { "zh-CN": "y".repeat(120) },
+  });
+  const defs = kernel.listSettingDefs("demo");
+  const clamped = defs.find((def) => def.key === "clamped")!;
+  const clampedText = defs.find((def) => def.key === "clampedText")!;
+  expect(clamped.label.length).toBe(KERNEL_LIMITS.settingLabelChars);
+  expect(clamped.labelLocales!.en!.length).toBe(KERNEL_LIMITS.settingLabelChars);
+  expect(clampedText.placeholder!.length).toBe(
+    KERNEL_LIMITS.settingPlaceholderChars,
+  );
+  expect(clamped.options![0]!.label.length).toBe(
+    KERNEL_LIMITS.settingOptionLabelChars,
+  );
+  expect(clamped.options![0]!.labelLocales!["zh-CN"]!.length).toBe(
+    KERNEL_LIMITS.settingOptionLabelChars,
+  );
+});
+
+test("setting change hook reports explicit writes and removals only", () => {
+  const kernel = new PluginKernel();
+  kernel.syncOwners([{ id: "core", trusted: true }, { id: "demo" }]);
+  kernel.registerSetting("demo", {
+    key: "enabled",
+    label: "Enabled",
+    kind: "toggle",
+  });
+  const changes: { owner: string; key: string; value: string | null }[] = [];
+  const off = kernel.onSettingChange((change) => changes.push(change));
+  const offThrowing = kernel.onSettingChange(() => {
+    throw new Error("listener bug");
+  });
+  kernel.setSetting("demo", "enabled", "true");
+  kernel.setSetting("demo", "enabled", "true");
+  expect(changes).toEqual([
+    { owner: "demo", key: "enabled", value: "true" },
+  ]);
+  kernel.setSetting("demo", "enabled", "false");
+  expect(changes.length).toBe(2);
+  expect(kernel.removeSetting("demo", "enabled")).toBe(true);
+  expect(changes[2]).toEqual({
+    owner: "demo",
+    key: "enabled",
+    value: null,
+  });
+  expect(kernel.removeSetting("demo", "enabled")).toBe(false);
+  expect(changes.length).toBe(3);
+
+  // Bulk owner disposal clears settings without emitting per-key removals.
+  kernel.setSetting("demo", "enabled", "true");
+  const beforeDispose = changes.length;
+  kernel.disposeOwner("demo");
+  expect(changes.length).toBe(beforeDispose);
+
+  // Disposing a listener stops delivery.
+  offThrowing();
+  off();
+  kernel.syncOwners([{ id: "core", trusted: true }, { id: "demo" }]);
+  kernel.setSetting("demo", "enabled", "true");
+  expect(changes.length).toBe(beforeDispose);
+  expect(
+    codeOf(() => kernel.onSettingChange("nope" as unknown as () => void)),
+  ).toBe("ERR_KERNEL_INVALID");
 });

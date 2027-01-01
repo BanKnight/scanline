@@ -1,10 +1,16 @@
 /**
  * Scanline's `scanline.toml` settings: a small TOML reader for the supported
  * keys (flat or grouped under `[appearance]` / `[terminal]` / `[ai]` /
- * `[keybar]` / `[keys]`), validation and defaults. Unknown keys and tables
- * are ignored so the file can grow without breaking older builds.
+ * `[keybar]` / `[keys]` / `[plugin_settings."<owner>"]`), validation and
+ * defaults. Unknown keys and tables are ignored so the file can grow without
+ * breaking older builds.
  */
 
+import {
+  KERNEL_LIMITS,
+  isValidOwnerId,
+  isValidSettingKey,
+} from "../kernel/registry";
 import {
   SHORTCUT_ACTION_IDS,
   findResolvedConflict,
@@ -252,6 +258,8 @@ export interface AppConfig {
   snippets: SnippetConfig[];
   /** `[keys]` overrides keyed by action id; absent actions use defaults. */
   shortcuts: Record<string, string>;
+  /** Persisted contributed setting values: owner → key → string value. */
+  pluginSettings: Record<string, Record<string, string>>;
 }
 
 export const DEFAULT_CONFIG: Readonly<AppConfig> = {
@@ -271,6 +279,7 @@ export const DEFAULT_CONFIG: Readonly<AppConfig> = {
   ai: { ...DEFAULT_AI_CONFIG },
   snippets: [],
   shortcuts: {},
+  pluginSettings: {},
 };
 
 export interface ConfigOverrides {
@@ -290,6 +299,41 @@ export interface ConfigOverrides {
   ai?: Partial<AiConfig>;
   snippets?: SnippetConfig[];
   shortcuts?: Record<string, string>;
+  pluginSettings?: Record<string, Record<string, string>>;
+}
+
+/**
+ * Copies persisted plugin setting values, dropping entries whose owner or
+ * key fails the kernel's identifier rules (never used as trusted input).
+ */
+export function clonePluginSettings(
+  source:
+    | Readonly<Record<string, Readonly<Record<string, string>>>>
+    | undefined,
+): Record<string, Record<string, string>> {
+  const result: Record<string, Record<string, string>> = {};
+  if (source === undefined || source === null || typeof source !== "object") {
+    return result;
+  }
+  for (const owner of Object.keys(source)) {
+    if (!isValidOwnerId(owner)) continue;
+    const settings = source[owner];
+    if (
+      settings === null ||
+      typeof settings !== "object" ||
+      Array.isArray(settings)
+    ) {
+      continue;
+    }
+    const copy: Record<string, string> = {};
+    for (const key of Object.keys(settings)) {
+      if (!isValidSettingKey(key)) continue;
+      const value = settings[key];
+      if (typeof value === "string") copy[key] = value;
+    }
+    if (Object.keys(copy).length > 0) result[owner] = copy;
+  }
+  return result;
 }
 
 export interface ConfigError {
@@ -333,6 +377,9 @@ export const KEYBAR_MAX_KEYS = 12;
 const SNIPPET_PARAMS_MAX = 20;
 const SNIPPET_PARAM_NAME_MAX = 32;
 const CONFIG_MAX_LINES = 2000;
+const PLUGIN_SETTINGS_HEADER_QUOTED = /^\[plugin_settings\."([A-Za-z0-9][A-Za-z0-9._-]{0,63})"\]$/;
+const PLUGIN_SETTINGS_HEADER_BARE = /^\[plugin_settings\.([A-Za-z0-9][A-Za-z0-9_-]{0,63})\]$/;
+const PLUGIN_SETTING_BARE_KEY = /^[A-Za-z0-9_-]+$/;
 const CONFIG_MAX_LINE_LENGTH = 4096;
 const CONFIG_MAX_ERRORS = 50;
 const MESSAGE_VALUE_LIMIT = 64;
@@ -802,6 +849,11 @@ export function parseConfigToml(
   const shortcuts: Record<string, string> = {};
   const shortcutLines: Partial<Record<ShortcutActionId, number>> = {};
   let shortcutsTouched = false;
+  const pluginSettings: Record<string, Record<string, string>> = {};
+  let pluginOwner: string | null = null;
+  let pluginOwnerRejected = false;
+  let pluginSettingsTouched = false;
+  let pluginSettingsTotal = 0;
 
   const errorAt = (lineNo: number, key: string, message: string): void => {
     pushError({ line: lineNo, key, message });
@@ -1175,6 +1227,29 @@ export function parseConfigToml(
         pushError({ line: lineNo, message: "array tables are not supported" });
         return;
       }
+      if (/^\[plugin_settings(?:\.|\])/.test(line)) {
+        section = "";
+        activeSnippet = null;
+        snippetSectionRejected = false;
+        activeDefaultsOnly = false;
+        pluginOwner = null;
+        pluginOwnerRejected = false;
+        const quoted = PLUGIN_SETTINGS_HEADER_QUOTED.exec(line);
+        const bare = quoted === null ? PLUGIN_SETTINGS_HEADER_BARE.exec(line) : null;
+        const owner = quoted !== null ? quoted[1]! : bare !== null ? bare[1]! : null;
+        if (owner === null) {
+          pushError({
+            line: lineNo,
+            message: 'invalid plugin settings table (expected [plugin_settings."owner"])',
+          });
+          pluginOwnerRejected = true;
+          return;
+        }
+        pluginOwner = owner;
+        return;
+      }
+      pluginOwner = null;
+      pluginOwnerRejected = false;
       const match = /^\[([A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)\]$/.exec(line);
       if (!match) {
         pushError({ line: lineNo, message: "invalid table header" });
@@ -1232,7 +1307,90 @@ export function parseConfigToml(
       pushError({ line: lineNo, message: "expected `key = value`" });
       return;
     }
-    const key = line.slice(0, equals).trim();
+    const rawKey = line.slice(0, equals).trim();
+    if (pluginOwnerRejected) return;
+    if (pluginOwner !== null) {
+      const keyMatch = /^(?:"([A-Za-z0-9][A-Za-z0-9._-]{0,63})"|([A-Za-z0-9_-]+))$/.exec(
+        rawKey,
+      );
+      if (keyMatch === null) {
+        pushError({ line: lineNo, message: "invalid plugin setting key" });
+        return;
+      }
+      const settingKey = keyMatch[1] ?? keyMatch[2]!;
+      if (!isValidSettingKey(settingKey)) {
+        pushError({ line: lineNo, message: "invalid plugin setting key" });
+        return;
+      }
+      const owner = pluginOwner;
+      const qualified = `plugin_settings.${owner}.${settingKey}`;
+      const scalar = parseScalar(line.slice(equals + 1));
+      if (!scalar.ok) {
+        errorAt(lineNo, qualified, scalar.error);
+        return;
+      }
+      let value: string;
+      if (scalar.value.kind === "string") value = scalar.value.value;
+      else if (scalar.value.kind === "bool") {
+        value = scalar.value.value ? "true" : "false";
+      } else {
+        errorAt(lineNo, qualified, "expected a string or boolean");
+        return;
+      }
+      if (value.length > KERNEL_LIMITS.settingValueChars) {
+        errorAt(
+          lineNo,
+          qualified,
+          `plugin setting value exceeds ${KERNEL_LIMITS.settingValueChars} characters`,
+        );
+        return;
+      }
+      if (hasUnsafeChars(value)) {
+        errorAt(lineNo, qualified, "plugin setting value contains unsupported characters");
+        return;
+      }
+      let ownerSettings = Object.hasOwn(pluginSettings, owner)
+        ? pluginSettings[owner]!
+        : undefined;
+      const existing =
+        ownerSettings !== undefined && Object.hasOwn(ownerSettings, settingKey);
+      if (!existing) {
+        if (ownerSettings === undefined) {
+          if (Object.keys(pluginSettings).length >= KERNEL_LIMITS.maxOwners) {
+            errorAt(
+              lineNo,
+              qualified,
+              `too many plugin settings owners (max ${KERNEL_LIMITS.maxOwners})`,
+            );
+            return;
+          }
+        } else if (Object.keys(ownerSettings).length >= KERNEL_LIMITS.settingsPerOwner) {
+          errorAt(
+            lineNo,
+            qualified,
+            `too many plugin settings for ${owner} (max ${KERNEL_LIMITS.settingsPerOwner})`,
+          );
+          return;
+        }
+        if (pluginSettingsTotal >= KERNEL_LIMITS.totalSettings) {
+          errorAt(
+            lineNo,
+            qualified,
+            `too many plugin settings (max ${KERNEL_LIMITS.totalSettings})`,
+          );
+          return;
+        }
+        if (ownerSettings === undefined) {
+          ownerSettings = {};
+          pluginSettings[owner] = ownerSettings;
+        }
+        pluginSettingsTotal += 1;
+      }
+      ownerSettings![settingKey] = value;
+      pluginSettingsTouched = true;
+      return;
+    }
+    const key = rawKey;
     if (!/^[A-Za-z0-9_-]+$/.test(key)) {
       pushError({ line: lineNo, message: "invalid key" });
       return;
@@ -1421,6 +1579,7 @@ export function parseConfigToml(
   });
 
   if (keybarTouched) overrides.keybar = keybar;
+  if (pluginSettingsTouched) overrides.pluginSettings = pluginSettings;
 
   if (shortcutsTouched) {
     const conflict = findResolvedConflict(shortcuts, appleKeys);
@@ -1548,7 +1707,135 @@ export function mergeConfig(
     ai: { ...base.ai, ...(overrides.ai ?? {}) },
     snippets: overrides.snippets !== undefined ? overrides.snippets : base.snippets,
     shortcuts: { ...(overrides.shortcuts ?? base.shortcuts) },
+    pluginSettings: clonePluginSettings(
+      overrides.pluginSettings !== undefined
+        ? overrides.pluginSettings
+        : base.pluginSettings,
+    ),
   };
+}
+
+/**
+ * Replaces (or removes, for `null`) one plugin setting in the
+ * `[plugin_settings."<owner>"]` table, preserving every other line. Values
+ * are always written as TOML strings so numeric-looking or boolean-looking
+ * text round-trips unchanged.
+ */
+export function updatePluginSettingToml(
+  source: string,
+  owner: string,
+  key: string,
+  value: string | null,
+): string {
+  if (typeof owner !== "string" || !isValidOwnerId(owner)) {
+    throw new Error("invalid plugin settings owner");
+  }
+  if (typeof key !== "string" || !isValidSettingKey(key)) {
+    throw new Error("invalid plugin setting key");
+  }
+  if (value !== null) {
+    if (typeof value !== "string") {
+      throw new Error("plugin setting value must be a string or null");
+    }
+    if (value.length > KERNEL_LIMITS.settingValueChars) {
+      throw new Error(
+        `plugin setting value exceeds ${KERNEL_LIMITS.settingValueChars} characters`,
+      );
+    }
+    if (hasUnsafeChars(value)) {
+      throw new Error("plugin setting value contains unsupported characters");
+    }
+  }
+  const bom = source.startsWith("﻿") ? "﻿" : "";
+  const sourceText = bom.length > 0 ? source.slice(1) : source;
+  const eol = sourceText.includes("\r\n") ? "\r\n" : "\n";
+  const trailing = sourceText.length === 0 || /(?:\r?\n)$/.test(sourceText);
+  const lines = sourceText.split(/\r?\n/);
+  if (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
+
+  const headerQuoted = `[plugin_settings.${JSON.stringify(owner)}]`;
+  const keyText = PLUGIN_SETTING_BARE_KEY.test(key)
+    ? key
+    : JSON.stringify(key);
+  const rendered = `${keyText} = ${formatTomlValue(value ?? "")}`;
+  const tables: { header: number; end: number }[] = [];
+  const keyLines: number[] = [];
+  let currentTable: { header: number; end: number } | null = null;
+  for (let i = 0; i < lines.length; i += 1) {
+    const content = stripComment(lines[i]!).trim();
+    if (content.length === 0) continue;
+    if (content.startsWith("[")) {
+      if (currentTable !== null) currentTable.end = i;
+      currentTable = null;
+      const quoted = PLUGIN_SETTINGS_HEADER_QUOTED.exec(content);
+      const bare =
+        quoted === null ? PLUGIN_SETTINGS_HEADER_BARE.exec(content) : null;
+      const tableOwner =
+        quoted !== null ? quoted[1]! : bare !== null ? bare[1]! : null;
+      if (tableOwner === owner) {
+        currentTable = { header: i, end: lines.length };
+        tables.push(currentTable);
+      }
+      continue;
+    }
+    if (currentTable === null) continue;
+    const equals = content.indexOf("=");
+    if (equals < 0) continue;
+    const match =
+      /^(?:"([A-Za-z0-9][A-Za-z0-9._-]{0,63})"|([A-Za-z0-9_-]+))$/.exec(
+        content.slice(0, equals).trim(),
+      );
+    if (match === null) continue;
+    if ((match[1] ?? match[2]) === key) keyLines.push(i);
+  }
+
+  if (value === null) {
+    if (keyLines.length === 0) return source;
+    const remove = new Set(keyLines);
+    for (const table of tables) {
+      let hasContent = false;
+      for (let i = table.header + 1; i < table.end; i += 1) {
+        if (remove.has(i)) continue;
+        if (lines[i]!.trim() !== "") {
+          hasContent = true;
+          break;
+        }
+      }
+      if (!hasContent) remove.add(table.header);
+    }
+    const kept = lines.filter((_, i) => !remove.has(i));
+    let output = kept.join(eol);
+    if (output.length > 0 && trailing) output += eol;
+    return bom + output;
+  }
+
+  if (keyLines.length === 0) {
+    if (tables.length > 0) {
+      const table = tables[tables.length - 1]!;
+      let insertAt = table.end;
+      while (insertAt > table.header + 1 && lines[insertAt - 1]!.trim() === "") {
+        insertAt -= 1;
+      }
+      const atEnd = insertAt === lines.length;
+      lines.splice(insertAt, 0, rendered);
+      let output = lines.join(eol);
+      if (output.length > 0 && (trailing || atEnd)) output += eol;
+      return bom + output;
+    }
+    if (lines.length > 0 && lines[lines.length - 1]!.trim() !== "") lines.push("");
+    lines.push(headerQuoted, rendered);
+    let output = lines.join(eol);
+    if (output.length > 0) output += eol;
+    return bom + output;
+  }
+
+  const last = keyLines[keyLines.length - 1]!;
+  lines[last] = rendered;
+  const remove = new Set(keyLines.slice(0, -1));
+  const kept = lines.filter((_, i) => !remove.has(i));
+  let output = kept.join(eol);
+  if (output.length > 0 && trailing) output += eol;
+  return bom + output;
 }
 
 

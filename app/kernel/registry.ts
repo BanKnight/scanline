@@ -36,6 +36,8 @@ export const KERNEL_LIMITS = {
   settingOptionValueChars: 64,
   settingOptionLabelChars: 60,
   settingOptions: 8,
+  settingLocales: 8,
+  settingLocaleChars: 24,
   diagnostics: 200,
 } as const;
 
@@ -109,8 +111,22 @@ export type EventListener = (payload: unknown) => void | Promise<void>;
 /** Setting control kinds the host settings page can render. */
 export type SettingKind = "toggle" | "text" | "select";
 
+/**
+ * Extension-supplied settings text: a plain string, or a map of BCP 47
+ * locale tags (for example `{ en: "Sync mode", "zh-CN": "同步模式" }`) whose
+ * English or first value is the fallback. The host localizes it with
+ * `localizedSettingText`; values are treated as data and sanitized.
+ */
+export type SettingText = string | Readonly<Record<string, string>>;
+
 export interface SettingOption {
+  label: SettingText;
+  value: string;
+}
+
+export interface SettingOptionInfo {
   label: string;
+  labelLocales?: Record<string, string>;
   value: string;
 }
 
@@ -121,12 +137,12 @@ export interface SettingOption {
  */
 export interface SettingDef {
   key: string;
-  label: string;
-  description?: string;
+  label: SettingText;
+  description?: SettingText;
   kind: SettingKind;
   defaultValue?: string;
   options?: readonly SettingOption[];
-  placeholder?: string;
+  placeholder?: SettingText;
   /** Ascending order inside the settings page; defaults to 0. */
   order?: number;
 }
@@ -135,12 +151,22 @@ export interface SettingDefInfo {
   owner: string;
   key: string;
   label: string;
+  labelLocales?: Record<string, string>;
   description?: string;
+  descriptionLocales?: Record<string, string>;
   kind: SettingKind;
   defaultValue: string;
-  options?: SettingOption[];
+  options?: SettingOptionInfo[];
   placeholder?: string;
+  placeholderLocales?: Record<string, string>;
   order: number;
+}
+
+/** One committed setting change; `value: null` means the key was removed. */
+export interface SettingChange {
+  owner: string;
+  key: string;
+  value: string | null;
 }
 
 export interface KernelSnapshot {
@@ -171,11 +197,14 @@ interface SettingDefStoredEntry {
   owner: string;
   key: string;
   label: string;
+  labelLocales?: Record<string, string>;
   description?: string;
+  descriptionLocales?: Record<string, string>;
   kind: SettingKind;
   defaultValue: string;
-  options?: SettingOption[];
+  options?: SettingOptionInfo[];
   placeholder?: string;
+  placeholderLocales?: Record<string, string>;
   order: number;
   seq: number;
   registration: Registration;
@@ -213,6 +242,17 @@ const SETTING_KEY = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const MAX_TITLE_CHARS = 120;
 const MAX_MESSAGE_CHARS = 300;
 const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2064\ufeff]/g;
+const LOCALE_TAG = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/;
+
+/** Whether `value` is a valid owner id (shared with host config validation). */
+export function isValidOwnerId(value: unknown): value is string {
+  return typeof value === "string" && OWNER_ID.test(value);
+}
+
+/** Whether `value` is a valid per-owner setting key (shared with host config). */
+export function isValidSettingKey(value: unknown): value is string {
+  return typeof value === "string" && SETTING_KEY.test(value);
+}
 
 function cleanText(text: string, max: number): string {
   return text.replace(CONTROL_CHARS, "").slice(0, max);
@@ -238,6 +278,95 @@ function validSettingText(text: string): boolean {
 
 function cleanOneLine(text: string, max: number): string {
   return cleanText(text, max).replace(/\s+/g, " ").trim();
+}
+
+interface NormalizedSettingText {
+  text: string;
+  locales?: Record<string, string>;
+}
+
+/**
+ * Validates extension-supplied setting text: a plain string or a bounded
+ * locale map. Returns `undefined` when every variant cleans to empty.
+ */
+function normalizeSettingText(
+  raw: unknown,
+  max: number,
+  key: string,
+  field: string,
+): NormalizedSettingText | undefined {
+  if (typeof raw === "string") {
+    const cleaned = cleanOneLine(raw, max);
+    return cleaned.length === 0 ? undefined : { text: cleaned };
+  }
+  if (!plainObject(raw)) {
+    throw new KernelError(
+      "ERR_KERNEL_INVALID",
+      `setting ${key} ${field} must be text or a locale map`,
+    );
+  }
+  const tags = Object.keys(raw);
+  if (tags.length === 0 || tags.length > KERNEL_LIMITS.settingLocales) {
+    throw new KernelError(
+      "ERR_KERNEL_INVALID",
+      `setting ${key} ${field} needs 1..${KERNEL_LIMITS.settingLocales} locales`,
+    );
+  }
+  const locales: Record<string, string> = {};
+  for (const tag of tags) {
+    if (!LOCALE_TAG.test(tag) || tag.length > KERNEL_LIMITS.settingLocaleChars) {
+      throw new KernelError(
+        "ERR_KERNEL_INVALID",
+        `setting ${key} ${field} has an invalid locale tag`,
+      );
+    }
+    const value = raw[tag];
+    if (typeof value !== "string") {
+      throw new KernelError(
+        "ERR_KERNEL_INVALID",
+        `setting ${key} ${field} locale ${tag} must be text`,
+      );
+    }
+    const cleaned = cleanOneLine(value, max);
+    if (cleaned.length > 0) locales[tag] = cleaned;
+  }
+  const keys = Object.keys(locales);
+  if (keys.length === 0) return undefined;
+  let fallback = locales.en;
+  if (fallback === undefined) {
+    keys.sort((a, b) => a.localeCompare(b));
+    fallback = locales[keys[0]!]!;
+  }
+  return { text: fallback, locales };
+}
+
+/**
+ * Picks the text for `locale` from a contributed setting's locale map:
+ * exact tag, then case-insensitive exact tag, then its base language, then
+ * the default fallback text.
+ */
+export function localizedSettingText(
+  text: string,
+  locales: Readonly<Record<string, string>> | undefined,
+  locale: string,
+): string {
+  if (locales === undefined) return text;
+  const wanted = typeof locale === "string" ? locale.trim() : "";
+  if (wanted.length > 0) {
+    if (Object.hasOwn(locales, wanted)) return locales[wanted]!;
+    const lower = wanted.toLowerCase();
+    for (const tag of Object.keys(locales)) {
+      if (tag.toLowerCase() === lower) return locales[tag]!;
+    }
+    const base = lower.split("-")[0]!;
+    for (const tag of Object.keys(locales)) {
+      if (tag.toLowerCase() === base) return locales[tag]!;
+    }
+    for (const tag of Object.keys(locales)) {
+      if (tag.toLowerCase().startsWith(`${base}-`)) return locales[tag]!;
+    }
+  }
+  return text;
 }
 
 /**
@@ -278,6 +407,7 @@ export class PluginKernel {
   private readonly settingDefs = new Map<string, SettingDefStoredEntry>();
   private readonly diagnosticsList: Diagnostic[] = [];
   private readonly changeListeners = new Set<() => void>();
+  private readonly settingChangeListeners = new Set<(change: SettingChange) => void>();
   private uiSeq = 0;
   private listenerSeq = 0;
   private settingDefSeq = 0;
@@ -297,6 +427,25 @@ export class PluginKernel {
       if (done) return;
       done = true;
       this.changeListeners.delete(listener);
+    };
+  }
+
+  /**
+   * Subscribes to committed per-owner setting writes and removals (the host
+   * uses this to persist contributed values). Bulk owner disposal and
+   * hydration through `setSetting` with an identical value do not notify.
+   * Listener errors are isolated from the registry.
+   */
+  onSettingChange(listener: (change: SettingChange) => void): Disposer {
+    if (typeof listener !== "function") {
+      throw new KernelError("ERR_KERNEL_INVALID", "setting listener is not callable");
+    }
+    this.settingChangeListeners.add(listener);
+    let done = false;
+    return () => {
+      if (done) return;
+      done = true;
+      this.settingChangeListeners.delete(listener);
     };
   }
 
@@ -653,6 +802,7 @@ export class PluginKernel {
       );
     }
     const mapKey = `${owner}\u0000${key}`;
+    const previous = this.settings.get(mapKey);
     if (!this.settings.has(mapKey)) {
       this.checkOwnerLimit(owner, "setting", KERNEL_LIMITS.settingsPerOwner);
       if (this.settings.size >= KERNEL_LIMITS.totalSettings) {
@@ -665,6 +815,9 @@ export class PluginKernel {
     }
     this.settings.set(mapKey, value);
     this.notifyChange();
+    if (previous !== value) {
+      this.notifySettingChange({ owner, key, value });
+    }
   }
 
   removeSetting(owner: string, key: string): boolean {
@@ -682,6 +835,7 @@ export class PluginKernel {
       this.settings.delete(mapKey);
       this.notifyChange();
     }
+    this.notifySettingChange({ owner, key, value: null });
     return true;
   }
 
@@ -713,34 +867,28 @@ export class PluginKernel {
         `invalid setting kind: ${String(def.kind)}`,
       );
     }
-    if (typeof def.label !== "string") {
-      throw new KernelError(
-        "ERR_KERNEL_INVALID",
-        `setting ${def.key} has no label`,
-      );
-    }
-    const label = cleanOneLine(def.label, KERNEL_LIMITS.settingLabelChars);
-    if (label.length === 0) {
+    const labelNorm = normalizeSettingText(
+      def.label,
+      KERNEL_LIMITS.settingLabelChars,
+      def.key,
+      "label",
+    );
+    if (labelNorm === undefined) {
       throw new KernelError(
         "ERR_KERNEL_INVALID",
         `setting ${def.key} has an empty label`,
       );
     }
-    let description: string | undefined;
+    let descriptionNorm: NormalizedSettingText | undefined;
     if (def.description !== undefined) {
-      if (typeof def.description !== "string") {
-        throw new KernelError(
-          "ERR_KERNEL_INVALID",
-          `setting ${def.key} description must be text`,
-        );
-      }
-      const cleaned = cleanOneLine(
+      descriptionNorm = normalizeSettingText(
         def.description,
         KERNEL_LIMITS.settingDescriptionChars,
+        def.key,
+        "description",
       );
-      if (cleaned.length > 0) description = cleaned;
     }
-    let settingOptions: SettingOption[] | undefined;
+    let settingOptions: SettingOptionInfo[] | undefined;
     if (def.options !== undefined) {
       if (def.kind !== "select") {
         throw new KernelError(
@@ -761,7 +909,7 @@ export class PluginKernel {
       const seen = new Set<string>();
       settingOptions = [];
       for (const option of def.options) {
-        if (!plainObject(option) || typeof option.label !== "string" || typeof option.value !== "string") {
+        if (!plainObject(option) || typeof option.value !== "string") {
           throw new KernelError(
             "ERR_KERNEL_INVALID",
             `setting ${def.key} has an invalid option`,
@@ -786,17 +934,25 @@ export class PluginKernel {
           );
         }
         seen.add(value);
-        const optionLabel = cleanOneLine(
+        const optionLabelNorm = normalizeSettingText(
           option.label,
           KERNEL_LIMITS.settingOptionLabelChars,
+          def.key,
+          "option label",
         );
-        if (optionLabel.length === 0) {
+        if (optionLabelNorm === undefined) {
           throw new KernelError(
             "ERR_KERNEL_INVALID",
             `setting ${def.key} has an option with an empty label`,
           );
         }
-        settingOptions.push({ label: optionLabel, value });
+        settingOptions.push({
+          label: optionLabelNorm.text,
+          ...(optionLabelNorm.locales === undefined
+            ? {}
+            : { labelLocales: optionLabelNorm.locales }),
+          value,
+        });
       }
     } else if (def.kind === "select") {
       throw new KernelError(
@@ -841,19 +997,20 @@ export class PluginKernel {
         );
       }
     }
-    let placeholder: string | undefined;
+    let placeholderNorm: NormalizedSettingText | undefined;
     if (def.placeholder !== undefined) {
-      if (def.kind !== "text" || typeof def.placeholder !== "string") {
+      if (def.kind !== "text") {
         throw new KernelError(
           "ERR_KERNEL_INVALID",
           `setting ${def.key} placeholder requires kind text`,
         );
       }
-      const cleaned = cleanOneLine(
+      placeholderNorm = normalizeSettingText(
         def.placeholder,
         KERNEL_LIMITS.settingPlaceholderChars,
+        def.key,
+        "placeholder",
       );
-      if (cleaned.length > 0) placeholder = cleaned;
     }
     const order =
       typeof def.order === "number" && Number.isFinite(def.order) ? def.order : 0;
@@ -891,12 +1048,27 @@ export class PluginKernel {
     this.settingDefs.set(mapKey, {
       owner,
       key: def.key,
-      label,
-      ...(description === undefined ? {} : { description }),
+      label: labelNorm.text,
+      ...(labelNorm.locales === undefined ? {} : { labelLocales: labelNorm.locales }),
+      ...(descriptionNorm === undefined
+        ? {}
+        : {
+            description: descriptionNorm.text,
+            ...(descriptionNorm.locales === undefined
+              ? {}
+              : { descriptionLocales: descriptionNorm.locales }),
+          }),
       kind: def.kind,
       defaultValue,
       ...(settingOptions === undefined ? {} : { options: settingOptions }),
-      ...(placeholder === undefined ? {} : { placeholder }),
+      ...(placeholderNorm === undefined
+        ? {}
+        : {
+            placeholder: placeholderNorm.text,
+            ...(placeholderNorm.locales === undefined
+              ? {}
+              : { placeholderLocales: placeholderNorm.locales }),
+          }),
       order,
       seq: ++this.settingDefSeq,
       registration,
@@ -923,13 +1095,30 @@ export class PluginKernel {
       owner: entry.owner,
       key: entry.key,
       label: entry.label,
+      ...(entry.labelLocales === undefined
+        ? {}
+        : { labelLocales: { ...entry.labelLocales } }),
       ...(entry.description === undefined ? {} : { description: entry.description }),
+      ...(entry.descriptionLocales === undefined
+        ? {}
+        : { descriptionLocales: { ...entry.descriptionLocales } }),
       kind: entry.kind,
       defaultValue: entry.defaultValue,
       ...(entry.options === undefined
         ? {}
-        : { options: entry.options.map((option) => ({ ...option })) }),
+        : {
+            options: entry.options.map((option) => ({
+              label: option.label,
+              ...(option.labelLocales === undefined
+                ? {}
+                : { labelLocales: { ...option.labelLocales } }),
+              value: option.value,
+            })),
+          }),
       ...(entry.placeholder === undefined ? {} : { placeholder: entry.placeholder }),
+      ...(entry.placeholderLocales === undefined
+        ? {}
+        : { placeholderLocales: { ...entry.placeholderLocales } }),
       order: entry.order,
     }));
   }
@@ -1000,6 +1189,16 @@ export class PluginKernel {
         listener();
       } catch {
         // Registry observers must never break registration or rollback.
+      }
+    }
+  }
+
+  private notifySettingChange(change: SettingChange): void {
+    for (const listener of [...this.settingChangeListeners]) {
+      try {
+        listener({ ...change });
+      } catch {
+        // Persistence observers must never break a committed setting write.
       }
     }
   }

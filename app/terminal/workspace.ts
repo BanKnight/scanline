@@ -10,6 +10,7 @@ import {
 } from "../ai/prompts";
 import {
   DEFAULT_CONFIG,
+  clonePluginSettings,
   type AiProviderKind,
   type AppConfig,
   type ConfigPatch,
@@ -18,6 +19,7 @@ import {
 import {
   saveConfigPatch,
   saveKeybarConfig,
+  savePluginSetting,
   type ConfigSaveResult,
 } from "../settings/runtime";
 import {
@@ -342,6 +344,10 @@ export interface TerminalWorkspaceOptions {
   keybarSave?: (keybar: KeybarConfig) => Promise<ConfigSaveResult>;
   /** Overrides the settings writer for field edits (tests). */
   configSave?: (patch: ConfigPatch) => Promise<ConfigSaveResult>;
+  /** Overrides the plugin setting writer (tests); `null` disables persistence. */
+  pluginSettingSave?:
+    | ((owner: string, key: string, value: string | null) => Promise<ConfigSaveResult>)
+    | null;
   /** Overrides the host/key vault controller (tests). */
   vault?: VaultController;
   /** Overrides the vault persistence (tests); `null` keeps it in memory. */
@@ -501,6 +507,8 @@ export class TerminalWorkspace {
   readonly trustStorageFailed = signal(false);
   /** True when history persistence failed; history stays in memory only. */
   readonly historyStorageFailed = signal(false);
+  /** True when a plugin setting could not be saved; the session value stays live. */
+  readonly pluginSettingsStorageFailed = signal(false);
   /** Whether the cross-session Agent activity radar overlay is open. */
   readonly agentRadarOpen = signal(false);
   /** Today's reported agent token usage (resets on the local calendar day). */
@@ -526,10 +534,17 @@ export class TerminalWorkspace {
   /** Bumped on every plugin registry mutation so host views re-read contributions. */
   readonly pluginRevision = signal(0);
   private unsubscribePluginUi: (() => void) | null = null;
+  private unsubscribePluginSettings: (() => void) | null = null;
   private readonly trustPersistence: TrustPersistence | null;
   private readonly historyPersistence: HistoryPersistence | null;
   private readonly keybarSave: (keybar: KeybarConfig) => Promise<ConfigSaveResult>;
   private readonly configSave: (patch: ConfigPatch) => Promise<ConfigSaveResult>;
+  private readonly pluginSettingSave:
+    | ((owner: string, key: string, value: string | null) => Promise<ConfigSaveResult>)
+    | null;
+  private persistedPluginSettings: Record<string, Record<string, string>> = {};
+  private pluginSettingsHydrating = false;
+  private pluginSettingsSaveTail: Promise<void> = Promise.resolve();
   private readonly hostConnectorFactory: HostConnectorFactory | null;
   private readonly sftpLocal: SftpLocalFs | undefined;
   private hostCredentialResolver: ((value: string | null) => void) | null = null;
@@ -582,6 +597,13 @@ export class TerminalWorkspace {
   private modelGhostReady = false;
 
   constructor(options: TerminalWorkspaceOptions = {}) {
+    this.pluginSettingSave =
+      options.pluginSettingSave === undefined
+        ? savePluginSetting
+        : options.pluginSettingSave;
+    this.persistedPluginSettings = clonePluginSettings(
+      this.config.pluginSettings,
+    );
     this.plugins = new PluginHost(undefined, undefined, undefined, {
       listSessions: () => this.hostSessionSummaries(),
       readBlocks: (sessionId, limit) => this.hostSessionBlocks(sessionId, limit),
@@ -596,9 +618,16 @@ export class TerminalWorkspace {
     });
     this.plugins.syncOwners([{ id: "core", trusted: true }]);
     this.unsubscribePluginUi = this.plugins.kernel.subscribe(() => {
+      this.hydratePluginSettings();
       this.refreshPluginStatus();
       if (!this.disposed) this.pluginRevision.update((revision) => revision + 1);
     });
+    this.unsubscribePluginSettings = this.plugins.kernel.onSettingChange(
+      (change) => {
+        if (this.disposed || this.pluginSettingsHydrating) return;
+        this.queuePluginSettingSave(change.owner, change.key, change.value);
+      },
+    );
     this.refreshPluginStatus();
     this.trustPersistence =
       options.trustPersistence === undefined
@@ -3715,6 +3744,10 @@ export class TerminalWorkspace {
   /** Stores the latest live config so ghost completion follows settings. */
   configure(next: AppConfig) {
     if (this.disposed) return;
+    const nextPluginSettings = clonePluginSettings(next.pluginSettings);
+    const previousPluginSettings = this.persistedPluginSettings;
+    this.persistedPluginSettings = nextPluginSettings;
+    this.reconcilePluginSettings(previousPluginSettings, nextPluginSettings);
     const prev = this.config;
     this.config = next;
     if (
@@ -3949,6 +3982,10 @@ export class TerminalWorkspace {
     if (this.unsubscribePluginUi !== null) {
       this.unsubscribePluginUi();
       this.unsubscribePluginUi = null;
+    }
+    if (this.unsubscribePluginSettings !== null) {
+      this.unsubscribePluginSettings();
+      this.unsubscribePluginSettings = null;
     }
     this.plugins.dispose();
     this.inputGateKeys.clear();
@@ -4196,6 +4233,148 @@ export class TerminalWorkspace {
     if (!sameStatusItems(this.pluginStatusRight(), next.right)) {
       this.pluginStatusRight.set(next.right);
     }
+  }
+
+  /** Waits for queued plugin-setting writes (tests and shutdown). */
+  async flushPluginSettings(): Promise<void> {
+    await this.pluginSettingsSaveTail;
+  }
+
+  /** Applies persisted values to owners that are already loaded. */
+  private hydratePluginSettings(): void {
+    if (this.pluginSettingsHydrating || this.disposed) return;
+    const kernel = this.plugins.kernel;
+    const persisted = this.persistedPluginSettings;
+    this.pluginSettingsHydrating = true;
+    try {
+      for (const owner of Object.keys(persisted)) {
+        if (!kernel.hasOwner(owner)) continue;
+        const settings = persisted[owner]!;
+        for (const key of Object.keys(settings)) {
+          let current: string | undefined;
+          try {
+            current = kernel.getSetting(owner, key);
+          } catch {
+            continue;
+          }
+          if (current !== undefined) continue;
+          try {
+            kernel.setSetting(owner, key, settings[key]!);
+          } catch {
+            // Limits or validation reject out-of-range persisted values.
+          }
+        }
+      }
+    } finally {
+      this.pluginSettingsHydrating = false;
+    }
+  }
+
+  /**
+   * Reconciles the kernel against a config refresh: values still equal to
+   * the old persisted value follow the file (including deletions); a local
+   * session value that diverged is kept and written back.
+   */
+  private reconcilePluginSettings(
+    previous: Readonly<Record<string, Readonly<Record<string, string>>>>,
+    next: Readonly<Record<string, Readonly<Record<string, string>>>>,
+  ): void {
+    if (this.pluginSettingsHydrating || this.disposed) return;
+    const kernel = this.plugins.kernel;
+    const owners = new Set([...Object.keys(previous), ...Object.keys(next)]);
+    this.pluginSettingsHydrating = true;
+    try {
+      for (const owner of owners) {
+        if (!kernel.hasOwner(owner)) continue;
+        const oldSettings = previous[owner] ?? {};
+        const newSettings = next[owner] ?? {};
+        const keys = new Set([
+          ...Object.keys(oldSettings),
+          ...Object.keys(newSettings),
+        ]);
+        for (const key of keys) {
+          const hadOld = Object.hasOwn(oldSettings, key);
+          const hasNew = Object.hasOwn(newSettings, key);
+          const oldValue = hadOld ? oldSettings[key] : undefined;
+          const newValue = hasNew ? newSettings[key] : undefined;
+          let current: string | undefined;
+          try {
+            current = kernel.getSetting(owner, key);
+          } catch {
+            continue;
+          }
+          if (hasNew && newValue !== undefined) {
+            if (current === newValue) continue;
+            if (current === undefined || !hadOld || current === oldValue) {
+              try {
+                kernel.setSetting(owner, key, newValue);
+              } catch {
+                // Out-of-range persisted values stay ignored.
+              }
+            } else {
+              this.queuePluginSettingSave(owner, key, current);
+            }
+          } else if (hadOld && oldValue !== undefined) {
+            if (current === oldValue) {
+              try {
+                kernel.removeSetting(owner, key);
+              } catch {
+                // Owner vanished or key rejected; nothing to clear.
+              }
+            } else if (current !== undefined) {
+              this.queuePluginSettingSave(owner, key, current);
+            }
+          }
+        }
+      }
+    } finally {
+      this.pluginSettingsHydrating = false;
+    }
+  }
+
+  private queuePluginSettingSave(
+    owner: string,
+    key: string,
+    value: string | null,
+  ): void {
+    const save = this.pluginSettingSave;
+    if (save === null) return;
+    this.pluginSettingsSaveTail = this.pluginSettingsSaveTail.then(async () => {
+      let result: ConfigSaveResult;
+      try {
+        result = await save(owner, key, value);
+      } catch (cause) {
+        result = {
+          ok: false,
+          error: cause instanceof Error ? cause.message : String(cause),
+        };
+      }
+      if (result.ok) this.recordPersistedPluginSetting(owner, key, value);
+      if (this.disposed) return;
+      this.pluginSettingsStorageFailed.set(!result.ok);
+    });
+  }
+
+  private recordPersistedPluginSetting(
+    owner: string,
+    key: string,
+    value: string | null,
+  ): void {
+    const next: Record<string, Record<string, string>> = {};
+    for (const existingOwner of Object.keys(this.persistedPluginSettings)) {
+      next[existingOwner] = { ...this.persistedPluginSettings[existingOwner]! };
+    }
+    if (value === null) {
+      const settings = Object.hasOwn(next, owner) ? next[owner]! : undefined;
+      if (settings !== undefined) {
+        delete settings[key];
+        if (Object.keys(settings).length === 0) delete next[owner];
+      }
+    } else {
+      if (!Object.hasOwn(next, owner)) next[owner] = {};
+      next[owner]![key] = value;
+    }
+    this.persistedPluginSettings = next;
   }
 
   /** Runs the command behind a status-strip contribution. */
