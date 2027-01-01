@@ -281,6 +281,25 @@ export class NshExtensionLoader {
     return this._safeMode;
   }
 
+  /**
+   * Seeds the user profile's disabled list before startup so listed packages
+   * are skipped during the activation pass (never admitted or activated).
+   * Ignored once the loader has started or been disposed; later changes go
+   * through `disable()` / `enable()`.
+   */
+  presetDisabled(ids: readonly string[]): void {
+    if (this._started || this._disposed) return;
+    if (!Array.isArray(ids)) return;
+    this.disabledOwners.clear();
+    for (const id of ids) {
+      // The profile parser enforces the same limit; keep the cap as defense.
+      if (this.disabledOwners.size >= KERNEL_LIMITS.maxOwners) break;
+      if (typeof id === "string" && isValidOwnerId(id)) {
+        this.disabledOwners.add(id);
+      }
+    }
+  }
+
   /** Activates installed extensions once; later calls are no-ops. */
   async start(): Promise<void> {
     if (this._started || this._disposed) return;

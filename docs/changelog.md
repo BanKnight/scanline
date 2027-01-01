@@ -3,6 +3,16 @@
 > 项目变更 / 交付 / 规则进化的**唯一流水账**（倒序追加）。
 > 当前状态快照见 [STATUS.md](STATUS.md)；待办见 [gtd/next-actions.md](gtd/next-actions.md)；会话交接见 [handoff/current.md](handoff/current.md)。
 
+## 2027-01-01 — 🧩 特性 29（Profile 用户层持久化）
+
+- **背景**：Profile 分层组合已支持 base/user/workspace 三层，但用户层此前只存在于内存派生（`extensionControl.list()`），设置页启停扩展无法跨重启保留，且 NSH 扩展包在启动前无法按用户选择跳过准入/激活。
+- **配置与保存（`app/settings/config.ts`、`app/settings/runtime.ts`）**：新增 `ProfileUserConfig` 与 `[profile.user] disabled`（单行字符串数组、可为空、去重、`isValidOwnerId`、最多 `PROFILE_USER_MAX_DISABLED = 32`、未知 key 保留；错误限定 `profile.user.disabled`）；`mergeConfig` 克隆、`AppConfig`/`ConfigOverrides`/默认值补齐；抽出共享 `parseQuotedArrayParts` 复用 keybar/profile 数组解析；`updateProfileToml` 复用共享 `rewriteTableToml`（保留其他行/注释/表/CRLF/BOM，写前解析预检），`saveProfileUser` 经 `enqueueConfigSave` 串行化保存、成功后即时更新 `appConfig`，`sameConfig` 比较 profile 列表；新增 `configReady()`，首次配置读取应用（或报错/停止）后 resolve。
+- **启动与调和（`app/kernel/nshExtensions.ts`、`app/terminal/TerminalScreen.tsx`、`app/terminal/workspace.ts`）**：`NshExtensionLoader.presetDisabled(ids)` 先校验数组再清空并预置 `disabledOwners`（上限 32、只接受合法 owner id，启动后/销毁后忽略），使被禁用 NSH 包在启动激活阶段被跳过；`TerminalScreen` 的 NSH 启动 effect 等待 `configReady()` 后先 `workspace.configure(config())` 再启动 loader，修复冷启动竞态。`workspace.configure` 在 profile 列表变化时更新 `userDisabled` 并调和（启动前预置 loader；运行期经串行化 `drainProfileReconcile` 收敛、等待进行中的 NSH 启动；profile 与内存选择一致时延迟清除 `profileStorageFailed` 避免 effect 内写 signal）；`setExtensionEnabled(id, enabled)` 持久化排序后的禁用列表，重新启用被禁用 NSH 包会清除持久化项并沿用 loader 的 restart-required/blocked 提示；新增 `removeExtension(id)` 在卸载成功时清理对应 profile 项。
+- **UI 与文案（`app/terminal/SettingsView.tsx`、`app/locales/app.yml`）**：插件管理 Enable/Disable 改经 `workspace.setExtensionEnabled`，Uninstall 改经 `workspace.removeExtension`；disabled/blocked（非安全模式）的 NSH 行提供 Enable，安全模式下禁用；新增 profile 保存失败警告条 `settings-plugin-profile-warning`（复用 `pluginStorageWarning` 样式），新增 `settings.pluginProfileWarning` en/zh-CN。`app/DESIGN.md` Plugin management 行同步说明，无新增 motion。
+- **测试与证据**：`app/settings/ProfileUserConfig.test.tsx` 4 项（解析/merge/默认值与未知 key、非法数组/上限、`updateProfileToml` 往返与校验、`saveProfileUser`）；`app/settings/Runtime.test.tsx` 新增 `configReady` 1 项；`app/terminal/UserProfile.test.tsx` 3 项（启动跳过与组合报告 user 层、启停持久化/失败警示/无关刷新保持内存态/config 调和、NSH 重新启用与移除清理）；`app/kernel/NshExtensions.test.tsx` 新增 `presetDisabled` 1 项；`app/terminal/SettingsExtensionUi.test.tsx` 更新 NSH 启停断言并新增 profile 失败警告与中文文案测试（含 `SettingsExtensionFixture.tsx` profile 记录与确定性失败触发器）。全量门禁 `./test-tier.sh normal` 通过：`nsh check`、`nsh build` 通过，**512 项（511 通过 + 0 失败 + 1 跳过 release 延迟基准）**；fast 档含目标测试通过。
+- **reviewer**：`code-reviewer` 提出 5 项（2 高：冷启动竞态、被禁用 NSH 包无法从设置页重新启用；2 中：卸载/重装不维护 profile、`reconcileUserProfile` 异步未串行化且吞失败；1 低：重复数组解析、未用常量、`presetDisabled` 先清后校验与 warning 清除），均已修复/补测试；`design-reviewer` 因 API `unexpected EOF` 中止，已人工复核（警告条复用既有样式与 token、locale 中英完整、无新 motion）无阻断。
+- **限制 / 后续**：运行期重新启用被禁用的 NSH 包仍需重启（沿用 loader 语义）；per-workspace profile 持久化与 CLI 导出仍待后续批次；其余业务命名空间敏感写与第一方功能迁移继续按 GTD 推进。
+
 ## 2027-01-01 — 🧩 特性 29（Profile/Bundle/Layer 分层组合与组合诊断报告导出）
 
 - **背景**：ADR 0001 §4/§7 与特性 29 要求「支持 profile/bundle 分层组合」且「CLI / 诊断界面可导出 profile 组合树、service 提供者列表、事件订阅者与插件错误」；此前宿主内核/组合内核/授权/扩展管理/UI slot/settings 消费均已落地，但缺少把 base/user/workspace 层叠加为确定组合视图与有界诊断报告导出的能力。

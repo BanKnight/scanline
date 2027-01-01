@@ -35,11 +35,20 @@ let listed: NshExtensionInfo[] = [
   },
 ];
 let installedApi: ExtensionApi | null = null;
+const savedProfile = signal<string[]>([]);
 
 const workspace = new TerminalWorkspace({
   trustPersistence: null,
   historyPersistence: null,
   pluginSettingSave: null,
+  profileSave: async (profile) => {
+    savedProfile.set([...profile.disabled]);
+    // Deterministic failure trigger for the profile-warning UI test.
+    if (profile.disabled.includes("com.example.trustedmod")) {
+      return { ok: false, error: "disk full" };
+    }
+    return { ok: true };
+  },
   nshExtensions: {
     list: () => listed,
     activate: async (raw) => {
@@ -150,6 +159,7 @@ function SettingsExtensionFixture() {
     return JSON.stringify({
       revision,
       safeMode: control.safeMode,
+      profile: savedProfile(),
       list: control
         .list()
         .map((entry) => [entry.id, entry.source, entry.state]),

@@ -22,6 +22,7 @@ const state = (app: Awaited<ReturnType<typeof open>>) =>
   JSON.parse(app.texts("id:fixture-extension-state").join("")) as {
     revision: number;
     safeMode: boolean;
+    profile: string[];
     list: [string, string, string][];
   };
 
@@ -70,6 +71,11 @@ test("plugin management lists host modules and NSH packages and controls host li
   await app.waitUntil(() => entryState(app, HOST) === "running", {
     timeout: 5000,
   });
+  // Enabling a host module records the user profile choice (removed from the
+  // persisted disabled list).
+  await app.waitUntil(() => !state(app).profile.includes(HOST), {
+    timeout: 5000,
+  });
   expect(app.texts(`id:settings-plugin-state-${HOST}`).join("")).toBe(
     "Running",
   );
@@ -98,6 +104,9 @@ test("plugin management lists host modules and NSH packages and controls host li
   await app.waitUntil(() => entryState(app, HOST) === "disabled", {
     timeout: 5000,
   });
+  await app.waitUntil(() => state(app).profile.includes(HOST), {
+    timeout: 5000,
+  });
   expect(app.texts(`id:settings-plugin-state-${HOST}`).join("")).toBe(
     "Disabled",
   );
@@ -117,8 +126,8 @@ test("plugin management lists host modules and NSH packages and controls host li
   );
   expect(app.shows(`id:settings-plugin-enable-${FAIL}`)).toBe(true);
 
-  // NSH packages show their version/source and can be disabled, but enabling
-  // or reloading requires a restart, so no stale action is offered.
+  // NSH packages show their version/source and can be disabled; enabling a
+  // disabled package clears its persisted profile entry and waits for restart.
   expect(app.texts(`id:settings-plugin-state-${NSH}`).join("")).toBe("Active");
   expect(app.texts(`id:settings-plugin-meta-${NSH}`).join("")).toContain(
     "NSH package",
@@ -138,16 +147,33 @@ test("plugin management lists host modules and NSH packages and controls host li
   await app.waitUntil(() => entryState(app, NSH) === "disabled", {
     timeout: 5000,
   });
+  await app.waitUntil(() => state(app).profile.includes(NSH), {
+    timeout: 5000,
+  });
   expect(app.texts(`id:settings-plugin-state-${NSH}`).join("")).toBe(
     "Disabled",
   );
   expect(app.texts(`id:settings-plugin-hint-${NSH}`).join("")).toContain(
     "restart",
   );
-  expect(app.shows(`id:settings-plugin-enable-${NSH}`)).toBe(false);
+  expect(app.shows(`id:settings-plugin-enable-${NSH}`)).toBe(true);
   expect(
     app.texts(`id:settings-plugin-owner-${NSH}-value`).join(""),
   ).toContain("0 commands");
+
+  await app.press(`id:settings-plugin-enable-${NSH}`);
+  await app.waitUntil(() => entryState(app, NSH) === "blocked", {
+    timeout: 5000,
+  });
+  await app.waitUntil(() => !state(app).profile.includes(NSH), {
+    timeout: 5000,
+  });
+  expect(app.shows(`id:settings-plugin-action-error-${NSH}`)).toBe(false);
+  expect(app.texts(`id:settings-plugin-state-${NSH}`).join("")).toBe("Blocked");
+  expect(app.texts(`id:settings-plugin-hint-${NSH}`).join("")).toContain(
+    "restart",
+  );
+  expect(app.shows(`id:settings-plugin-enable-${NSH}`)).toBe(true);
 
   expect(
     app.texts(`id:settings-plugin-state-${INCOMPATIBLE}`).join(""),
@@ -327,6 +353,49 @@ test("plugin management strings follow the active locale", async () => {
     app.accessibility(`id:settings-plugin-uninstall-${NSH}`)?.label,
   ).toBe(`卸载 ${NSH}`);
   expect(app.shows("id:settings-plugin-install")).toBe(true);
+
+  // A failed user-profile write surfaces a localized warning while the
+  // in-memory toggle stays in effect; enabling again clears it.
+  await app.press(`id:settings-plugin-enable-${TRUSTED}`);
+  await app.waitUntil(() => entryState(app, TRUSTED) === "running", {
+    timeout: 5000,
+  });
+  await app.press(`id:settings-plugin-disable-${TRUSTED}`);
+  await app.waitUntil(() => entryState(app, TRUSTED) === "disabled", {
+    timeout: 5000,
+  });
+  await app.waitUntil(() => app.shows("id:settings-plugin-profile-warning"), {
+    timeout: 5000,
+  });
+  expect(
+    app.texts("id:settings-plugin-profile-warning").join(""),
+  ).toBe("用户配置无法保存到 scanline.toml，本次扩展更改仅在重启前生效。");
+});
+
+test("a failed user profile save surfaces a warning and clears on a later save", async () => {
+  const app = await openDesktopPluginGroup();
+  expect(app.shows("id:settings-plugin-profile-warning")).toBe(false);
+  await app.press(`id:settings-plugin-enable-${TRUSTED}`);
+  await app.waitUntil(() => entryState(app, TRUSTED) === "running", {
+    timeout: 5000,
+  });
+  await app.press(`id:settings-plugin-disable-${TRUSTED}`);
+  await app.waitUntil(() => entryState(app, TRUSTED) === "disabled", {
+    timeout: 5000,
+  });
+  await app.waitUntil(() => app.shows("id:settings-plugin-profile-warning"), {
+    timeout: 5000,
+  });
+  expect(
+    app.texts("id:settings-plugin-profile-warning").join(""),
+  ).toContain("restart");
+  await app.press(`id:settings-plugin-enable-${TRUSTED}`);
+  await app.waitUntil(() => entryState(app, TRUSTED) === "running", {
+    timeout: 5000,
+  });
+  await app.waitUntil(() => !app.shows("id:settings-plugin-profile-warning"), {
+    timeout: 5000,
+  });
 });
 
 test("plugin group installs, upgrades and refuses invalid packages", async () => {

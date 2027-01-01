@@ -9,10 +9,12 @@ import {
   updateConfigToml,
   updateKeybarToml,
   updatePluginSettingToml,
+  updateProfileToml,
   type AppConfig,
   type ConfigError,
   type ConfigPatch,
   type KeybarConfig,
+  type ProfileUserConfig,
 } from "./config";
 import {
   CONFIG_FILE_NAME,
@@ -35,6 +37,7 @@ export const appConfigErrors = signal<ConfigError[]>([]);
 let activeWatcher: ConfigWatcher | null = null;
 let activeStop: (() => void) | null = null;
 let subscribers = 0;
+let activeReady: Promise<void> = Promise.resolve();
 // Module-level so a screen remount does not re-run setColorScheme for the
 // scheme that is already applied. Themes are applied by the mounted terminal
 // screen from the host theme registry (core + extension contributions).
@@ -76,7 +79,8 @@ function sameConfig(a: AppConfig, b: AppConfig): boolean {
     a.dualPane === b.dualPane &&
     a.shell === b.shell &&
     a.keybar.visible === b.keybar.visible &&
-    sameKeybarKeys(a.keybar.keys, b.keybar.keys) &&
+    sameStringList(a.keybar.keys, b.keybar.keys) &&
+    sameStringList(a.profileUser.disabled, b.profileUser.disabled) &&
     sameAi(a.ai, b.ai) &&
     sameSnippets(a.snippets, b.snippets) &&
     sameShortcuts(a.shortcuts, b.shortcuts) &&
@@ -106,7 +110,7 @@ function samePluginSettings(
   return true;
 }
 
-function sameKeybarKeys(
+function sameStringList(
   a: readonly string[],
   b: readonly string[],
 ): boolean {
@@ -318,6 +322,46 @@ export async function saveKeybarConfig(
 }
 
 /**
+ * Saves the user profile layer into `[profile.user]` without disturbing
+ * other keys, comments or tables. The written file is validated by the
+ * parser before replacing it; the live `appConfig` updates immediately on
+ * success.
+ */
+export async function saveProfileUser(
+  profileUser: ProfileUserConfig,
+  options: SaveConfigOptions = {},
+): Promise<ConfigSaveResult> {
+  const path = options.path === undefined ? configFilePath() : options.path;
+  if (path === null) {
+    return { ok: false, error: "config path unavailable" };
+  }
+  const store = options.store ?? defaultConfigStore;
+  return enqueueConfigSave(async () => {
+    try {
+      const source = await store.read(path);
+      const next = updateProfileToml(source ?? "", profileUser);
+      const parsed = parseConfigToml(next);
+      if (parsed.errors.length > 0) {
+        return {
+          ok: false,
+          error: "scanline.toml has errors; fix them before saving",
+        };
+      }
+      await store.write(path, next);
+      if (options.apply !== false) {
+        appConfig.set({
+          ...appConfig(),
+          profileUser: { disabled: [...profileUser.disabled] },
+        });
+      }
+      return { ok: true };
+    } catch (cause) {
+      return { ok: false, error: configErrorMessage(cause) };
+    }
+  });
+}
+
+/**
  * Applies a settings-page patch to `scanline.toml` without disturbing other
  * keys, comments or tables. The written file is validated by the parser
  * before replacing the file; the live `appConfig` updates immediately on
@@ -421,11 +465,32 @@ export async function savePluginSetting(
   });
 }
 
+/**
+ * Resolves once the active settings source has completed its first read (or
+ * was stopped before it could); resolves immediately when nothing is watching.
+ * Startup uses this to apply persisted settings before activating NSH packages.
+ */
+export function configReady(): Promise<void> {
+  return activeReady;
+}
+
 /** Starts watching a settings source; returns a stop function for cleanup. */
 export function startSettingsWith(source: SettingsSource): () => void {
   activeWatcher?.stop();
   activeWatcher = null;
+  activeReady = Promise.resolve();
   if (source.path === null) return () => {};
+  let settled = false;
+  let resolveReady: (() => void) | null = null;
+  const ready = new Promise<void>((resolve) => {
+    resolveReady = resolve;
+  });
+  const settleReady = () => {
+    if (settled) return;
+    settled = true;
+    resolveReady?.();
+  };
+  activeReady = ready;
   const appleKeys =
     source.appleKeys === undefined ? appleKeysForPlatform() : source.appleKeys;
   const watcher = new ConfigWatcher({
@@ -439,6 +504,7 @@ export function startSettingsWith(source: SettingsSource): () => void {
       applyRuntimeConfig(next);
       if (appConfigErrors().length > 0) appConfigErrors.set([]);
       if (!sameConfig(appConfig(), next)) appConfig.set(next);
+      settleReady();
     },
     onErrors: (errors) => {
       appConfigErrors.set(errors);
@@ -446,6 +512,7 @@ export function startSettingsWith(source: SettingsSource): () => void {
         const where = error.line > 0 ? `scanline.toml:${error.line}` : "scanline.toml";
         console.warn(`${where}: ${error.message}`);
       }
+      settleReady();
     },
   });
   activeWatcher = watcher;
@@ -454,6 +521,7 @@ export function startSettingsWith(source: SettingsSource): () => void {
   return () => {
     if (stopped) return;
     stopped = true;
+    settleReady();
     watcher.stop();
     if (activeWatcher === watcher) activeWatcher = null;
   };

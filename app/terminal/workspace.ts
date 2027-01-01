@@ -15,11 +15,13 @@ import {
   type AppConfig,
   type ConfigPatch,
   type KeybarConfig,
+  type ProfileUserConfig,
 } from "../settings/config";
 import {
   saveConfigPatch,
   saveKeybarConfig,
   savePluginSetting,
+  saveProfileUser,
   type ConfigSaveResult,
 } from "../settings/runtime";
 import {
@@ -428,6 +430,10 @@ export interface TerminalWorkspaceOptions {
   pluginSettingSave?:
     | ((owner: string, key: string, value: string | null) => Promise<ConfigSaveResult>)
     | null;
+  /** Overrides the user profile writer (tests); `null` disables persistence. */
+  profileSave?:
+    | ((profile: ProfileUserConfig) => Promise<ConfigSaveResult>)
+    | null;
   /** Overrides the host/key vault controller (tests). */
   vault?: VaultController;
   /** Overrides the vault persistence (tests); `null` keeps it in memory. */
@@ -598,6 +604,8 @@ export class TerminalWorkspace {
   readonly historyStorageFailed = signal(false);
   /** True when a plugin setting could not be saved; the session value stays live. */
   readonly pluginSettingsStorageFailed = signal(false);
+  /** True when `[profile.user]` could not be saved; the toggle stays live until restart. */
+  readonly profileStorageFailed = signal(false);
   /** Whether the cross-session Agent activity radar overlay is open. */
   readonly agentRadarOpen = signal(false);
   /** Today's reported agent token usage (resets on the local calendar day). */
@@ -637,6 +645,14 @@ export class TerminalWorkspace {
   private readonly pluginSettingSave:
     | ((owner: string, key: string, value: string | null) => Promise<ConfigSaveResult>)
     | null;
+  private readonly profileSave:
+    | ((profile: ProfileUserConfig) => Promise<ConfigSaveResult>)
+    | null;
+  /** Extensions currently disabled by the user profile layer. */
+  private userDisabled = new Set<string>();
+  private profileReconcileRunning = false;
+  private profileReconcilePending = false;
+  private nshStartPending: Promise<void> | null = null;
   private persistedPluginSettings: Record<string, Record<string, string>> = {};
   /**
    * Values this workspace copied from scanline.toml into the kernel, keyed
@@ -702,6 +718,8 @@ export class TerminalWorkspace {
       options.pluginSettingSave === undefined
         ? savePluginSetting
         : options.pluginSettingSave;
+    this.profileSave =
+      options.profileSave === undefined ? saveProfileUser : options.profileSave;
     this.persistedPluginSettings = clonePluginSettings(
       this.config.pluginSettings,
     );
@@ -4200,6 +4218,40 @@ export class TerminalWorkspace {
     const previousPluginSettings = this.persistedPluginSettings;
     this.persistedPluginSettings = nextPluginSettings;
     this.reconcilePluginSettings(previousPluginSettings, nextPluginSettings);
+    // Only follow the user profile when the config's disabled list actually
+    // changed, so an unrelated config refresh keeps an in-memory toggle whose
+    // profile write failed.
+    const prevProfileDisabled = this.config.profileUser.disabled;
+    const nextProfileDisabled = next.profileUser.disabled;
+    const profileChanged =
+      prevProfileDisabled.length !== nextProfileDisabled.length ||
+      prevProfileDisabled.some(
+        (id, index) => id !== nextProfileDisabled[index],
+      );
+    if (profileChanged) {
+      const previousUserDisabled = this.userDisabled;
+      this.userDisabled = new Set(nextProfileDisabled);
+      this.reconcileUserProfile(previousUserDisabled, this.userDisabled);
+    }
+    // Once the file's disabled list matches the in-memory choice, an earlier
+    // failed profile write is no longer pending; clear its warning banner.
+    // Deferred because configure runs inside a reactive effect.
+    if (
+      nextProfileDisabled.length === this.userDisabled.size &&
+      nextProfileDisabled.every((id) => this.userDisabled.has(id))
+    ) {
+      setTimeout(() => {
+        if (this.disposed) return;
+        const persisted = this.config.profileUser.disabled;
+        if (
+          this.profileStorageFailed() &&
+          persisted.length === this.userDisabled.size &&
+          persisted.every((id) => this.userDisabled.has(id))
+        ) {
+          this.profileStorageFailed.set(false);
+        }
+      }, 0);
+    }
     const prev = this.config;
     this.config = next;
     if (
@@ -4965,10 +5017,153 @@ export class TerminalWorkspace {
     return true;
   }
 
+  /**
+   * Enables or disables one managed extension and records the user's choice
+   * in the `[profile.user]` disabled list so it survives restarts. For NSH
+   * packages that only activate at startup, enabling clears the persisted
+   * disable even though the live loader reports restart-required. A profile
+   * write failure is reported through `profileStorageFailed` while the
+   * in-memory toggle stays in effect.
+   */
+  async setExtensionEnabled(id: string, enabled: boolean): Promise<boolean> {
+    if (this.disposed) return false;
+    const source = this.extensionControl.status(id)?.source ?? null;
+    const ok = enabled
+      ? await this.extensionControl.enable(id)
+      : await this.extensionControl.disable(id);
+    if (this.disposed) return ok;
+    const deferred =
+      enabled &&
+      source === "nsh" &&
+      !ok &&
+      !this.extensionControl.safeMode &&
+      this.extensionControl.status(id)?.state === "blocked";
+    if (!ok && !deferred) return false;
+    const next = new Set(this.userDisabled);
+    if (enabled) next.delete(id);
+    else next.add(id);
+    this.userDisabled = next;
+    await this.persistUserDisabled();
+    return true;
+  }
+
+  /**
+   * Removes one managed extension and clears any persisted disable entry for
+   * it, so reinstalling the same id in this session follows the profile.
+   */
+  async removeExtension(id: string): Promise<boolean> {
+    if (this.disposed) return false;
+    const ok = await this.extensionControl.remove(id);
+    if (!ok || this.disposed) return ok;
+    if (
+      this.userDisabled.has(id) ||
+      this.config.profileUser.disabled.includes(id)
+    ) {
+      const next = new Set(this.userDisabled);
+      next.delete(id);
+      this.userDisabled = next;
+      await this.persistUserDisabled();
+    }
+    return true;
+  }
+
+  private async persistUserDisabled(): Promise<void> {
+    const profile: ProfileUserConfig = {
+      disabled: [...this.userDisabled].sort(),
+    };
+    const save = this.profileSave;
+    if (save === null) return;
+    let result: ConfigSaveResult;
+    try {
+      result = await save(profile);
+    } catch (cause) {
+      result = {
+        ok: false,
+        error: cause instanceof Error ? cause.message : String(cause),
+      };
+    }
+    if (this.disposed) return;
+    this.profileStorageFailed.set(!result.ok);
+    if (result.ok) {
+      this.config = {
+        ...this.config,
+        profileUser: { disabled: [...profile.disabled] },
+      };
+    }
+  }
+
+  /**
+   * Applies the persisted user profile disabled list: before NSH startup the
+   * loader is seeded to skip those packages; once running, changes converge
+   * on the latest desired set through serialized reconcile passes.
+   */
+  private reconcileUserProfile(
+    previous: ReadonlySet<string>,
+    next: ReadonlySet<string>,
+  ): void {
+    if (this.disposed) return;
+    const loader = this.nshExtensions;
+    if (loader !== null && !loader.started) {
+      loader.presetDisabled([...next]);
+    }
+    let changed = false;
+    for (const id of next) if (!previous.has(id)) changed = true;
+    for (const id of previous) if (!next.has(id)) changed = true;
+    if (!changed) return;
+    this.profileReconcilePending = true;
+    if (!this.profileReconcileRunning) {
+      this.profileReconcileRunning = true;
+      void this.drainProfileReconcile();
+    }
+  }
+
+  private async drainProfileReconcile(): Promise<void> {
+    try {
+      while (this.profileReconcilePending && !this.disposed) {
+        this.profileReconcilePending = false;
+        const loader = this.nshExtensions;
+        if (loader !== null && !loader.started) {
+          loader.presetDisabled([...this.userDisabled]);
+          continue;
+        }
+        if (this.nshStartPending !== null) {
+          await this.nshStartPending;
+          if (this.disposed) return;
+          if (this.profileReconcilePending) continue;
+        }
+        const desired = new Set(this.userDisabled);
+        for (const status of this.extensionControl.list()) {
+          if (this.disposed) return;
+          if (desired.has(status.id)) {
+            if (
+              status.state === "disabled" ||
+              status.state === "incompatible"
+            ) {
+              continue;
+            }
+            await this.extensionControl.disable(status.id);
+          } else if (status.state === "disabled") {
+            await this.extensionControl.enable(status.id);
+          }
+        }
+      }
+    } finally {
+      this.profileReconcileRunning = false;
+      if (!this.disposed) {
+        this.pluginRevision.update((revision) => revision + 1);
+        if (this.profileReconcilePending) {
+          this.profileReconcileRunning = true;
+          void this.drainProfileReconcile();
+        }
+      }
+    }
+  }
+
   /** Activates installed NSH extension packages once (idempotent). */
   startNshExtensions(): Promise<void> {
     if (this.disposed || this.nshExtensions === null) return Promise.resolve();
-    return this.nshExtensions
+    if (this.nshStartPending !== null) return this.nshStartPending;
+    const pending = this.nshExtensions
       .start()
       .catch(() => {
         if (this.disposed) return;
@@ -4980,10 +5175,13 @@ export class TerminalWorkspace {
         );
       })
       .finally(() => {
+        if (this.nshStartPending === pending) this.nshStartPending = null;
         if (!this.disposed) {
           this.pluginRevision.update((revision) => revision + 1);
         }
       });
+    this.nshStartPending = pending;
+    return pending;
   }
 
   /** Applies persisted values to owners that are already loaded. */

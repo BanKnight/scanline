@@ -1384,14 +1384,19 @@ function PluginOwnerRow(props: {
   });
   const active = computed(() => pluginIsActive(row().state));
   const enableBlocked = computed(
-    () => safeMode() && !row().trusted && row().source === "host",
+    () =>
+      safeMode() &&
+      (row().source === "nsh" ||
+        (!row().trusted && row().source === "host")),
   );
   const canEnable = computed(
     () =>
       row().managed &&
       !active() &&
-      row().source === "host" &&
-      row().state !== "incompatible",
+      row().state !== "incompatible" &&
+      (row().source === "host" ||
+        row().state === "disabled" ||
+        (row().state === "blocked" && !safeMode())),
   );
   const stateLabel = computed(() => t(PLUGIN_STATE_KEY[row().state]));
   const stateDot = computed(() => PLUGIN_STATE_DOT[row().state]);
@@ -1450,11 +1455,9 @@ function PluginOwnerRow(props: {
     actionError.set("");
     removeError.set("");
     const pending =
-      action === "enable"
-        ? control.enable(id)
-        : action === "disable"
-          ? control.disable(id)
-          : control.reload(id);
+      action === "reload"
+        ? control.reload(id)
+        : props.workspace.setExtensionEnabled(id, action === "enable");
     void pending
       .then((ok) => {
         if (!ok) actionError.set(t("settings.pluginActionRefused"));
@@ -1468,8 +1471,8 @@ function PluginOwnerRow(props: {
     busyAction.set("remove");
     actionError.set("");
     removeError.set("");
-    void props.workspace.extensionControl
-      .remove(id)
+    void props.workspace
+      .removeExtension(id)
       .then((ok) => {
         if (ok) {
           props.onRemoved(id);
@@ -1865,6 +1868,16 @@ function PluginGroup(props: { workspace: TerminalWorkspace; mobile: boolean }) {
         >
           <Text class="text-(length:--text-footnote) text-warning-text">
             {t("settings.pluginStorageWarning")}
+          </Text>
+        </View>
+      </If>
+      <If when={props.workspace.profileStorageFailed()}>
+        <View
+          class="rounded-(--r-input) border border-warning/35 bg-warning/10 px-3.5 py-2.5"
+          testID="settings-plugin-profile-warning"
+        >
+          <Text class="text-(length:--text-footnote) text-warning-text">
+            {t("settings.pluginProfileWarning")}
           </Text>
         </View>
       </If>

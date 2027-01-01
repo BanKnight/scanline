@@ -2855,6 +2855,10 @@ settings.pluginStorageWarning:
   en: "Plugin settings could not be saved to scanline.toml; changes stay in memory for this session."
   zh-CN: "插件设置无法保存到 scanline.toml，本次会话仅在内存中保留改动。"
 
+settings.pluginProfileWarning:
+  en: "The user profile could not be saved to scanline.toml; this extension change stays in effect until restart."
+  zh-CN: "用户配置无法保存到 scanline.toml，本次扩展更改仅在重启前生效。"
+
 settings.pluginEmpty:
   en: No plugins or owners registered.
   zh-CN: 暂无已注册的插件或所有者。

@@ -31,7 +31,7 @@ import { t } from "nsh/i18n";
 
 import { isLocalAiConfig } from "../ai/client";
 import type { AppConfig, CrtTheme } from "../settings/config";
-import { appConfig, startSettings } from "../settings/runtime";
+import { appConfig, configReady, startSettings } from "../settings/runtime";
 import {
   SHORTCUT_DEFS,
   normalizeKeystroke,
@@ -196,9 +196,19 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
     return () => clearTimeout(timer);
   });
 
-  // Activate installed signed NSH extension packages once host registries exist.
+  // Activate installed signed NSH extension packages once host registries
+  // exist and the first settings read has been applied, so `[profile.user]`
+  // can skip disabled packages before their code runs.
   effect(() => {
-    void workspace.startNshExtensions();
+    let cancelled = false;
+    void configReady().then(() => {
+      if (cancelled) return;
+      workspace.configure(config());
+      void workspace.startNshExtensions();
+    });
+    return () => {
+      cancelled = true;
+    };
   });
 
   // Android system back: close the topmost overlay/push view, else exit.

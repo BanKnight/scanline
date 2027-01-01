@@ -1098,3 +1098,60 @@ test("a package disabled before activation stays excluded when safe mode ends", 
   );
   host.dispose();
 });
+
+test("presetDisabled skips packages during startup and is ignored once started", async () => {
+  const host = new PluginHost();
+  host.syncOwners([{ id: "core", trusted: true }]);
+  const activated: string[] = [];
+  let denied = "";
+  const backend: NshExtensionsBackend = {
+    list: () => [info(ALPHA, "running"), info(BETA, "running")],
+    activate: async (raw) => {
+      const api = raw as ExtensionApi;
+      try {
+        api.commands.register(ALPHA, {
+          id: "alpha.hello",
+          title: "Alpha hello",
+          run() {},
+        });
+        activated.push(ALPHA);
+      } catch (cause) {
+        denied = cause instanceof KernelError ? cause.code : "non-kernel";
+      }
+      api.commands.register(BETA, {
+        id: "beta.hello",
+        title: "Beta hello",
+        run() {},
+      });
+      activated.push(BETA);
+      return [
+        { id: ALPHA, ok: true },
+        { id: BETA, ok: true },
+      ];
+    },
+  };
+  const loader = new NshExtensionLoader(host, backend);
+  loader.presetDisabled([ALPHA, "bad id!", "core"]);
+  await loader.start();
+  expect(activated).toEqual([BETA]);
+  expect(denied).toBe("ERR_KERNEL_DENIED");
+  expect(host.kernel.hasOwner(ALPHA)).toBe(false);
+  expect(host.kernel.hasOwner(BETA)).toBe(true);
+  expect(loader.statuses().find((entry) => entry.id === ALPHA)?.state).toBe(
+    "disabled",
+  );
+  expect(loader.statuses().find((entry) => entry.id === BETA)?.state).toBe(
+    "activated",
+  );
+  // After startup the seed is ignored; only disable() changes live state.
+  loader.presetDisabled([BETA]);
+  expect(host.kernel.hasOwner(BETA)).toBe(true);
+  expect(loader.statuses().find((entry) => entry.id === BETA)?.state).toBe(
+    "activated",
+  );
+  expect(await loader.disable(BETA)).toBe(true);
+  expect(loader.statuses().find((entry) => entry.id === BETA)?.state).toBe(
+    "disabled",
+  );
+  host.dispose();
+});

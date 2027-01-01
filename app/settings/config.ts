@@ -1,9 +1,9 @@
 /**
  * Scanline's `scanline.toml` settings: a small TOML reader for the supported
  * keys (flat or grouped under `[appearance]` / `[terminal]` / `[ai]` /
- * `[keybar]` / `[keys]` / `[plugin_settings."<owner>"]`), validation and
- * defaults. Unknown keys and tables are ignored so the file can grow without
- * breaking older builds.
+ * `[keybar]` / `[keys]` / `[profile.user]` / `[plugin_settings."<owner>"]`),
+ * validation and defaults. Unknown keys and tables are ignored so the file can
+ * grow without breaking older builds.
  */
 
 import {
@@ -224,6 +224,19 @@ export const DEFAULT_KEYBAR_CONFIG: Readonly<KeybarConfig> = {
   keys: [...DEFAULT_KEYBAR_KEYS],
 };
 
+/** Most extension ids the user profile layer may disable at once. */
+export const PROFILE_USER_MAX_DISABLED = KERNEL_LIMITS.maxOwners;
+
+/** User profile layer (`[profile.user]` in `scanline.toml`). */
+export interface ProfileUserConfig {
+  /** Extension owners the user disabled; startup skips activating them. */
+  disabled: string[];
+}
+
+export const DEFAULT_PROFILE_USER_CONFIG: Readonly<ProfileUserConfig> = {
+  disabled: [],
+};
+
 /** Interface color scheme (`[appearance] color_scheme`). */
 export type ColorSchemeSetting = "system" | "light" | "dark";
 
@@ -263,6 +276,8 @@ export interface AppConfig {
   /** Program to launch for new sessions (`null` = platform default shell). */
   shell: string | null;
   keybar: KeybarConfig;
+  /** `[profile.user]` layer: extensions the user disabled (persisted). */
+  profileUser: ProfileUserConfig;
   ai: AiConfig;
   snippets: SnippetConfig[];
   /** `[keys]` overrides keyed by action id; absent actions use defaults. */
@@ -285,6 +300,7 @@ export const DEFAULT_CONFIG: Readonly<AppConfig> = {
   dualPane: false,
   shell: null,
   keybar: { visible: DEFAULT_KEYBAR_CONFIG.visible, keys: [...DEFAULT_KEYBAR_KEYS] },
+  profileUser: { disabled: [...DEFAULT_PROFILE_USER_CONFIG.disabled] },
   ai: { ...DEFAULT_AI_CONFIG },
   snippets: [],
   shortcuts: {},
@@ -305,6 +321,7 @@ export interface ConfigOverrides {
   dualPane?: boolean;
   shell?: string | null;
   keybar?: Partial<KeybarConfig>;
+  profileUser?: ProfileUserConfig;
   ai?: Partial<AiConfig>;
   snippets?: SnippetConfig[];
   shortcuts?: Record<string, string>;
@@ -866,6 +883,8 @@ export function parseConfigToml(
   const snippetMap = new Map<string, SnippetDraft>();
   const keybar: Partial<KeybarConfig> = {};
   let keybarTouched = false;
+  const profileUser: Partial<ProfileUserConfig> = {};
+  let profileUserTouched = false;
   const ai: Partial<AiConfig> = {};
   const aiLines: Partial<Record<keyof AiConfig, number>> = {};
   let aiTouched = false;
@@ -984,6 +1003,65 @@ export function parseConfigToml(
     draft.defaultLines[key] = lineNo;
   };
 
+  const parseQuotedArrayParts = (
+    rawValue: string,
+    expectedLabel: string,
+    invalidLabel: string,
+  ): { ok: true; parts: string[] } | { ok: false; message: string } => {
+    const raw = rawValue.trim();
+    if (!raw.startsWith("[") || !raw.endsWith("]")) {
+      return { ok: false, message: `expected an array of ${expectedLabel}` };
+    }
+    const inner = raw.slice(1, -1).trim();
+    const parts: string[] = [];
+    if (inner.length > 0) {
+      let current = "";
+      let quote: '"' | "'" | null = null;
+      let escaped = false;
+      let closed = false;
+      for (const ch of inner) {
+        if (quote === '"') {
+          current += ch;
+          if (escaped) escaped = false;
+          else if (ch === "\\") escaped = true;
+          else if (ch === '"') quote = null;
+          continue;
+        }
+        if (quote === "'") {
+          current += ch;
+          if (ch === "'") quote = null;
+          continue;
+        }
+        if (ch === '"' || ch === "'") {
+          quote = ch;
+          current += ch;
+          continue;
+        }
+        if (ch === ",") {
+          parts.push(current.trim());
+          current = "";
+          continue;
+        }
+        if (ch === "]") {
+          closed = true;
+          break;
+        }
+        if (ch === "[") {
+          return { ok: false, message: "nested arrays are not supported" };
+        }
+        current += ch;
+      }
+      if (closed || quote !== null) {
+        return { ok: false, message: `invalid ${invalidLabel}` };
+      }
+      if (current.trim().length > 0) parts.push(current.trim());
+      else if (parts.length > 0) {
+        return { ok: false, message: "trailing comma is not supported" };
+      }
+    }
+    return { ok: true, parts };
+  };
+
   const parseKeybarKey = (key: string, rawValue: string, lineNo: number): void => {
     const qualified = `keybar.${key}`;
     if (key === "visible") {
@@ -1001,61 +1079,12 @@ export function parseConfigToml(
       return;
     }
     if (key === "keys") {
-      const raw = rawValue.trim();
-      if (!raw.startsWith("[") || !raw.endsWith("]")) {
-        errorAt(lineNo, qualified, "expected an array of key names");
+      const parsed = parseQuotedArrayParts(rawValue, "key names", "key array");
+      if (!parsed.ok) {
+        errorAt(lineNo, qualified, parsed.message);
         return;
       }
-      const inner = raw.slice(1, -1).trim();
-      const parts: string[] = [];
-      if (inner.length > 0) {
-        let current = "";
-        let quote: '"' | "'" | null = null;
-        let escaped = false;
-        let closed = false;
-        for (const ch of inner) {
-          if (quote === '"') {
-            current += ch;
-            if (escaped) escaped = false;
-            else if (ch === "\\") escaped = true;
-            else if (ch === '"') quote = null;
-            continue;
-          }
-          if (quote === "'") {
-            current += ch;
-            if (ch === "'") quote = null;
-            continue;
-          }
-          if (ch === '"' || ch === "'") {
-            quote = ch;
-            current += ch;
-            continue;
-          }
-          if (ch === ",") {
-            parts.push(current.trim());
-            current = "";
-            continue;
-          }
-          if (ch === "]") {
-            closed = true;
-            break;
-          }
-          if (ch === "[") {
-            errorAt(lineNo, qualified, "nested arrays are not supported");
-            return;
-          }
-          current += ch;
-        }
-        if (closed || quote !== null) {
-          errorAt(lineNo, qualified, "invalid key array");
-          return;
-        }
-        if (current.trim().length > 0) parts.push(current.trim());
-        else if (parts.length > 0) {
-          errorAt(lineNo, qualified, "trailing comma is not supported");
-          return;
-        }
-      }
+      const parts = parsed.parts;
       if (parts.length === 0) {
         errorAt(lineNo, qualified, "at least one key is required");
         return;
@@ -1091,6 +1120,57 @@ export function parseConfigToml(
       return;
     }
     // Unknown [keybar] keys are reserved for later settings.
+  };
+
+  const parseProfileUserKey = (
+    key: string,
+    rawValue: string,
+    lineNo: number,
+  ): void => {
+    if (key !== "disabled") return; // Unknown keys are reserved.
+    const qualified = "profile.user.disabled";
+    const parsed = parseQuotedArrayParts(
+      rawValue,
+      "extension ids",
+      "id array",
+    );
+    if (!parsed.ok) {
+      errorAt(lineNo, qualified, parsed.message);
+      return;
+    }
+    const parts = parsed.parts;
+    if (parts.length > PROFILE_USER_MAX_DISABLED) {
+      errorAt(
+        lineNo,
+        qualified,
+        `too many disabled extensions (max ${PROFILE_USER_MAX_DISABLED})`,
+      );
+      return;
+    }
+    const ids: string[] = [];
+    for (const part of parts) {
+      const scalar = parseScalar(part);
+      if (!scalar.ok || scalar.value.kind !== "string") {
+        errorAt(lineNo, qualified, "expected an extension id string");
+        return;
+      }
+      const id = scalar.value.value;
+      if (!isValidOwnerId(id)) {
+        errorAt(
+          lineNo,
+          qualified,
+          `invalid extension id ${JSON.stringify(displayValue(id))}`,
+        );
+        return;
+      }
+      if (ids.includes(id)) {
+        errorAt(lineNo, qualified, `duplicate extension id ${id}`);
+        return;
+      }
+      ids.push(id);
+    }
+    profileUser.disabled = ids;
+    profileUserTouched = true;
   };
 
   const parseAiKey = (key: string, rawValue: string, lineNo: number): void => {
@@ -1428,6 +1508,10 @@ export function parseConfigToml(
       parseKeybarKey(key, line.slice(equals + 1), lineNo);
       return;
     }
+    if (section === "profile.user") {
+      parseProfileUserKey(key, line.slice(equals + 1), lineNo);
+      return;
+    }
     if (section === "keys") {
       parseShortcutKey(key, line.slice(equals + 1), lineNo);
       return;
@@ -1602,6 +1686,9 @@ export function parseConfigToml(
   });
 
   if (keybarTouched) overrides.keybar = keybar;
+  if (profileUserTouched) {
+    overrides.profileUser = { disabled: [...(profileUser.disabled ?? [])] };
+  }
   if (pluginSettingsTouched) overrides.pluginSettings = pluginSettings;
 
   if (shortcutsTouched) {
@@ -1726,6 +1813,11 @@ export function mergeConfig(
     keybar: {
       visible: overrides.keybar?.visible ?? base.keybar.visible,
       keys: [...(overrides.keybar?.keys ?? base.keybar.keys)],
+    },
+    profileUser: {
+      disabled: [
+        ...(overrides.profileUser?.disabled ?? base.profileUser.disabled),
+      ],
     },
     ai: { ...base.ai, ...(overrides.ai ?? {}) },
     snippets: overrides.snippets !== undefined ? overrides.snippets : base.snippets,
@@ -1868,6 +1960,45 @@ export function updatePluginSettingToml(
 
 
 /**
+ * Replaces only one table in `scanline.toml`, preserving lines outside that
+ * table (other keys, comments and tables). A missing table is appended; line
+ * endings and a trailing newline (or its absence for an edit without one) are
+ * kept.
+ */
+function rewriteTableToml(
+  source: string,
+  headerName: string,
+  block: string[],
+): string {
+  const bom = source.startsWith("\uFEFF") ? "\uFEFF" : "";
+  const sourceText = bom.length > 0 ? source.slice(1) : source;
+  const eol = sourceText.includes("\r\n") ? "\r\n" : "\n";
+  const trailing = sourceText.length === 0 || /(?:\r?\n)$/.test(sourceText);
+  const lines = sourceText.split(/\r?\n/);
+  if (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
+  let start = -1;
+  let end = lines.length;
+  for (let i = 0; i < lines.length; i += 1) {
+    const header = stripComment(lines[i]!).trim();
+    if (start === -1) {
+      if (header === headerName) start = i;
+    } else if (/^\[[^\]]+\]$/.test(header)) {
+      end = i;
+      break;
+    }
+  }
+  if (start === -1) {
+    if (lines.length > 0 && lines[lines.length - 1]!.trim() !== "") lines.push("");
+    lines.push(...block);
+  } else {
+    lines.splice(start, end - start, ...block);
+  }
+  let output = lines.join(eol);
+  if (output.length > 0 && (trailing || start === -1)) output += eol;
+  return bom + output;
+}
+
+/**
  * Replaces only the `[keybar]` table in `scanline.toml`, preserving lines
  * outside that table (other keys, comments and tables). A missing table is appended; line
  * endings and a trailing newline (or its absence for an edit without one) are
@@ -1901,32 +2032,42 @@ export function updateKeybarToml(source: string, keybar: KeybarConfig): string {
     `visible = ${keybar.visible ? "true" : "false"}`,
     `keys = [${keybar.keys.map((id) => JSON.stringify(id)).join(", ")}]`,
   ];
-  const bom = source.startsWith("\uFEFF") ? "\uFEFF" : "";
-  const sourceText = bom.length > 0 ? source.slice(1) : source;
-  const eol = sourceText.includes("\r\n") ? "\r\n" : "\n";
-  const trailing = sourceText.length === 0 || /(?:\r?\n)$/.test(sourceText);
-  const lines = sourceText.split(/\r?\n/);
-  if (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
-  let start = -1;
-  let end = lines.length;
-  for (let i = 0; i < lines.length; i += 1) {
-    const header = stripComment(lines[i]!).trim();
-    if (start === -1) {
-      if (header === "[keybar]") start = i;
-    } else if (/^\[[^\]]+\]$/.test(header)) {
-      end = i;
-      break;
+  return rewriteTableToml(source, "[keybar]", block);
+}
+
+/**
+ * Replaces only the `[profile.user]` table in `scanline.toml`, preserving
+ * every other line. The disabled list is validated against the same bounds
+ * as the parser so the written file always parses back cleanly.
+ */
+export function updateProfileToml(
+  source: string,
+  profileUser: ProfileUserConfig,
+): string {
+  if (typeof profileUser !== "object" || profileUser === null) {
+    throw new Error("invalid user profile config");
+  }
+  if (!Array.isArray(profileUser.disabled)) {
+    throw new Error("profile.user.disabled must be an array of extension ids");
+  }
+  if (profileUser.disabled.length > PROFILE_USER_MAX_DISABLED) {
+    throw new Error(
+      `profile.user.disabled allows at most ${PROFILE_USER_MAX_DISABLED} ids`,
+    );
+  }
+  const seen = new Set<string>();
+  for (const id of profileUser.disabled) {
+    if (typeof id !== "string" || !isValidOwnerId(id)) {
+      throw new Error(`invalid extension id: ${String(id)}`);
     }
+    if (seen.has(id)) throw new Error(`duplicate extension id: ${id}`);
+    seen.add(id);
   }
-  if (start === -1) {
-    if (lines.length > 0 && lines[lines.length - 1]!.trim() !== "") lines.push("");
-    lines.push(...block);
-  } else {
-    lines.splice(start, end - start, ...block);
-  }
-  let output = lines.join(eol);
-  if (output.length > 0 && (trailing || start === -1)) output += eol;
-  return bom + output;
+  const block = [
+    "[profile.user]",
+    `disabled = [${profileUser.disabled.map((id) => JSON.stringify(id)).join(", ")}]`,
+  ];
+  return rewriteTableToml(source, "[profile.user]", block);
 }
 
 /** Field-level edits the settings page writes back into `scanline.toml`. */

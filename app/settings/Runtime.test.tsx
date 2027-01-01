@@ -5,6 +5,7 @@ import {
   appConfig,
   appConfigErrors,
   CONFIG_MAX_BYTES,
+  configReady,
   saveKeybarConfig,
   startSettingsWith,
   validateConfigFile,
@@ -75,6 +76,33 @@ test("applies scanline.toml edits live and keeps the last valid config", async (
   } finally {
     stop();
     console.warn = originalWarn;
+  }
+});
+
+test("configReady waits for the first applied read before resolving", async () => {
+  let finishRead: ((text: string | null) => void) | null = null;
+  const stop = startSettingsWith({
+    path: "/virtual/scanline.toml",
+    read: () =>
+      new Promise<string | null>((resolve) => {
+        finishRead = resolve;
+      }),
+    schedule: () => () => {},
+  });
+  let ready = false;
+  const pending = configReady().then(() => {
+    ready = true;
+  });
+  try {
+    await flush();
+    expect(ready).toBe(false);
+    expect(finishRead).not.toBe(null);
+    finishRead!(`theme = "amber"${NL}`);
+    await pending;
+    expect(ready).toBe(true);
+    expect(appConfig().theme).toBe("amber");
+  } finally {
+    stop();
   }
 });
 
