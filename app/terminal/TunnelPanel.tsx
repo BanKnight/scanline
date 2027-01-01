@@ -1131,42 +1131,33 @@ export function TunnelPanel(props: TunnelPanelProps) {
 
 export interface SessionPlaceholderProps {
   panelId: string;
-  type: "sftp" | "rdp";
+  type: "rdp";
   workspace: TerminalWorkspace;
 }
 
 /**
- * Honest placeholder panel for the reserved SFTP and RDP session types
- * (feature 26): states what the tab is and that it is not wired up yet,
+ * Honest placeholder panel for the reserved RDP session type (feature 30,
+ * not scheduled): states what the tab is and that it is not wired up yet,
  * instead of pretending to own a live client.
  */
 export function SessionPlaceholder(props: SessionPlaceholderProps) {
-  const icon: IconName = props.type === "sftp" ? "folder" : "monitor";
   const compact = computed(() => horizontalSizeClass() === "compact");
-  const title = computed(() =>
-    props.type === "sftp"
-      ? t("sftp.unavailableTitle")
-      : t("rdp.unavailableTitle"),
-  );
-  const desc = computed(() =>
-    props.type === "sftp" ? t("sftp.unavailableDesc") : t("rdp.unavailableDesc"),
-  );
   return (
     <View
       class="relative min-h-0 min-w-0 flex-1 flex-col items-center justify-center gap-2.5 bg-base px-6"
-      testID={`${props.type}-placeholder`}
+      testID="rdp-placeholder"
     >
       <View class="size-12 items-center justify-center rounded-(--r-card) border border-sep bg-card">
-        <Icon name={icon} size={22} tone="ink-3" />
+        <Icon name="monitor" size={22} tone="ink-3" />
       </View>
       <Text
         class="text-center text-(length:--text-subhead) font-semibold text-ink-title"
-        testID={`${props.type}-placeholder-title`}
+        testID="rdp-placeholder-title"
       >
-        {title()}
+        {t("rdp.unavailableTitle")}
       </Text>
       <Text class="max-w-[420px] text-center text-(length:--text-caption) text-ink-2">
-        {desc()}
+        {t("rdp.unavailableDesc")}
       </Text>
       <If when={!compact()}>
         <Button
@@ -1174,7 +1165,7 @@ export function SessionPlaceholder(props: SessionPlaceholderProps) {
           variant="secondary"
           size="sm"
           compactTouch
-          testID={`${props.type}-placeholder-close`}
+          testID="rdp-placeholder-close"
           onPress={() => props.workspace.closePanel(props.panelId)}
         />
       </If>

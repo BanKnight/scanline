@@ -48,6 +48,7 @@ import {
   type AiStatus,
   type CompletionStatus,
   type SearchStatus,
+  type SftpStatusInfo,
   type TunnelStatusInfo,
 } from "../ui/StatusBar";
 import { Surface } from "../ui/Surface";
@@ -77,9 +78,10 @@ import {
 import { Palette } from "./Palette";
 import { PasteConfirm } from "./PasteConfirm";
 import { SearchOverlay } from "./SearchOverlay";
-import { clipTextEnd } from "./safeText";
+import { clipTextEnd, sanitizeInlineText } from "./safeText";
 import { TrustRules } from "./TrustRules";
 import { TrustToastView } from "./TrustToast";
+import { SftpConflictOverlay, SftpPanel } from "./SftpPanel";
 import { SessionPlaceholder, TunnelPanel, TunnelRuleForm } from "./TunnelPanel";
 import { MAX_PANES, TerminalWorkspace, type SessionType } from "./workspace";
 
@@ -486,9 +488,29 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
     return "";
   });
   const activeTunnel = computed(() => workspace.activeTunnel());
+  const activeSftp = computed(() => workspace.activeSftp());
   const focusedSessionType = computed<SessionType>(() =>
     workspace.panelSessionType(workspace.focusedPanel()),
   );
+  const sftpStatus = computed<SftpStatusInfo | null>(() => {
+    if (viewLabel().length > 0) return null;
+    const current = activeSftp();
+    if (current === null) return null;
+    const user =
+      current.host.username.trim().length > 0
+        ? current.host.username.trim()
+        : current.host.name;
+    const hostLabel = `${sanitizeInlineText(user)}@${sanitizeInlineText(current.host.name)}`;
+    const latency = current.latencyMs();
+    const queue = current.transfers().length;
+    return {
+      userHost: hostLabel,
+      dual: !isMobilePlatform() && config().dualPane,
+      latencyMs: latency > 0 ? latency : null,
+      queueCount: queue,
+      connected: current.status() === "connected",
+    };
+  });
   const tunnelStatus = computed<TunnelStatusInfo | null>(() => {
     if (viewLabel().length > 0) return null;
     const current = activeTunnel();
@@ -541,7 +563,9 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
     if (type === "tunnel") {
       return activeTunnel()?.title() ?? t("session.typeTunnel");
     }
-    if (type === "sftp") return t("session.typeSftp");
+    if (type === "sftp") {
+      return activeSftp()?.title() ?? t("session.typeSftp");
+    }
     if (type === "rdp") return t("session.typeRdp");
     return session()?.title() ?? "";
   });
@@ -621,11 +645,20 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
                   if (type === "tunnel") {
                     return <TunnelPanel panelId={panel.id} workspace={workspace} />;
                   }
-                  if (type === "sftp" || type === "rdp") {
+                  if (type === "sftp") {
+                    return (
+                      <SftpPanel
+                        panelId={panel.id}
+                        workspace={workspace}
+                        config={config}
+                      />
+                    );
+                  }
+                  if (type === "rdp") {
                     return (
                       <SessionPlaceholder
                         panelId={panel.id}
-                        type={type}
+                        type="rdp"
                         workspace={workspace}
                       />
                     );
@@ -738,6 +771,7 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
         viewLabel={viewLabel()}
         panelType={focusedSessionType()}
         tunnel={tunnelStatus()}
+        sftp={sftpStatus()}
         agent={agentStatus()}
         onAgentPress={() => workspace.toggleAgentRadar()}
         pluginLeft={pluginStatusLeft()}
@@ -785,6 +819,7 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
           />
         )}
       </If>
+      <SftpConflictOverlay workspace={workspace} />
     </View>
   );
 }
@@ -1029,12 +1064,18 @@ function SessionTab(props: SessionTabProps) {
   const tunnel = computed(() =>
     props.workspace.tunnelForPanel(props.tab.panel),
   );
+  const sftp = computed(() =>
+    props.workspace.sftpForPanel(props.tab.panel),
+  );
   const label = computed(() => {
     if (tabType === "tunnel") {
       const tunnelTitle = tunnel()?.title() ?? "";
       return tunnelTitle.length > 0 ? tunnelTitle : t("tunnel.title");
     }
-    if (tabType === "sftp") return t("session.typeSftp");
+    if (tabType === "sftp") {
+      const sftpTitle = sftp()?.title() ?? "";
+      return sftpTitle.length > 0 ? sftpTitle : t("session.typeSftp");
+    }
     if (tabType === "rdp") return t("session.typeRdp");
     const title = session()?.title() ?? "";
     return title.length > 0 ? title : t("terminal.label");
@@ -1042,7 +1083,7 @@ function SessionTab(props: SessionTabProps) {
   const mirrored = computed(
     () =>
       props.workspace.sessionPaneCount(props.tab.panel) > 1 &&
-      (tabType === "terminal" || tabType === "tunnel"),
+      (tabType === "terminal" || tabType === "tunnel" || tabType === "sftp"),
   );
   const number = computed(() => props.tab.index + 1);
   const badgeStatus = computed<ProgramStatus | null>(() => {

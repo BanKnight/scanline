@@ -847,13 +847,26 @@ function HostRow(props: HostRowProps) {
                 </Text>
               </View>
             </If>
-            <MenuSeparator />
             <MenuItem
               icon="folder"
-              label={t("hosts.connectSftpUnavailable")}
-              disabled
+              label={t("hosts.connectSftp")}
+              disabled={
+                !props.workspace.canConnectHosts() ||
+                !host().services.includes("sftp")
+              }
               testID={`host-connect-sftp-${host().id}`}
+              onSelect={() => {
+                void props.workspace.connectHostSftp(host().id);
+              }}
             />
+            <If when={!host().services.includes("sftp")}>
+              <View class="px-2 pb-1 pt-0.5">
+                <Text class="text-(length:--text-micro) text-ink-3">
+                  {t("hosts.sftpNotEnabled")}
+                </Text>
+              </View>
+            </If>
+            <MenuSeparator />
             <MenuItem
               icon="monitor"
               label={t("hosts.connectRdpUnavailable")}

@@ -26,7 +26,10 @@ function sessionEntryLabel(entry: SessionEntry): string {
     const title = sanitizeInlineText(entry.title).trim();
     return title.length > 0 ? title : t("tunnel.title");
   }
-  if (entry.type === "sftp") return t("session.typeSftp");
+  if (entry.type === "sftp") {
+    const title = sanitizeInlineText(entry.title).trim();
+    return title.length > 0 ? title : t("session.typeSftp");
+  }
   if (entry.type === "rdp") return t("session.typeRdp");
   const title = sanitizeInlineText(entry.title).trim();
   return title.length > 0 ? title : t("terminal.label");
@@ -194,7 +197,12 @@ export function MobileAppBar(props: MobileAppBarProps) {
       ).trim();
       return tunnelTitle.length > 0 ? tunnelTitle : t("tunnel.title");
     }
-    if (focusedType === "sftp") return t("session.typeSftp");
+    if (focusedType === "sftp") {
+      const sftpTitle = sanitizeInlineText(
+        workspace.activeSftp()?.title() ?? "",
+      ).trim();
+      return sftpTitle.length > 0 ? sftpTitle : t("session.typeSftp");
+    }
     if (focusedType === "rdp") return t("session.typeRdp");
     const current = workspace.activeSession();
     const sessionTitle = sanitizeInlineText(current?.title() ?? "").trim();
@@ -211,15 +219,25 @@ export function MobileAppBar(props: MobileAppBarProps) {
   const tunnelView = computed(
     () => workspace.view() === "terminal" && focusedType() === "tunnel",
   );
+  const sftpView = computed(
+    () =>
+      workspace.view() === "terminal" &&
+      focusedType() === "sftp" &&
+      !workspace.keybarEditorOpen(),
+  );
   const placeholderView = computed(
     () =>
       workspace.view() === "terminal" &&
       !workspace.keybarEditorOpen() &&
-      (focusedType() === "sftp" || focusedType() === "rdp"),
+      focusedType() === "rdp",
   );
   const activeTunnel = computed(() => workspace.activeTunnel());
   const tunnelConnected = computed(
     () => activeTunnel()?.status() === "connected",
+  );
+  const activeSftp = computed(() => workspace.activeSftp());
+  const sftpConnected = computed(
+    () => activeSftp()?.status() === "connected",
   );
   // Session-type entries follow the host services flag (same as desktop menu).
   const services = computed(() => workspace.hostServices());
@@ -418,6 +436,65 @@ export function MobileAppBar(props: MobileAppBarProps) {
               icon="close"
               label={t("tunnel.closeSession")}
               testID="mobile-tunnel-close"
+              onSelect={() => {
+                workspace.closePanel(workspace.focusedPanel());
+                props.onFocusChanged();
+              }}
+            />
+          </Menu>
+        </View>
+      </If>
+      <If when={sftpView()}>
+        <View class="shrink-0 flex-row items-center gap-0.5">
+          <IconButton
+            icon="upload"
+            label={t("sftp.mobileUpload")}
+            size="md"
+            touch
+            disabled={!sftpConnected()}
+            testID="mobile-sftp-upload"
+            onPress={() => {
+              const current = activeSftp();
+              if (current !== null) void current.pickAndUpload();
+            }}
+          />
+          <Menu
+            trigger={
+              <MenuIconTrigger
+                icon="ellipsis"
+                label={t("sftp.sessionMenu")}
+                controlSize="md"
+                touch
+                testID="mobile-sftp-menu"
+              />
+            }
+            placement="bottom"
+            align="end"
+          >
+            <SessionMenuItems sessions={sessions()} onPick={pickSession} />
+            <MenuSeparator />
+            <NewSessionItems
+              workspace={workspace}
+              hasSftp={hasSftp()}
+              hasTunnel={hasTunnel()}
+              hasRdp={hasRdp()}
+              onFocusChanged={props.onFocusChanged}
+            />
+            <MenuSeparator />
+            <MenuItem
+              icon="close"
+              label={t("sftp.disconnectAction")}
+              disabled={!sftpConnected()}
+              testID="mobile-sftp-disconnect"
+              onSelect={() => {
+                const current = activeSftp();
+                if (current !== null) void current.disconnect();
+              }}
+            />
+            <MenuItem
+              icon="close"
+              label={t("sftp.closeSession")}
+              testID="mobile-sftp-close"
               onSelect={() => {
                 workspace.closePanel(workspace.focusedPanel());
                 props.onFocusChanged();

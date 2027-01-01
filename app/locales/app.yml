@@ -3513,14 +3513,6 @@ tunnel.sessionMenu:
   en: "Tunnel actions"
   zh-CN: "隧道操作"
 
-sftp.unavailableTitle:
-  en: "SFTP file transfer is coming soon"
-  zh-CN: "SFTP 文件传输即将推出"
-
-sftp.unavailableDesc:
-  en: "Browse remote files and transfer them in the background once SFTP tabs are available. Until then, use the terminal for file commands."
-  zh-CN: "SFTP 标签页推出后，可在此浏览远程文件并在后台传输。在此之前请使用终端执行文件操作。"
-
 rdp.unavailableTitle:
   en: "Remote desktop (RDP) is not available yet"
   zh-CN: "远程桌面（RDP）尚不可用"
@@ -3545,9 +3537,17 @@ hosts.connectRdpUnavailable:
   en: "Remote desktop (coming soon)"
   zh-CN: "远程桌面（即将推出）"
 
-hosts.connectSftpUnavailable:
-  en: "SFTP file transfer (coming soon)"
-  zh-CN: "SFTP 文件传输（即将推出）"
+hosts.connectSftp:
+  en: "Open SFTP"
+  zh-CN: "打开 SFTP"
+
+hosts.sftpNotEnabled:
+  en: "Enable the SFTP session type for this host first."
+  zh-CN: "请先为该主机启用「SFTP」会话类型。"
+
+hosts.connectBusySftp:
+  en: "Finish or cancel the open overlay before opening SFTP."
+  zh-CN: "请先完成或取消当前浮层，再打开 SFTP。"
 
 hosts.tunnelNotEnabled:
   en: "Enable the Tunnel session type for this host first."
@@ -3665,3 +3665,349 @@ hosts.connectBusyTunnel:
   en: "Finish or cancel the open overlay before opening a tunnel."
   zh-CN: "请先完成或取消当前浮层，再打开隧道。"
 
+
+# ---- Feature 26 batch D: SFTP file transfer (design spec §6.1) ----
+
+sftp.errNotFound:
+  en: "File or folder not found."
+  zh-CN: "文件或目录不存在。"
+
+sftp.errPermission:
+  en: "Permission denied."
+  zh-CN: "权限不足。"
+
+sftp.errUnsupported:
+  en: "The server does not support SFTP."
+  zh-CN: "服务器不支持 SFTP。"
+
+sftp.errExists:
+  en: "A file with that name already exists."
+  zh-CN: "同名文件已存在。"
+
+sftp.errIsDirectory:
+  en: "This is a folder, not a file."
+  zh-CN: "这是目录，不是文件。"
+
+sftp.errClosed:
+  en: "The SFTP connection is closed."
+  zh-CN: "SFTP 连接已关闭。"
+
+sftp.errTimeout:
+  en: "The server did not respond in time."
+  zh-CN: "服务器响应超时。"
+
+sftp.errTooLarge:
+  en: "The item is too large to transfer here (limit 64 MB per file)."
+  zh-CN: "项目过大，无法在此传输（单文件上限 64 MB）。"
+
+sftp.errQueueTooLarge:
+  en: "The selected files are too large to queue at once (limit 256 MB total)."
+  zh-CN: "所选文件总大小超出队列上限（合计 256 MB）。"
+
+sftp.errTooManyHandles:
+  en: "Too many files are open in this SFTP session. Close some transfers and try again."
+  zh-CN: "此 SFTP 会话打开的文件过多，请关闭部分传输后重试。"
+
+sftp.errTooManyEntries:
+  en: "This folder has too many entries to list or transfer here."
+  zh-CN: "此目录条目过多，无法在此列出或传输。"
+
+sftp.errKeepBoth:
+  en: "All keep-both names are taken. Choose another action for this file."
+  zh-CN: "所有保留副本名称均已被占用，请为此文件选择其他操作。"
+
+sftp.errInvalid:
+  en: "The path or name is not valid."
+  zh-CN: "路径或名称无效。"
+
+sftp.errLocalIo:
+  en: "Could not read or write the local folder."
+  zh-CN: "无法读写本地目录。"
+
+sftp.errFailed:
+  en: "SFTP request failed."
+  zh-CN: "SFTP 请求失败。"
+
+sftp.errGeneric:
+  en: "SFTP failed: %{error}"
+  zh-CN: "SFTP 失败：%{error}"
+
+sftp.pickFailed:
+  en: "Could not open the file picker."
+  zh-CN: "无法打开文件选择器。"
+
+sftp.connectTitle:
+  en: "No SFTP session connected"
+  zh-CN: "尚未连接 SFTP 会话"
+
+sftp.connectDesc:
+  en: "Open the host library and choose Connect options → Open SFTP on an SSH host with the SFTP service enabled. Remote files and the transfer queue appear in this tab."
+  zh-CN: "请在主机库中找到已启用 SFTP 服务的 SSH 主机，从连接选项选择「打开 SFTP」。远程文件与传输队列会显示在此标签页中。"
+
+sftp.openHosts:
+  en: "Open host library"
+  zh-CN: "打开主机库"
+
+sftp.connected:
+  en: "Connected · SFTP"
+  zh-CN: "已连接 · SFTP"
+
+sftp.connectedShort:
+  en: "Connected"
+  zh-CN: "已连接"
+
+sftp.disconnected:
+  en: "Disconnected"
+  zh-CN: "已断开"
+
+sftp.disconnectedHint:
+  en: "The SFTP session is disconnected. Active transfers were cancelled."
+  zh-CN: "SFTP 会话已断开，进行中的传输已取消。"
+
+sftp.closeSession:
+  en: "Close SFTP tab"
+  zh-CN: "关闭 SFTP 标签"
+
+sftp.disconnectAction:
+  en: "Disconnect"
+  zh-CN: "断开"
+
+sftp.upload:
+  en: "Upload"
+  zh-CN: "上传"
+
+sftp.download:
+  en: "Download"
+  zh-CN: "下载"
+
+sftp.selectedCount:
+  en: "%{count} selected in this folder"
+  zh-CN: "当前目录已选中 %{count} 项"
+
+sftp.colName:
+  en: "Name"
+  zh-CN: "名称"
+
+sftp.colSize:
+  en: "Size"
+  zh-CN: "大小"
+
+sftp.colTime:
+  en: "Modified"
+  zh-CN: "修改时间"
+
+sftp.colPermissions:
+  en: "Permissions"
+  zh-CN: "权限"
+
+sftp.emptyRemote:
+  en: "This folder is empty."
+  zh-CN: "此目录为空。"
+
+sftp.emptyLocal:
+  en: "This folder is empty."
+  zh-CN: "此目录为空。"
+
+sftp.up:
+  en: "Up one folder"
+  zh-CN: "上一级目录"
+
+sftp.localPaneLabel:
+  en: "Local · %{path}"
+  zh-CN: "本地 · %{path}"
+
+sftp.remotePaneLabel:
+  en: "Remote · %{target}"
+  zh-CN: "远端 · %{target}"
+
+sftp.chooseLocalDir:
+  en: "Choose local folder"
+  zh-CN: "选择本地目录"
+
+sftp.dualToggleSingle:
+  en: "Single pane"
+  zh-CN: "单栏"
+
+sftp.dualToggleDual:
+  en: "Dual pane"
+  zh-CN: "双栏"
+
+sftp.dualTitle:
+  en: "Dual pane · Local ⇄ Remote"
+  zh-CN: "双栏 · 本地 ⇄ 远端"
+
+sftp.transferToRemote:
+  en: "Transfer to remote"
+  zh-CN: "传输到远端"
+
+sftp.transferToLocal:
+  en: "Transfer to local"
+  zh-CN: "传输到本地"
+
+sftp.rowFolderMeta:
+  en: "Folder · %{time}"
+  zh-CN: "目录 · %{time}"
+
+sftp.rowFileMeta:
+  en: "%{size} · %{time}"
+  zh-CN: "%{size} · %{time}"
+
+sftp.queueTitle:
+  en: "Transfer queue"
+  zh-CN: "传输队列"
+
+sftp.pauseAll:
+  en: "Pause all"
+  zh-CN: "全部暂停"
+
+sftp.resumeAll:
+  en: "Resume all"
+  zh-CN: "全部继续"
+
+sftp.clearFinished:
+  en: "Clear finished"
+  zh-CN: "清除已完成"
+
+sftp.queueEmpty:
+  en: "No transfers yet. Upload or download files to see progress here."
+  zh-CN: "暂无传输。上传或下载文件后，进度会显示在这里。"
+
+sftp.stateQueued:
+  en: "Queued"
+  zh-CN: "排队中"
+
+sftp.stateActive:
+  en: "Transferring"
+  zh-CN: "传输中"
+
+sftp.statePaused:
+  en: "Paused"
+  zh-CN: "已暂停"
+
+sftp.stateDone:
+  en: "Done"
+  zh-CN: "完成"
+
+sftp.stateError:
+  en: "Failed"
+  zh-CN: "失败"
+
+sftp.stateCancelled:
+  en: "Cancelled"
+  zh-CN: "已取消"
+
+sftp.pause:
+  en: "Pause transfer"
+  zh-CN: "暂停传输"
+
+sftp.resume:
+  en: "Resume transfer"
+  zh-CN: "继续传输"
+
+sftp.cancel:
+  en: "Cancel transfer"
+  zh-CN: "取消传输"
+
+sftp.remove:
+  en: "Remove from queue"
+  zh-CN: "从队列移除"
+
+sftp.retry:
+  en: "Retry"
+  zh-CN: "重试"
+
+sftp.reveal:
+  en: "Show in folder"
+  zh-CN: "在文件夹中显示"
+
+sftp.transferLabelUpload:
+  en: "%{name} → %{target}"
+  zh-CN: "%{name} → %{target}"
+
+sftp.transferLabelDownload:
+  en: "%{name} ← %{target}"
+  zh-CN: "%{name} ← %{target}"
+
+sftp.transferRowLabel:
+  en: "Transfer %{name}: %{state}"
+  zh-CN: "传输 %{name}：%{state}"
+
+sftp.conflictTitle:
+  en: "A file with this name already exists"
+  zh-CN: "已存在同名文件"
+
+sftp.conflictDesc:
+  en: "%{name} already exists. Choose how to continue."
+  zh-CN: "已存在 %{name}。请选择处理方式。"
+
+sftp.conflictReplace:
+  en: "Replace"
+  zh-CN: "替换"
+
+sftp.conflictKeepBoth:
+  en: "Keep both"
+  zh-CN: "双保留"
+
+sftp.conflictSkip:
+  en: "Skip"
+  zh-CN: "跳过"
+
+sftp.conflictApplyAll:
+  en: "Apply to all remaining conflicts"
+  zh-CN: "应用到其余全部冲突"
+
+sftp.statusLabel:
+  en: "SFTP"
+  zh-CN: "SFTP"
+
+sftp.statusDual:
+  en: "SFTP · Dual pane"
+  zh-CN: "SFTP · 双栏"
+
+sftp.latency:
+  en: "Latency %{ms}ms"
+  zh-CN: "延迟 %{ms}ms"
+
+sftp.queueCount:
+  en: "Transfers %{count}"
+  zh-CN: "传输队列 %{count}"
+
+sftp.sessionMenu:
+  en: "SFTP actions"
+  zh-CN: "SFTP 操作"
+
+sftp.mobileUpload:
+  en: "Upload files"
+  zh-CN: "上传文件"
+
+sftp.mobileDownload:
+  en: "Download selected"
+  zh-CN: "下载所选"
+
+sftp.mobileClearSelection:
+  en: "Clear selection"
+  zh-CN: "取消选择"
+
+sftp.mobileQueueExpand:
+  en: "Show transfer queue"
+  zh-CN: "展开传输队列"
+
+sftp.mobileQueueCollapse:
+  en: "Hide transfer queue"
+  zh-CN: "收起传输队列"
+
+sftp.fileDetail:
+  en: "%{size} · %{time} · %{permissions}"
+  zh-CN: "%{size} · %{time} · %{permissions}"
+
+settings.groupSftp:
+  en: SFTP
+  zh-CN: SFTP
+
+settings.dualPane:
+  en: Dual-pane layout
+  zh-CN: 双栏布局
+
+settings.dualPaneHint:
+  en: Show local and remote folders side by side in SFTP tabs (desktop only; mobile keeps the single-pane list)
+  zh-CN: 在 SFTP 标签页中并排显示本地与远端目录（仅桌面端；手机端保持单栏列表）

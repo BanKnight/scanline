@@ -7,6 +7,7 @@ import {
   TunnelSession,
 } from "./tunnel";
 import { parseForwardStats, parseForwardStart } from "./hostConnect";
+import { fakeSftpMethods } from "./SftpFake";
 import { VaultController } from "../vault/store";
 
 test("formatTraffic and formatDuration round numbers for the tunnel banner", () => {
@@ -70,6 +71,7 @@ test("TunnelSession starts unpaused rules, tracks stats and stops on dispose", a
   const calls: string[] = [];
   let active = new Set<string>();
   const connector = {
+    ...fakeSftpMethods(),
     async connect() {
       return { algorithm: "ssh-ed25519", fingerprint: "SHA256:x" };
     },
@@ -286,6 +288,7 @@ function controllableConnector() {
   }> = [];
   let stats = "[]";
   const connector = {
+    ...fakeSftpMethods(),
     async connect() {
       return { algorithm: "ssh-ed25519", fingerprint: "SHA256:x" };
     },

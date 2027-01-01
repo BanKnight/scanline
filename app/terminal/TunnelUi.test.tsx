@@ -133,6 +133,9 @@ test("connect as tunnel opens a tunnel tab, starts rules and updates the status 
   expect(app.texts().join("\n")).toContain(
     "Enable the Tunnel session type for this host first.",
   );
+  expect(app.texts().join("\n")).toContain(
+    "Enable the SFTP session type for this host first.",
+  );
   expect(app.accessibility("id:host-connect-sftp-h-plain")?.disabled).toBe(true);
   expect(app.accessibility("id:host-connect-rdp-h-plain")?.disabled).toBe(true);
   await app.keyboard.press("escape");
@@ -650,14 +653,17 @@ test("session type menu follows host services and opens honest placeholders", as
     "Open tunnels from the host library (host menu → Open tunnel).",
   );
 
-  // SFTP opens an honest placeholder tab that explains it is not wired up.
+  // SFTP opens a real file-transfer tab that guides the user to the host library
+  // until a session is connected.
   await app.press("id:session-type-sftp");
-  await app.waitUntil(() => app.shows("id:sftp-placeholder"), { timeout: 5000 });
-  expect(app.texts("id:sftp-placeholder-title").join("")).toBe(
-    "SFTP file transfer is coming soon",
+  await app.waitUntil(() => app.shows("id:sftp-connect-guide"), {
+    timeout: 5000,
+  });
+  expect(app.texts("id:sftp-connect-title").join("")).toBe(
+    "No SFTP session connected",
   );
-  expect(app.texts("id:sftp-placeholder").join("")).toContain(
-    "Browse remote files and transfer them in the background",
+  expect(app.texts("id:sftp-connect-guide").join("")).toContain(
+    "choose Connect options → Open SFTP",
   );
   await app.waitUntil(
     () => state(app).panels.some((panel) => panel.type === "sftp"),
@@ -680,11 +686,12 @@ test("session type menu follows host services and opens honest placeholders", as
     "reserved for a future release",
   );
 
-  // Closing the placeholder returns to the SFTP tab, then to the terminal.
+  // Closing the RDP placeholder returns to the SFTP tab; Ctrl+W closes it
+  // back to the terminal.
   await app.press("id:rdp-placeholder-close");
   await app.waitUntil(() => !app.shows("id:rdp-placeholder"), { timeout: 5000 });
-  expect(app.shows("id:sftp-placeholder")).toBe(true);
-  await app.press("id:sftp-placeholder-close");
+  expect(app.shows("id:sftp-connect-guide")).toBe(true);
+  await app.keyboard.press("mod+w");
   await app.waitUntil(() => app.shows("id:terminal"), { timeout: 5000 });
   await waitState(
     app,
@@ -794,17 +801,21 @@ test("android tunnel app bar, rule cards, form and sessions drawer follow servic
     "Open tunnels from the host library (host menu → Open tunnel).",
   );
   await app.press("id:mobile-new-sftp");
-  await app.waitUntil(() => app.shows("id:sftp-placeholder"), { timeout: 5000 });
+  await app.waitUntil(() => app.shows("id:sftp-connect-guide"), {
+    timeout: 5000,
+  });
   expect(app.texts("id:mobile-appbar-title").join("")).toBe("Files (SFTP)");
-  // The placeholder app bar still offers the sessions drawer with close.
-  expect(app.shows("id:mobile-placeholder-menu")).toBe(true);
-  await app.press("id:mobile-placeholder-menu");
-  await app.waitUntil(() => app.shows("id:mobile-placeholder-close"), {
+  // The SFTP app bar offers upload (disabled until connected) and a session menu.
+  expect(app.shows("id:mobile-sftp-upload")).toBe(true);
+  expect(app.accessibility("id:mobile-sftp-upload")?.disabled).toBe(true);
+  expect(app.shows("id:mobile-sftp-menu")).toBe(true);
+  await app.press("id:mobile-sftp-menu");
+  await app.waitUntil(() => app.shows("id:mobile-sftp-close"), {
     timeout: 5000,
   });
   expect(app.shows("id:mobile-new-session")).toBe(true);
   expect(app.shows("id:mobile-session-terminal-2")).toBe(true);
-  await app.press("id:mobile-placeholder-close");
+  await app.press("id:mobile-sftp-close");
   // Closing the last tab falls back to the tunnel tab (the previous active tab).
   await app.waitUntil(() => app.shows("id:tunnel-banner"), { timeout: 5000 });
   expect(app.texts("id:mobile-appbar-title").join("")).toBe("bastion");

@@ -46,6 +46,19 @@ export interface TunnelStatusInfo {
   socksPort: number | null;
 }
 
+/** SFTP session status mirrored in the status strip (design spec §6.1). */
+export interface SftpStatusInfo {
+  /** `user@host` shown at the left. */
+  userHost: string;
+  /** Dual-pane layout active (desktop only). */
+  dual: boolean;
+  /** Round-trip latency of the last listing (ms); null hides the segment. */
+  latencyMs: number | null;
+  /** Transfers still queued or active. */
+  queueCount: number;
+  connected: boolean;
+}
+
 /** Agent activity mirrored in the status strip (click opens the radar). */
 export interface AgentStatus {
   total: number;
@@ -83,6 +96,8 @@ export interface StatusBarProps {
   panelType?: SessionType;
   /** Tunnel tab occupying the workspace; null hides the tunnel segment. */
   tunnel?: TunnelStatusInfo | null;
+  /** SFTP tab occupying the workspace; null hides the SFTP segment. */
+  sftp?: SftpStatusInfo | null;
   /** Agent activity summary; null hides the segment. */
   agent?: AgentStatus | null;
   /** Opens the Agent activity radar. */
@@ -185,17 +200,22 @@ export function StatusBar(props: StatusBarProps) {
   });
   const agentWaiting = computed(() => (props.agent?.waiting ?? 0) > 0);
   const tunnel = computed(() => props.tunnel ?? null);
+  const sftp = computed(() => props.sftp ?? null);
   const panelType = computed<SessionType>(() => props.panelType ?? "terminal");
-  // Only a terminal panel owns a PTY status/size/theme strip; tunnel and the
-  // SFTP/RDP placeholders show their own honest segments instead.
+  // Only a terminal panel owns a PTY status/size/theme strip; tunnel, SFTP
+  // and the RDP placeholder show their own honest segments instead.
   const terminalStrip = computed(
     () =>
       (props.viewLabel ?? "").length === 0 &&
       tunnel() === null &&
+      sftp() === null &&
       panelType() === "terminal",
   );
   const placeholderType = computed(() =>
-    panelType() === "sftp" || panelType() === "rdp" ? panelType() : null,
+    panelType() === "rdp" ? panelType() : null,
+  );
+  const sftpVisible = computed(
+    () => (props.viewLabel ?? "").length === 0 && sftp() !== null,
   );
   return (
     <View class="h-(--statusbar-h) shrink-0 flex-row items-center justify-between gap-2 border-t border-sep bg-elevated px-3">
@@ -347,10 +367,53 @@ export function StatusBar(props: StatusBarProps) {
                 class="shrink-0 text-(length:--text-caption) text-ink-2"
                 testID="status-placeholder-type"
               >
-                {type() === "sftp"
-                  ? t("session.typeSftp")
-                  : t("session.typeRdp")}
+                {t("session.typeRdp")}
               </Text>
+              <Each of={pluginLeft()} key={(item) => item.id}>
+                {(item) => (
+                  <PluginStatusPill item={item} onPress={props.onPluginItemPress} />
+                )}
+              </Each>
+            </View>
+          )}
+        </If>
+        <If when={sftpVisible() ? sftp() : null}>
+          {(current) => (
+            <View
+              role="status"
+              accessibilityLiveRegion="polite"
+              class="min-w-0 flex-1 flex-row items-center gap-2"
+              style={{ minWidth: 0 }}
+              testID="status-sftp"
+            >
+              <View
+                class={`size-2 shrink-0 rounded-(--r-capsule) transition-colors duration-[120ms] motion-reduce:transition-none ${
+                  current().connected ? "bg-success" : "bg-ink-3"
+                }`}
+              />
+              <Text
+                class="truncate text-(length:--text-caption) text-ink-2"
+                style={{ minWidth: 0 }}
+                testID="status-sftp-host"
+              >
+                {current().userHost}
+              </Text>
+              <Text
+                class="shrink-0 text-(length:--text-caption) text-ink-3"
+                testID="status-sftp-type"
+              >
+                {t(current().dual ? "sftp.statusDual" : "sftp.statusLabel")}
+              </Text>
+              <If when={current().latencyMs !== null}>
+                <Text
+                  class="shrink-0 text-(length:--text-caption) text-ink-3 tabular-nums"
+                  testID="status-sftp-latency"
+                >
+                  {t("sftp.latency", {
+                    ms: current().latencyMs ?? 0,
+                  })}
+                </Text>
+              </If>
               <Each of={pluginLeft()} key={(item) => item.id}>
                 {(item) => (
                   <PluginStatusPill item={item} onPress={props.onPluginItemPress} />
@@ -399,12 +462,31 @@ export function StatusBar(props: StatusBarProps) {
         </If>
       </View>
       <View class="shrink-0 flex-row items-center gap-3">
-        <If when={terminalStrip() || tunnel() !== null || placeholderType() !== null}>
+        <If
+          when={
+            terminalStrip() ||
+            tunnel() !== null ||
+            sftp() !== null ||
+            placeholderType() !== null
+          }
+        >
           <Each of={pluginRight()} key={(item) => item.id}>
             {(item) => (
               <PluginStatusPill item={item} onPress={props.onPluginItemPress} />
             )}
           </Each>
+        </If>
+        <If when={sftpVisible() ? sftp() : null}>
+          {(current) => (
+            <If when={current().connected}>
+              <Text
+                class="shrink-0 text-(length:--text-caption) text-ink-2 tabular-nums"
+                testID="status-sftp-queue"
+              >
+                {t("sftp.queueCount", { count: current().queueCount })}
+              </Text>
+            </If>
+          )}
         </If>
         <If when={(props.viewLabel ?? "").length === 0 ? tunnel() : null}>
           {(current) => (

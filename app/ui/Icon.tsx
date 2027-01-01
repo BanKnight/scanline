@@ -12,6 +12,7 @@ import closeIcon from "../assets/icons/close.svg";
 import commandIcon from "../assets/icons/command.svg";
 import copyIcon from "../assets/icons/copy.svg";
 import docIcon from "../assets/icons/doc.svg";
+import downloadIcon from "../assets/icons/download.svg";
 import ellipsisIcon from "../assets/icons/ellipsis.svg";
 import exportIcon from "../assets/icons/export.svg";
 import folderIcon from "../assets/icons/folder.svg";
@@ -35,6 +36,7 @@ import starIcon from "../assets/icons/star.svg";
 import syncIcon from "../assets/icons/sync.svg";
 import terminalIcon from "../assets/icons/terminal.svg";
 import tunnelIcon from "../assets/icons/tunnel.svg";
+import uploadIcon from "../assets/icons/upload.svg";
 import warningIcon from "../assets/icons/warning.svg";
 
 export type IconName =
@@ -73,7 +75,9 @@ export type IconName =
   | "folder"
   | "import"
   | "tunnel"
-  | "monitor";
+  | "monitor"
+  | "upload"
+  | "download";
 
 export type IconTone =
   | "brand"
@@ -132,6 +136,8 @@ const ICONS: Record<IconName, typeof terminalIcon> = {
   import: importIcon,
   tunnel: tunnelIcon,
   monitor: monitorIcon,
+  upload: uploadIcon,
+  download: downloadIcon,
 };
 
 const TONES: Record<IconTone, () => string> = {

@@ -3,6 +3,7 @@ import { Window } from "nsh/desktop";
 
 import { DEFAULT_CONFIG, type AppConfig } from "../settings/config";
 import type { HostConnector } from "../terminal/hostConnect";
+import { FakeSftpHost } from "../terminal/SftpFake";
 import { TerminalScreen } from "../terminal/TerminalScreen";
 import type { TerminalTransport } from "../terminal/transport";
 import { TerminalWorkspace } from "../terminal/workspace";
@@ -65,7 +66,7 @@ function fakeTransport(): TerminalTransport {
   };
 }
 
-class ScreenshotConnector implements HostConnector {
+class ScreenshotConnector extends FakeSftpHost implements HostConnector {
   async connect() {
     return { algorithm: "ssh-ed25519", fingerprint: NEW_FINGERPRINT };
   }
@@ -92,7 +93,9 @@ class ScreenshotConnector implements HostConnector {
     return "[]";
   }
 
-  close(): void {}
+  close(): void {
+    this.closeSftp();
+  }
 }
 
 const config = signal<AppConfig>({ ...DEFAULT_CONFIG });

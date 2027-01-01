@@ -92,6 +92,9 @@ export function HostEditPage(props: HostsPushProps) {
   const persistedTunnel = computed(
     () => persistedHost()?.services.includes("tunnel") === true,
   );
+  const persistedSftp = computed(
+    () => persistedHost()?.services.includes("sftp") === true,
+  );
   const draft = target?.draft ?? null;
 
   const name = signal(draft?.name ?? existing?.name ?? "");
@@ -217,6 +220,7 @@ export function HostEditPage(props: HostsPushProps) {
         // Deleting a host disconnects and closes its live tunnel tabs so no
         // forward keeps running after the host is gone (spec §6.2).
         workspace.closeTunnelsForHost(removedId);
+        workspace.closeSftsForHost(removedId);
         workspace.closeHostEdit();
         return;
       }
@@ -270,13 +274,29 @@ export function HostEditPage(props: HostsPushProps) {
           </Text>
         </View>
       </If>
-      <MenuSeparator />
       <MenuItem
         icon="folder"
-        label={t("hosts.connectSftpUnavailable")}
-        disabled
+        label={t("hosts.connectSftp")}
+        disabled={
+          hostId === null ||
+          !workspace.canConnectHosts() ||
+          !persistedSftp()
+        }
         testID="host-edit-connect-sftp"
+        onSelect={() => {
+          if (hostId === null) return;
+          workspace.closeHostEdit();
+          void workspace.connectHostSftp(hostId);
+        }}
       />
+      <If when={!persistedSftp()}>
+        <View class="px-2 pb-1 pt-0.5">
+          <Text class="text-(length:--text-micro) text-ink-3">
+            {t("hosts.sftpNotEnabled")}
+          </Text>
+        </View>
+      </If>
+      <MenuSeparator />
       <MenuItem
         icon="monitor"
         label={t("hosts.connectRdpUnavailable")}

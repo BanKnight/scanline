@@ -5,6 +5,7 @@ import { DEFAULT_CONFIG, type AppConfig } from "../settings/config";
 import type { VaultPersistence } from "../vault/store";
 import { Button } from "../ui/Button";
 import type { HostConnector } from "./hostConnect";
+import { FakeSftpHost } from "./SftpFake";
 import { allPanels } from "./layout";
 import { TerminalScreen } from "./TerminalScreen";
 import type { TerminalTransport } from "./transport";
@@ -193,7 +194,7 @@ function fakeTransport(): TerminalTransport {
   };
 }
 
-class FakeConnector implements HostConnector {
+class FakeConnector extends FakeSftpHost implements HostConnector {
   private address = "";
 
   async connect(address: string, port: number) {
@@ -267,6 +268,7 @@ class FakeConnector implements HostConnector {
 
   close(): void {
     log("close");
+    this.closeSftp();
   }
 }
 

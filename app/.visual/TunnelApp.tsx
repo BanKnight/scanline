@@ -3,6 +3,7 @@ import { Window } from "nsh/desktop";
 
 import { DEFAULT_CONFIG, type AppConfig } from "../settings/config";
 import type { HostConnector } from "../terminal/hostConnect";
+import { FakeSftpHost } from "../terminal/SftpFake";
 import { TerminalScreen } from "../terminal/TerminalScreen";
 import type { TerminalTransport } from "../terminal/transport";
 import { TerminalWorkspace } from "../terminal/workspace";
@@ -120,7 +121,7 @@ const STATS: Record<string, { up: number; down: number }> = {
   "r-local": { up: 125829120, down: 356515840 },
 };
 
-class ScreenshotConnector implements HostConnector {
+class ScreenshotConnector extends FakeSftpHost implements HostConnector {
   private readonly active = new Set<string>();
 
   async connect() {
@@ -165,6 +166,7 @@ class ScreenshotConnector implements HostConnector {
 
   close(): void {
     this.active.clear();
+    this.closeSftp();
   }
 }
 
