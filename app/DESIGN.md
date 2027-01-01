@@ -415,6 +415,24 @@ M4 trust views follow the existing design system and the HTML prototypes (`trust
   Action row has two equal columns: Add to allowlist (`success lg`, `check`) and Deny (`danger lg`, `close`);
   note `ruleApproval.note` (`text-micro ink-3`). Esc/back deny (`dismissRuleApproval`); only approval writes the
   rule and shows the allowlist toast.
+- **Terminal write request (`terminal/TerminalWriteOverlay.tsx`)**: same overlay geometry as the other trust
+  confirmations (`absolute inset-0` centered at `pt-[110px]`, `zIndex 20`, `term` scrim at 0.45, `w-[560px]` /
+  `w-full` compact, `bg-elevated`, `sep` border, `r-btn`, `role="alertdialog"`). Header `bg-danger/10` with
+  `warning` icon + `terminalWrite.title`; source → target → optional task lines (`terminalWrite.source` /
+  `terminalWrite.target` / `terminalWrite.task`, `text-footnote ink-2`, each `px-4 pb-2` row); raw input preview
+  box in the same `border-sep bg-term` mono box with length label (`terminalWrite.preview`, `text-caption
+  term-ink-2`, code-point count) and a `Scroll` (`max-h-[140px] min-h-0`, `terminal-write-preview-scroll`) holding
+  `terminalWritePreview` (`text-footnote term-ink`, `testID="terminal-write-preview"`): injective escapes for
+  literal `\`, CR/LF/TAB, controls and invisible code points; default max 256 matches the write limit so the
+  whole payload is shown (worst case 2× = 512 = audit command cap) with no truncation; a danger strip
+  (`border-danger/40 bg-danger/10`, `warning` icon `danger-text`, body `ink-1`, `terminalWrite.newlineWarning`)
+  appears only when the text contains CR/LF; an error strip (`terminalWrite.unavailable`) appears when approval
+  finds the session no longer running and disables Write to terminal; warning box (`border-warning/40
+  bg-warning/10`, `terminalWrite.warning`) states approving sends the text unchanged, bypassing command approval
+  and the allowlist, and that the preview escapes CR/LF/TAB/invisible characters so shown input matches sent bytes.
+  Action row has two equal columns: Write to terminal (`success lg`, `check`, disabled on unavailable error) and
+  Deny (`danger lg`, `close`); note `terminalWrite.note` (`text-micro ink-3`); there is no allowlist button because
+  raw input can never be allowlisted. Esc/back deny (`dismissTerminalWrite`).
 - **Trust rules push view (`terminal/TrustRules.tsx`)**: full-content push view `absolute left-0 right-0
   top-(--captionbar-h) bottom-(--statusbar-h) bg-base` (`zIndex 15`). 44px header (`border-b border-sep px-4
   gap-2.5`): `‹ Back` (`chevron-left` `primary` + `rules.back` `text-subhead` 600 `primary`, `r-seg` hover/active
@@ -593,6 +611,7 @@ request still passes the feature-20 trust gate. The surfaces follow the design a
 | Approval overlay open / close | Global overlay and card mount/unmount in place over the dimmed terminal; status bar swaps to the approval-pending segment | instant (`If` mount/unmount); scrim `term` at 0.45; buttons share `Button` transitions |
 | Approval choice (allow / allowlist / deny) | Overlay disappears; allowed command runs behind; allowlist shows the trust toast bottom-right | instant; toast appears in place (no slide); buttons share `Button` transitions |
 | Trust rule approval overlay open / close / decision | Global overlay and card mount/unmount in place over the dimmed terminal; wide-match warning strip swaps in place with the request; approve writes the rule and shows the trust toast, deny/Esc/back closes without writing | instant (`If` mount/unmount); scrim `term` at 0.45; buttons share `Button` transitions; reduced motion unaffected |
+| Terminal write request overlay open / close / decision | Global overlay and card mount/unmount in place over the dimmed terminal; newline/error strips swap in place with the request state; approve writes the raw input only while the session runs, deny/Esc/back closes without writing | instant (`If` mount/unmount); scrim `term` at 0.45; buttons share `Button` transitions; reduced motion unaffected |
 | Host key overlay open / close / decision | Global overlay and card mount/unmount in place over the dimmed terminal (zIndex 21); new vs changed key swaps title, fingerprint card and action rows in place; remember/update/reject closes the overlay and records the decision | instant (`If` mount/unmount); scrim `term` at 0.45; buttons share `Button` transitions; reduced motion unaffected |
 | Host credential overlay open / close / error | Global overlay and card mount/unmount in place (zIndex 22); password vs passphrase swaps title/label/note/placeholder in place; wrong passphrase shows the error line and keeps the mask focused; submit/cancel/Esc/back closes it | instant (`If` mount/unmount); scrim `term` at 0.45; inputs are native; buttons share `Button` transitions; reduced motion unaffected |
 | Host library connect pending / error strip | Connect clears the previous error; the error strip mounts in place at the list end and Dismiss removes it; Connect disables while pending or unavailable | instant (`If` bindings); strip/button hover/active `transition-colors`/`transition-opacity duration-[120ms]`; `motion-reduce:transition-none` |
@@ -781,7 +800,7 @@ app bar/list/selection/queue/FAB states are covered by `SftpUi.test.tsx` (no And
   progress bar `primary` (or `warning`/`danger`/`success` by OSC 9;4 state) on `sep` track; block
   progress on `term-sep`; theme-slot cursor (`ansi-2`/`ansi-3`/`ansi-6`) and brand title-bar tile with
   `on-success` glyph; no raw hex in TSX presentation code (`terminal/crt.ts` is a theme-data mirror of
-  `tokens.json`, see Known follow-ups; approval/toast/radar/inline card/tunnel rule form box shadows use prototype rgba).
+  `tokens.json`, see Known follow-ups; approval/trust rule/terminal write/toast/radar/inline card/tunnel rule form/host key/credential/SFTP conflict box shadows use prototype rgba; no shadow token exists yet).
 - States: running/exited/failed states; hover/active/focus/disabled on controls and menu items; focused
   vs unfocused pane; at-limit disabled split/mirror; selected/hover tab; search open/closed, selected
   `Aa`/`.*`, prev/next disabled with no matches, invalid regex, no-match row, preview row; block drawer
@@ -951,6 +970,9 @@ native `ShellIntegration` (no TSX `fs.write` capability).
   shadow (no shadow token).
 - Output preview clamp: the prototype `.blk-out` uses CSS `-webkit-line-clamp: 2`; NSH has no equivalent,
   so the preview is clamped in TS to 2 lines / 240 chars with `…`.
+- Terminal write request preview: the write limit is 256 code points (not an arbitrary display truncation) so
+  the injective `terminalWritePreview` (worst case 2× expansion = 512) shows every byte the user can approve and
+  matches the audit `command` cap; the preview scrolls inside a 140px box rather than clipping the tail.
 - Paste protection boundary: the prototype shows a confirmation sheet for pastes; NSH `Terminal` has no
   `onPaste`, so only the app's `mod+v` and context-menu paths are guarded. Platform paste events
   (`app.paste()`, Edit → Paste, Shift+Insert, middle-click) still reach the terminal directly.

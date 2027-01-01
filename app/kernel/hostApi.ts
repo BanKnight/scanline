@@ -42,6 +42,7 @@ import {
   type HostPluginInfo,
   type HostSessionSummary,
   type HostTerminalStatus,
+  type HostTerminalWriteOutcome,
   type HostTransportStatus,
   type HostTrustRule,
   type HostTrustRuleOutcome,
@@ -164,6 +165,19 @@ export interface ExtensionApi {
       command: string,
       task?: string,
     ): HostExecOutcome;
+    /**
+     * Request writing raw text (newline / carriage return / tab allowed) into
+     * a live session through the host confirmation overlay (authorization
+     * `terminals.write` on `session:<id>` + trust audit). Never writes the
+     * PTY directly and is never allowlisted; returns `pending` when the
+     * overlay opened and `refused` otherwise.
+     */
+    write(
+      owner: string,
+      sessionId: string,
+      text: string,
+      task?: string,
+    ): HostTerminalWriteOutcome;
   };
   readonly transports: {
     status(owner: string): HostTransportStatus;
@@ -408,6 +422,16 @@ export function createExtensionApi(
         requireOwnerMatch(owner);
         requireLoadedOwner(kernel, owner);
         return namespaces.terminalsExec(owner, sessionId, command, task);
+      },
+      write(
+        owner: string,
+        sessionId: string,
+        text: string,
+        task?: string,
+      ): HostTerminalWriteOutcome {
+        requireOwnerMatch(owner);
+        requireLoadedOwner(kernel, owner);
+        return namespaces.terminalsWrite(owner, sessionId, text, task);
       },
     }),
     transports: Object.freeze({

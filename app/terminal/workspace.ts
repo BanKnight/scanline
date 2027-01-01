@@ -88,7 +88,7 @@ import type {
   HostKeyRequest,
 } from "./hostKey";
 import { needsPasteConfirmation, pasteSummary } from "./paste";
-import { isRerunAllowed, sanitizeInlineText } from "./safeText";
+import { isRerunAllowed, sanitizeInlineText, terminalWritePreview } from "./safeText";
 import {
   findMatches,
   matchPreviewFromLines,
@@ -118,6 +118,8 @@ import type {
   HostTransportStatus,
   HostTrustRuleOutcome,
   HostTrustRuleRequest,
+  HostTerminalWriteOutcome,
+  HostTerminalWriteRequest,
 } from "../kernel/namespaces";
 import {
   readStatusSlots,
@@ -275,6 +277,24 @@ export interface RuleApprovalRequest {
   requestedAt: number;
   /** Set when approving failed (e.g. rule added meanwhile); overlay stays open. */
   error?: TrustRuleError;
+}
+
+/** Pending extension request to write raw text into a running session. */
+export interface TerminalWriteRequest {
+  sessionId: string;
+  panelId: string;
+  sessionLabel: string;
+  /** Validated input, written only after the user approves. */
+  data: string;
+  /** Escaped single-line preview shown in the overlay and audit log. */
+  preview: string;
+  /** Whether the input contains CR/LF and may submit or run a command. */
+  multiline: boolean;
+  actor: string;
+  task: string;
+  requestedAt: number;
+  /** Set when approving failed (e.g. session stopped meanwhile); overlay stays open. */
+  error?: "unavailable";
 }
 
 /** One row of the cross-session Agent activity radar. */
@@ -480,6 +500,7 @@ export class TerminalWorkspace {
   /** Pending approval request for a gated command; null when none. */
   readonly approvalRequest = signal<ApprovalRequest | null>(null);
   readonly ruleApprovalRequest = signal<RuleApprovalRequest | null>(null);
+  readonly terminalWriteRequest = signal<TerminalWriteRequest | null>(null);
   /** Pending first-connection / changed host-key prompt; null when none. */
   readonly hostKeyRequest = signal<HostKeyRequest | null>(null);
   /** Pending password/passphrase prompt for a host connection; null when none. */
@@ -655,6 +676,7 @@ export class TerminalWorkspace {
       requestExec: (request) => this.hostRequestExec(request),
       requestBlockRerun: (request) => this.hostRequestBlockRerun(request),
       requestTrustRule: (request) => this.hostRequestTrustRule(request),
+      requestTerminalWrite: (request) => this.hostRequestTerminalWrite(request),
     });
     this.plugins.syncOwners([{ id: "core", trusted: true }]);
     this.nshExtensions =
@@ -1237,6 +1259,11 @@ export class TerminalWorkspace {
       this.dismissRuleApproval();
       return true;
     }
+    if (this.terminalWriteRequest() !== null) {
+      // Android back on a terminal write request denies it (never writes input).
+      this.dismissTerminalWrite();
+      return true;
+    }
     if (this.hasGlobalApproval()) {
       // Android back on a pending approval denies it (never executes).
       this.dismissApproval();
@@ -1770,6 +1797,7 @@ export class TerminalWorkspace {
     return (
       (request !== null && request.surface === "global") ||
       this.ruleApprovalRequest() !== null ||
+      this.terminalWriteRequest() !== null ||
       this.hostKeyRequest() !== null ||
       this.hostCredentialRequest() !== null
     );
@@ -3281,6 +3309,64 @@ export class TerminalWorkspace {
     this.resolveRuleApproval("deny");
   }
 
+  /**
+   * Records the user's choice for a pending raw terminal write request.
+   * Approval writes the validated text into the running session and records
+   * an `approval` audit entry; deny, Esc and back record `deny`. Raw input is
+   * never allowlisted. If the session stopped meanwhile the overlay stays
+   * open with an error and nothing is written or audited as approved.
+   */
+  resolveTerminalWrite(decision: "allow" | "deny"): boolean {
+    const request = this.terminalWriteRequest();
+    if (request === null) return false;
+    if (this.disposed) {
+      this.terminalWriteRequest.set(null);
+      return false;
+    }
+    const now = Date.now();
+    const detail =
+      request.task.length > 0 ? request.task : request.sessionLabel;
+    if (decision === "deny") {
+      this.terminalWriteRequest.set(null);
+      this.recordAudit({
+        kind: "deny",
+        blockId: null,
+        command: request.preview,
+        decision: "deny",
+        source: "plugin",
+        actor: request.actor,
+        detail,
+        at: now,
+      });
+      this.scheduleRefocus(request.panelId);
+      return true;
+    }
+    const session = this.sessions.get(request.sessionId);
+    if (session === undefined || session.status() !== "running") {
+      this.terminalWriteRequest.set({ ...request, error: "unavailable" });
+      return false;
+    }
+    this.terminalWriteRequest.set(null);
+    session.send(request.data);
+    this.recordAudit({
+      kind: "approval",
+      blockId: null,
+      command: request.preview,
+      decision: "allow",
+      source: "plugin",
+      actor: request.actor,
+      detail,
+      at: now,
+    });
+    this.scheduleRefocus(request.panelId);
+    return true;
+  }
+
+  /** Esc / back / dismiss of the terminal write overlay counts as a deny. */
+  dismissTerminalWrite() {
+    this.resolveTerminalWrite("deny");
+  }
+
   private sendApproved(
     panelId: string,
     session: TerminalSession,
@@ -3469,6 +3555,7 @@ export class TerminalWorkspace {
 
   private clearApproval() {
     if (this.ruleApprovalRequest() !== null) this.ruleApprovalRequest.set(null);
+    if (this.terminalWriteRequest() !== null) this.terminalWriteRequest.set(null);
     const request = this.approvalRequest();
     if (request === null) return;
     this.approvalRequest.set(null);
@@ -3674,6 +3761,7 @@ export class TerminalWorkspace {
     if (
       this.disposed ||
       this.ruleApprovalRequest() !== null ||
+      this.terminalWriteRequest() !== null ||
       this.approvalRequest() !== null ||
       this.pasteConfirmPanel() !== "" ||
       this.searchPanel() !== "" ||
@@ -4329,6 +4417,38 @@ export class TerminalWorkspace {
       scope: request.scope,
       actor: pluginActor(request.owner),
       wide: isWideMatchPattern(pattern),
+      requestedAt: Date.now(),
+    });
+    return "pending";
+  }
+
+  /**
+   * Opens the confirmation overlay for an extension-originated raw terminal
+   * write request. The extension only gets `pending`/`refused`; `resolveTerminalWrite`
+   * writes the text exclusively after the user approves. Busy overlays and
+   * stopped/missing sessions are refused.
+   */
+  private hostRequestTerminalWrite(
+    request: HostTerminalWriteRequest,
+  ): HostTerminalWriteOutcome {
+    if (this.disposed || this.transientHostOverlayOpen()) return "refused";
+    const session = this.sessions.get(request.sessionId);
+    if (session === undefined || session.status() !== "running") {
+      return "refused";
+    }
+    const panelId = this.panelForSession(request.sessionId);
+    if (panelId === null) return "refused";
+    if (this.agentRadarOpen()) this.agentRadarOpen.set(false);
+    this.resetGhost();
+    this.terminalWriteRequest.set({
+      sessionId: request.sessionId,
+      panelId,
+      sessionLabel: session.title().trim() || "terminal",
+      data: request.text,
+      preview: terminalWritePreview(request.text),
+      multiline: /[\r\n]/.test(request.text),
+      actor: pluginActor(request.owner),
+      task: request.task,
       requestedAt: Date.now(),
     });
     return "pending";

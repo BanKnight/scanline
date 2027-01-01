@@ -672,6 +672,46 @@ ruleApproval.note:
   en: Either choice is recorded in the trust audit log; the rule takes effect only after you approve.
   zh-CN: 无论批准还是拒绝都会写入信任审计；规则仅在批准后才生效。
 
+terminalWrite.title:
+  en: Terminal input · plugin asks to write
+  zh-CN: 终端输入 · 插件请求写入
+
+terminalWrite.source:
+  en: "Request source: %{actor}"
+  zh-CN: "请求来源：%{actor}"
+
+terminalWrite.target:
+  en: "Target: %{session}"
+  zh-CN: "目标会话：%{session}"
+
+terminalWrite.task:
+  en: "Task: %{task}"
+  zh-CN: "任务说明：%{task}"
+
+terminalWrite.preview:
+  en: "Input preview (%{length} chars)"
+  zh-CN: "输入预览（%{length} 字符）"
+
+terminalWrite.warning:
+  en: Approving sends this text unchanged to the running session, bypassing command approval and the allowlist. The preview escapes CR, LF, TAB and invisible characters so the shown input matches the bytes sent.
+  zh-CN: 批准后会把这段文本原样写入运行中的会话，绕过命令审批与白名单。预览会转义回车、换行、制表符与不可见字符，显示内容与实际写入一致。
+
+terminalWrite.newlineWarning:
+  en: Contains line breaks — the session may execute the input immediately.
+  zh-CN: 含换行符：会话可能立即执行该输入。
+
+terminalWrite.approve:
+  en: Write to terminal
+  zh-CN: 写入终端
+
+terminalWrite.note:
+  en: Raw terminal input is never added to the allowlist; each write is confirmed and recorded in the trust audit log.
+  zh-CN: 原始终端输入永远不会加入白名单；每次写入都需逐次确认并写入信任审计。
+
+terminalWrite.unavailable:
+  en: The target session is no longer running; nothing was written.
+  zh-CN: 目标会话已不在运行；未写入任何内容。
+
 trust.toastAllowlist:
   en: Added to allowlist
   zh-CN: 已加入白名单

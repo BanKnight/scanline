@@ -2,6 +2,7 @@
 // commands and output come from in-band OSC 133 markers, so a program can
 // forge commands containing controls, bidi overrides or zero-width marks
 // that reorder or hide what the card/paste overlay appears to show.
+import { WRITE_UNSAFE_CHAR } from "../kernel/safeChars";
 
 function range(start: number, end: number): string {
   return `${String.fromCodePoint(start)}-${String.fromCodePoint(end)}`;
@@ -99,4 +100,38 @@ export function isRerunAllowed(command: string): boolean {
   if (trimmed.length === 0) return false;
   UNSAFE_RERUN.lastIndex = 0;
   return !UNSAFE_RERUN.test(trimmed);
+}
+
+/**
+ * Escapes raw terminal input into a single-line display/audit preview:
+ * CR/LF/TAB, literal backslashes and any control/invisible code point become
+ * visible escapes, so the preview is injective and reversible. The default
+ * `max` matches NAMESPACE_LIMITS.writeChars: every allowed character expands
+ * to at most 2 chars, so the whole approved payload is always shown in the
+ * confirmation overlay and recorded in the 512-char audit command field.
+ */
+export function terminalWritePreview(text: string, max = 256): string {
+  let out = "";
+  let count = 0;
+  for (const char of text) {
+    if (count >= max) {
+      out += "...";
+      break;
+    }
+    const code = char.codePointAt(0) ?? 0;
+    if (char === "\\") out += "\\\\";
+    else if (char === "\r") out += "\\r";
+    else if (char === "\n") out += "\\n";
+    else if (char === "\t") out += "\\t";
+    else if (WRITE_UNSAFE_CHAR.test(char)) {
+      out +=
+        code > 0xffff
+          ? `\\u{${code.toString(16)}}`
+          : `\\u${code.toString(16).padStart(4, "0")}`;
+    } else {
+      out += char;
+    }
+    count += 1;
+  }
+  return out;
 }

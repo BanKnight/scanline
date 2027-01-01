@@ -15,6 +15,7 @@ const workspace = new TerminalWorkspace({
 });
 const outcome = signal("idle");
 const ruleOutcome = signal("idle");
+const writeOutcome = signal("idle");
 const audit = signal("");
 const rules = signal("");
 const blockCount = signal(0);
@@ -23,7 +24,7 @@ workspace.plugins.kernel.syncOwners([
   { id: "core", trusted: true },
   { id: "demo" },
 ]);
-for (const capability of ["terminals.exec", "blocks.exec", "blocks.read"]) {
+for (const capability of ["terminals.exec", "terminals.write", "blocks.exec", "blocks.read"]) {
   workspace.plugins.authorization.allow("demo", capability, "session:s1");
 }
 workspace.plugins.authorization.allow("demo", "audit.read");
@@ -139,6 +140,82 @@ function PluginExecFixture() {
             }}
           />
           <Button
+            label="write"
+            size="sm"
+            testID="fixture-plugin-write"
+            onPress={() => {
+              writeOutcome.set(
+                workspace.plugins.api.terminals.write(
+                  "demo",
+                  "s1",
+                  "echo PLUGIN_WRITE\r",
+                  "run from plugin",
+                ),
+              );
+            }}
+          />
+          <Button
+            label="write text"
+            size="sm"
+            testID="fixture-plugin-write-text"
+            onPress={() => {
+              writeOutcome.set(
+                workspace.plugins.api.terminals.write(
+                  "demo",
+                  "s1",
+                  "echo PLUGIN_TEXT",
+                ),
+              );
+            }}
+          />
+          <Button
+            label="write lines"
+            size="sm"
+            testID="fixture-plugin-write-lines"
+            onPress={() => {
+              writeOutcome.set(
+                workspace.plugins.api.terminals.write(
+                  "demo",
+                  "s1",
+                  "first line\nsecond line",
+                ),
+              );
+            }}
+          />
+          <Button
+            label="write long"
+            size="sm"
+            testID="fixture-plugin-write-long"
+            onPress={() => {
+              writeOutcome.set(
+                workspace.plugins.api.terminals.write(
+                  "demo",
+                  "s1",
+                  `echo ${"a".repeat(140)}\rTAIL`,
+                  "long payload",
+                ),
+              );
+            }}
+          />
+          <Button
+            label="back"
+            size="sm"
+            testID="fixture-back"
+            onPress={() => {
+              workspace.handleBack();
+            }}
+          />
+          <Button
+            label="stop session"
+            size="sm"
+            testID="fixture-stop-session"
+            onPress={() => {
+              workspace
+                .sessionFor(workspace.focusedPanel())
+                ?.status.set("exited");
+            }}
+          />
+          <Button
             label="refresh"
             size="sm"
             testID="fixture-audit-refresh"
@@ -146,6 +223,7 @@ function PluginExecFixture() {
           />
           <Text testID="fixture-outcome">{outcome()}</Text>
           <Text testID="fixture-rule-outcome">{ruleOutcome()}</Text>
+          <Text testID="fixture-write-outcome">{writeOutcome()}</Text>
           <Text testID="fixture-block-count">{`blocks:${blockCount()}`}</Text>
           <Text testID="fixture-rules">{rules()}</Text>
           <Text testID="fixture-audit">{audit()}</Text>

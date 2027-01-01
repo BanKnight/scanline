@@ -14,6 +14,7 @@ import {
   type AuthorizationContext,
 } from "./authorization";
 import { KernelError } from "./registry";
+import { hasWriteUnsafe } from "./safeChars";
 
 export const NAMESPACE_LIMITS = {
   sessions: 32,
@@ -25,6 +26,10 @@ export const NAMESPACE_LIMITS = {
   sessionIdChars: 64,
   titleChars: 160,
   commandChars: 1024,
+  // Raw terminal write text: every char can expand to at most 2 visible
+  // escape chars, so 256 chars keeps the full preview within the 512-char
+  // audit command bound (the prompt and audit always show the whole payload).
+  writeChars: 256,
   outputChars: 4096,
   patternChars: 200,
   detailChars: 160,
@@ -145,6 +150,22 @@ export interface HostTrustRuleRequest {
   scope: "global" | "terminal";
 }
 
+/**
+ * Outcome of an extension-originated raw terminal write request: `pending`
+ * means the host confirmation overlay opened (nothing is written until the
+ * user approves); `refused` means busy overlays, invalid input or a missing
+ * host provider rejected it. Raw terminal input is never allowlisted.
+ */
+export type HostTerminalWriteOutcome = "pending" | "refused";
+
+export interface HostTerminalWriteRequest {
+  owner: string;
+  sessionId: string;
+  /** Validated printable text; `\t`, `\n` and `\r` are allowed. */
+  text: string;
+  task: string;
+}
+
 /** Kernel owner summary exposed through the read-only plugins namespace. */
 export interface HostPluginInfo {
   id: string;
@@ -172,6 +193,8 @@ export interface HostNamespaceProvider {
   requestBlockRerun?(request: HostBlockRerunRequest): HostExecOutcome;
   /** Ask the user to confirm adding an allowlist rule; never writes directly. */
   requestTrustRule?(request: HostTrustRuleRequest): HostTrustRuleOutcome;
+  /** Ask the user to confirm writing raw text into a session; never writes directly. */
+  requestTerminalWrite?(request: HostTerminalWriteRequest): HostTerminalWriteOutcome;
 }
 
 export const DEFAULT_AI_STATUS: Readonly<HostAiStatus> = {
@@ -719,6 +742,54 @@ export class NamespaceHost {
         owner,
         pattern: trimmed,
         scope: ruleScope,
+      });
+    } catch {
+      outcome = undefined;
+    }
+    return outcome === "pending" ? "pending" : "refused";
+  }
+
+  /**
+   * Requests writing raw text into one live session. Requires
+   * `terminals.write` for the session resource (default deny, audited); text
+   * is validated as non-empty printable input (up to 256 chars, newline /
+   * carriage return / tab allowed, other controls and invisible marks
+   * rejected). The host provider only opens a confirmation overlay and
+   * returns `pending`; the extension never writes the PTY directly and raw
+   * input is never allowlisted. Provider failures settle as `refused`.
+   */
+  terminalsWrite(
+    owner: string,
+    sessionId: string,
+    text: string,
+    task: string = "",
+  ): HostTerminalWriteOutcome {
+    this.requireSessionId(sessionId);
+    const context: AuthorizationContext = { session: sessionId };
+    this.require(owner, "terminals.write", `session:${sessionId}`, context);
+    if (typeof text !== "string") {
+      throw new KernelError("ERR_KERNEL_INVALID", "write text must be a string");
+    }
+    if (
+      text.length === 0 ||
+      text.length > NAMESPACE_LIMITS.writeChars ||
+      hasWriteUnsafe(text)
+    ) {
+      throw new KernelError(
+        "ERR_KERNEL_INVALID",
+        "write text must be printable input within limits",
+      );
+    }
+    const label = typeof task === "string"
+      ? cleanLine(task, NAMESPACE_LIMITS.detailChars)
+      : "";
+    let outcome: unknown;
+    try {
+      outcome = this.provider.requestTerminalWrite?.({
+        owner,
+        sessionId,
+        text,
+        task: label,
       });
     } catch {
       outcome = undefined;

@@ -641,6 +641,154 @@ test("execution namespaces require policy, validate input and route through the 
   expect(throwing.api.blocks.rerun("demo", "s1", 1)).toBe("refused");
 });
 
+test("terminal write namespace requires policy, validates raw input and only returns pending or refused", () => {
+  const calls: {
+    owner: string;
+    sessionId: string;
+    text: string;
+    task: string;
+  }[] = [];
+  const provider: HostNamespaceProvider = {
+    listSessions: () => [],
+    readBlocks: () => undefined,
+    requestTerminalWrite: (request) => {
+      calls.push(request);
+      return request.text === "echo ask" || request.text === "  echo\task\r\n"
+        ? "pending"
+        : "refused";
+    },
+  };
+  const host = new PluginHost(undefined, undefined, undefined, provider);
+  host.kernel.syncOwners([{ id: "core", trusted: true }, { id: "demo" }]);
+
+  expect(codeOf(() => host.api.terminals.write("demo", "s1", "echo ask"))).toBe(
+    "ERR_KERNEL_DENIED",
+  );
+  expect(
+    host.authorization.audit("demo").some(
+      (event) =>
+        event.capability === "terminals.write" &&
+        event.resource === "session:s1" &&
+        event.decision === "deny",
+    ),
+  ).toBe(true);
+  // Authorization is checked before text validation: denied calls stay denied
+  // and audited even with invalid input.
+  expect(codeOf(() => host.api.terminals.write("demo", "s1", ""))).toBe(
+    "ERR_KERNEL_DENIED",
+  );
+  expect(
+    codeOf(() =>
+      host.api.terminals.write(
+        "demo",
+        "s1",
+        "x".repeat(NAMESPACE_LIMITS.writeChars + 1),
+      ),
+    ),
+  ).toBe("ERR_KERNEL_DENIED");
+  expect(
+    host.authorization.audit("demo").filter(
+      (event) =>
+        event.capability === "terminals.write" &&
+        event.resource === "session:s1" &&
+        event.decision === "deny",
+    ).length,
+  ).toBe(3);
+
+  host.authorization.allow("demo", "terminals.write", "session:s1");
+  expect(codeOf(() => host.api.terminals.write("demo", "s2", "echo ask"))).toBe(
+    "ERR_KERNEL_DENIED",
+  );
+  expect(codeOf(() => host.api.terminals.write("demo", "bad id", "echo ask"))).toBe(
+    "ERR_KERNEL_INVALID",
+  );
+  expect(codeOf(() => host.api.terminals.write("demo", "s1", ""))).toBe(
+    "ERR_KERNEL_INVALID",
+  );
+  expect(
+    codeOf(() =>
+      host.api.terminals.write(
+        "demo",
+        "s1",
+        "x".repeat(NAMESPACE_LIMITS.writeChars + 1),
+      ),
+    ),
+  ).toBe("ERR_KERNEL_INVALID");
+  for (const bad of [
+    "a\u0007b",
+    "a\u0000b",
+    "a\u001fb",
+    "a\u007fb",
+    "a\u009fb",
+    "a\u061cb",
+    "a\u200bb",
+    "a\u2028b",
+    "a\u202eb",
+    "a\u2066b",
+    "a\ufeffb",
+  ]) {
+    expect(codeOf(() => host.api.terminals.write("demo", "s1", bad))).toBe(
+      "ERR_KERNEL_INVALID",
+    );
+  }
+  // Extended invisible/format ranges (soft hyphen, grapheme joiner, fillers,
+  // variation selectors, tag characters) are rejected as well.
+  for (const codePoint of [
+    0x00ad, 0x034f, 0x115f, 0x1160, 0x17b4, 0x180e, 0x3164, 0xfe00, 0xfe0f,
+    0xffa0, 0x1bca0, 0x1d173, 0xe0001, 0xe0020, 0xe0100,
+  ]) {
+    const bad = `a${String.fromCodePoint(codePoint)}b`;
+    expect(codeOf(() => host.api.terminals.write("demo", "s1", bad))).toBe(
+      "ERR_KERNEL_INVALID",
+    );
+  }
+  expect(calls).toEqual([]);
+
+  // Whitespace is preserved verbatim; tab, LF and CR are allowed and task is
+  // cleaned like other inline metadata.
+  expect(host.api.terminals.write("demo", "s1", "  echo\task\r\n", " run\u0007 it ")).toBe(
+    "pending",
+  );
+  expect(host.api.terminals.write("demo", "s1", "echo no")).toBe("refused");
+  expect(calls).toEqual([
+    { owner: "demo", sessionId: "s1", text: "  echo\task\r\n", task: "run it" },
+    { owner: "demo", sessionId: "s1", text: "echo no", task: "" },
+  ]);
+  expect(host.api.terminals.write("demo", "s1", "\t")).toBe("refused");
+
+  host.kernel.syncOwners([
+    { id: "core", trusted: true },
+    { id: "demo" },
+    { id: "other" },
+  ]);
+  host.authorization.allow("other", "terminals.write", "session:s1");
+  expect(
+    codeOf(() => host.apiFor("demo").terminals.write("other", "s1", "echo ask")),
+  ).toBe("ERR_KERNEL_DENIED");
+  expect(codeOf(() => host.api.terminals.write("ghost", "s1", "echo ask"))).toBe(
+    "ERR_KERNEL_UNKNOWN_OWNER",
+  );
+
+  const throwing = new PluginHost(undefined, undefined, undefined, {
+    listSessions: () => [],
+    readBlocks: () => undefined,
+    requestTerminalWrite: () => {
+      throw new Error("boom");
+    },
+  });
+  throwing.kernel.syncOwners([{ id: "demo" }]);
+  throwing.authorization.allow("demo", "terminals.write");
+  expect(throwing.api.terminals.write("demo", "s1", "echo ok")).toBe("refused");
+
+  const missing = new PluginHost(undefined, undefined, undefined, {
+    listSessions: () => [],
+    readBlocks: () => undefined,
+  });
+  missing.kernel.syncOwners([{ id: "demo" }]);
+  missing.authorization.allow("demo", "terminals.write");
+  expect(missing.api.terminals.write("demo", "s1", "echo ok")).toBe("refused");
+});
+
 test("trust rule requests require scoped policy, validate patterns and only return pending or refused", () => {
   const calls: {
     owner: string;
