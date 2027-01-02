@@ -54,6 +54,10 @@ function block(): CommandBlock {
     exitCode: 2,
     progress: null,
     programStatus: null,
+    programApp: null,
+    programTitle: null,
+    programMessage: null,
+    programKind: null,
   };
 }
 

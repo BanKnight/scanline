@@ -1380,6 +1380,10 @@ status.agentWaiting:
   en: Agent %{count} waiting for approval
   zh-CN: Agent %{count} 等待审批
 
+status.waitingMixed:
+  en: "%{agents} agent · %{programs} program waiting on you"
+  zh-CN: "%{agents} 个 Agent、%{programs} 个程序等待你"
+
 status.agentActive:
   en: "agent:%{agent}"
   zh-CN: "agent:%{agent}"
@@ -1483,6 +1487,26 @@ agent.tokensToday:
 agent.manageRules:
   en: Manage rules
   zh-CN: 管理规则
+
+program.unnamed:
+  en: Program
+  zh-CN: 程序
+
+program.kind.permission:
+  en: Permission
+  zh-CN: 等待授权
+
+program.kind.question:
+  en: Question
+  zh-CN: 等待回答
+
+program.kind.auth:
+  en: Auth
+  zh-CN: 等待认证
+
+status.programWaiting:
+  en: "%{count} program waiting on you"
+  zh-CN: "%{count} 个程序等待你"
 
 blocks.progress:
   en: Progress

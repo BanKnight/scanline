@@ -651,6 +651,20 @@ request still passes the feature-20 trust gate. The surfaces follow the design a
   local-day counter. `blocks.ts` records `progress` and `programStatus` on the active block; `session.ts`
   exposes `reportProtocol` as a trusted host-hook channel that feeds the same display state and counters
   (`ask` still goes through `workspace.requestApproval`).
+- **OSC 7501 Program Status (`terminal/agent.ts`)**: defensive parser for `ESC ] 7501 ; key=value:... BEL/ST`
+  (≤4096 UTF-8 bytes; `?` query answered with the fixed whitelist reply in the same terminator only
+  from the in-band pipeline, only when a foreground program—not the shell prompt—owns the PTY, rate
+  limited to 8 replies/s; the reply invalidates the tracked prompt line),
+  a 256-record id tree (`clear` removes subtrees, prompt drops working/blocked, seen drops done, summary
+  ranks blocked > error > working > done > idle with `/`-inherited app), mapped to the five states.
+  `blocks.ts` records `programApp/programTitle/programMessage/programKind` (running blocks only) plus
+  working → normal / blocked → warning progress; `session.ts` tracks `programSummary` and a status owner so
+  a later program `clear` never overrides a `StatusBar`/agent protocol status. `workspace.agentSummaries`
+  emits `source: "program"` rows (app name or localized `program.unnamed`, kind label + message/percent)
+  when no agent pane or pending approval owns the session; program rows never open the agent pane and the
+  status bar says `<N> program waiting on you` when only programs wait. Block cards (`block-program-<id>`)
+  and block detail (`block-detail-program`) show the sanitized program line; the tab progress falls back to
+  the program summary when no running block reports progress.
 - **Agent pane (`terminal/AgentPane.tsx`)**: opened by `Ctrl+Shift+A` (`mod+shift+a`), the toolbar `sparkles`
   toggle, or the command palette (`palette.cmd.agentPane`). Regular: a right split pane `w-[380px]`
   (`border-l border-sep bg-card`) inside the terminal view, re-splittable as a special pane; compact:
@@ -670,9 +684,10 @@ request still passes the feature-20 trust gate. The surfaces follow the design a
   regular). Bottom input: `TextField size="md"` (38px, `r-input` 9px, `p-2.5` footer) with placeholder
   `Tell the agent…`; submit goes through `workspace.requestAgentInstruction` (trust gate), draft clears on
   success and on session change, steps follow the scroll end on growth.
-- **Status bar Agent segment (`ui/StatusBar.tsx`)**: rendered only with agent activity; `role="button"`
-  `status-agent`; waiting → warning dot + `Agent N waiting for approval` (`text-warning-text`), active pane
-  → `agent:<CLI>`, else `Agent N`; hover `bg-tint`, active `bg-fill-search`; opens/closes the radar.
+- **Status bar Agent segment (`ui/StatusBar.tsx`)**: rendered only with agent/program activity; `role="button"`
+  `status-agent`; waiting → warning dot + `Agent N waiting for approval` (`text-warning-text`; program-only
+  waiting → `N program waiting on you`), active pane → `agent:<CLI>`, else `Agent N`; hover `bg-tint`,
+  active `bg-fill-search`; opens/closes the radar.
 - **Agent activity radar (`terminal/AgentRadar.tsx`)**: anchored `absolute right-3.5 bottom-10 w-[340px]`
   (`left-3 right-3` compact), `zIndex 18`, `bg-elevated`, `border border-brand/40`, `rounded-(--r-input)`,
   `px-3.5 py-2.5`, `boxShadow 0 12px 40px rgba(0,0,0,0.45)` (prototype shadow — DESIGN deviation). Header:
@@ -698,7 +713,9 @@ request still passes the feature-20 trust gate. The surfaces follow the design a
   `palette.cmd.agentPane`, `selected` reflects the pane state).
 - **Block drawer extensions (`BlocksPanel.tsx`)**: running block cards render a `Progress`
   (`block-progress-<id>`) under the header (determinate/indeterminate with the same `working` fallback,
-  `term-sep` track; pulse disabled by `reduceMotion()`); the header has a
+  `term-sep` track; pulse disabled by `reduceMotion()`), and a `text-micro term-ink-2` OSC 7501 program line
+  (`block-program-<id>`, `app · title · kind — message`) above it; block detail shows the same metadata as
+  a chip (`block-detail-program`); the header has a
   five-state filter menu (`blocks-filter-<panel>`, All + five states with check on the selected item,
   `blocks-filter-label-<panel>`), and an empty filtered state (`blocks.emptyFilter`).
 - **Trust gate integration**: `ApprovalRequest` carries `surface: "global" | "inline"` and
@@ -790,7 +807,7 @@ request still passes the feature-20 trust gate. The surfaces follow the design a
 | Agent radar row hover / press | Row background wash on hover and press | `transition-colors duration-[120ms]`; `motion-reduce:transition-none` |
 | Status bar Agent segment | Label (`Agent N waiting`, `agent:<CLI>`, `Agent N`) and dot color swap in place outside the live region | instant binding; hover/active wash `duration-[120ms]` |
 | Tab five-state badge | `waiting-on-user` brand dot pulses while waiting (approval or agent ask); `failed` shows a static danger dot | `animationName: "pulse"` 1.4s infinite, set to `"none"` when `reduceMotion()` is true |
-| Tab / block progress bar | OSC `9;4` progress on the running block and its session tab: determinate width updates in place; indeterminate half-width bar pulses | determinate binding; indeterminate `w-1/2` + `animationName: "pulse"` (`"none"` under `reduceMotion()`) |
+| Tab / block progress bar | OSC `9;4` or OSC 7501 progress on the running block, its session tab (summary fallback) and card: determinate width updates in place; indeterminate half-width bar pulses | determinate binding; indeterminate `w-1/2` + `animationName: "pulse"` (`"none"` under `reduceMotion()`) |
 | Block drawer status filter | Filter menu opens from the header; selecting a state filters cards and swaps the empty state/label in place | `Menu` popup transition; instant list binding |
 | Agent pane compact back | `‹ Close` or Esc returns to the terminal in one step; header and cover unmount | instant (`If`); `min-h-[44px]` compact target |
 | Activity rail item hover / selection / press | Background and opacity crossfade between inactive (transparent/`ink-3`) and active (`bg-tint`/primary); press scales the 36px target to 0.95 | `transition-[background-color,opacity] duration-[120ms]`, NSH default `ease-between`, `active:scale-95`; `motion-reduce:transition-none motion-reduce:active:scale-100` |

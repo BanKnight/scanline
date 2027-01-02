@@ -564,17 +564,38 @@ Agent 分屏只**承载**第三方 CLI（Claude Code / Codex CLI），不做自�
   `step`（`done`/`note` + 文本，净化控制/bidi/零宽后截断 200 字符，最多 `MAX_AGENT_STEPS = 50` 步）、
   `ask`（命令，经信任闸）、`tokens`（1..1e9，按本机日 `localDayKey` 累计、日累计上限 1e9、跨日重置）；
   未知 verb / 其他 OSC 丢弃。step/ask 的文本均经 `sanitizeInlineText`（去 C0/C1、bidi、零宽、BOM 等）。
-- **块元数据（`blocks.ts` / `pump.ts`）**：`CommandBlock` 增加 `progress`（`Osc94Progress | null`）与
-  `programStatus`（五态或 null）；`Osc133Parser` 产出 `protocol` 项，`OutputPipeline` 接受 `onProtocol`
-  回调把协议事件同时交给 session。OSC `9;4;0` 清空 `progress` 但保留最近 `programStatus`；OSC 133 与
-  带内协议仍只是**不可信显示提示**，不作为审批/执行权威。
+- **OSC 7501 Program Status（`terminal/agent.ts`）**：`parseOsc7501(payload, bel)` 解析 `ESC ] 7501 ; payload BEL/ST`（整条序列 `2 + utf8Length(payload) + 终止符` 上限 `MAX_STATUS_SEQUENCE = 4096` 字节，先于查询识别校验）：`rest.trim() === "?"` 返回 `program-status-query`（回显终止符，`programStatusQueryReply(bel)` 回复固定白名单 `\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth` + 原终止符）；报告按 `:` 分隔、pair 取首个 `=`（无 `=` 跳过），key 仅小写 ASCII 且 ≤16（超长整条拒绝），value 不匹配 `[A-Za-z0-9_.,+/=-]*` 跳过该 pair；`state` 必须为 `idle|working|done|blocked|error|clear`（否则/缺失整条拒绝）；`id` 须为空或 `validStatusId`（≤128、≤8 层 `/`、每段 1–32 `[A-Za-z0-9_.+-]`，否则整条拒绝）；`kind` ∈ `permission|question|auth` 否则 null（不拒绝）；`progress` `u8 <= 100` 否则 null；`app` ≤32 `[A-Za-z0-9_.+-]` 否则 null；`title`/`msg` 严格 base64（填充规则校验）+ UTF-8 + 无控制字符，编码/解码上限 256/192 与 2732/2048，经共享 `sanitizeInlineText(normalizeLookalikeSpaces(...))` 归一 lookalike 空格并剥离全部不可见/格式字符（`INVISIBLE_RANGES`：软连字符、bidi、变体选择符、tag 字符等），失败整条拒绝、空串→null；未知 key 忽略；后处理 `state !== blocked → kind = null`、`state ∉ {working, blocked} → progress = null`。`normalizeProgramReport` 对任意通道（含 host hook）的报告再次归一（非法 id 回落根记录、`clear` 携带非法非空 id 返回 `null` 视为 no-op 而不降级为清空全部、`app`/`progress`/`kind` 按规则丢弃、`title` ≤192 与 `message` ≤2048 净化裁切），被 `ProgramStatusStore.apply` 与 `BlockStore.recordProtocol` 共用。`ProgramStatusStore` 按 id 键（默认 `""`）存记录、覆盖时缺失字段丢弃、`clear` 空 id 清空全部 / 带 id 删除其子树（`id` 与 `id/` 前缀）、上限 `MAX_PROGRAM_RECORDS = 256`（淘汰最久未更新）、维护各状态计数使 `dropWorkingAndBlocked`/`dropDone` 无记录时 O(1)、`summary()` 按 rank `blocked(4) > error(3) > working(2) > done(1) > idle(0)` 取同 rank 最新 seq、`effectiveApp(id)` 沿 `/` 父路径继承最近 app；`dropWorkingAndBlocked()` 在 OSC 133 `A` 调用、`dropDone()` 在用户看到会话时调用；`programStatusFromState` 映射到五态（`done→finished`、`blocked→waiting-on-user`、`clear→null`）。
+- **块元数据（`blocks.ts` / `pump.ts`）**：`CommandBlock` 增加 `progress`（`Osc94Progress | null`）、
+  `programStatus`（五态或 null）与 OSC 7501 字段 `programApp` / `programTitle` / `programMessage` /
+  `programKind`（均为 null 或缺省）；`Osc133Parser` 产出 `protocol` 项（含 `9;4;`、`1337;Scanline;`、
+  `7501;` 指令，`finishOsc` 按 BEL/ST 记录终止符），`OutputPipeline` 接受 `onProtocol` 回调把协议事件
+  同时交给 session，第三参数 `onOsc133` 把 OSC 133 事件（`A` 提示符）转给 session。OSC `9;4;0` 清空
+  `progress` 但保留最近 `programStatus`；OSC 7501 仅在 `block.state === "running"` 时写入（prompt/idle
+  块上的后台程序上报不污染块）：`working` 且 `progress !== null` → `{state:"normal", value}`，`blocked`
+  → `{state:"warning", value}`，其余状态下一次报告会清除旧 `progress`（避免残留旧百分比）；`clear` 清空块上 6 个 program/progress 字段；OSC 133 与带内协议仍只是
+  **不可信显示提示**，不作为审批/执行权威。
 - **会话状态与主机 hook 通道（`session.ts`）**：每个 `TerminalSession` 持有 `agent` 状态（agentId、
-  status、action、steps、awaiting）、`programStatus`、`agentPaneOpen`、`tokensToday` 与当日 key。
-  `reportProtocol(event: ProtocolEvent)` 是公开的主机 hook 通道：受信任集成（agent hook、插件宿主）
-  可报告与带内协议相同的事件，只更新显示状态与 token 计数；`agent-ask` 仍由 workspace 走完整信任闸
-  （白名单匹配、影响分析、用户裁决），绝不直接执行。`settleAgentAsk(allow)` 结算待审批命令
-  （allow → working/清 awaiting；拒绝 → idle）；`switchAgent(agentId)` 切换 CLI 预设并重置该 agent
-  上报状态（waiting 时回 idle）。
+  status、action、steps、awaiting）、`programStatus`、`programSummary`（`ProgramSummary | null`，供活动板
+  与标签进度）、`agentPaneOpen`、`tokensToday` 与当日 key。私有 `programStore` 保存 OSC 7501 记录树，
+  `programStatusOwner`（`"none" | "protocol" | "program"`）解决协议与 OSC 7501 对 `programStatus` 的
+  所有权：`1337;Scanline` / `agent-ask` / `settleAgentAsk` / `switchAgent` 设为 `"protocol"`；OSC 7501
+  非 `clear` 设为 `"program"` 并让 `programStatus` 跟随 `summary.status`；非程序 owner 下的 `clear` 只更新
+  `programSummary` 不动 `programStatus`。OSC 133 `A` 触发 `dropWorkingAndBlocked()` 并同步摘要；
+  `markProgramSeen()` 触发 `dropDone()`（焦点切换与 `jumpToAgent` 调用），并在有待合并摘要时同步冲刷。
+  带内报告经私有 `handleProtocol` 路径合并调度（80ms `PROGRAM_SUMMARY_MS` 节流，摘要相等不重写 signal；
+  `closeActivity()` 读取程序状态前先同步冲刷未决摘要，避免工作/阻塞程序在 80ms 窗口内漏过关窗确认），
+  host hook 同步生效。`program-status-query`
+  仅在带内管线路径（`reportProtocol` 无法触达，事件上的 `inBand` 字段不可伪造）且 `status() === "running"`
+  时先检查限流（`QUERY_REPLY_BURST = 8` 条/秒，查询风暴不产生原生前台探测），再用
+  `shellInForegroundHint()` 跳过 shell 自己打印的查询（前台是子程序而非 shell 提示符，避免回复进入
+  readline 破坏行跟踪），随后直接
+  `pty.write(programStatusQueryReply(bel))`（单条 ~80 字节），
+  写入后置 `needsPromptRecovery = true`、`inputLine.resetLine()` 并递增 `promptRevision`，使 rerun/inject
+  门禁保持关闭直到提示符恢复。`reportProtocol(event: ProtocolEvent)` 是公开的
+  主机 hook 通道：受信任集成（agent hook、插件宿主）可报告与带内协议相同的事件，只更新显示状态与 token
+  计数；`agent-ask` 仍由 workspace 走完整信任闸（白名单匹配、影响分析、用户裁决），绝不直接执行。
+  `settleAgentAsk(allow)` 结算待审批命令（allow → working/清 awaiting；拒绝 → idle）；`switchAgent(agentId)`
+  切换 CLI 预设并重置该 agent 上报状态（waiting 时回 idle）。
 - **窗格与活动板状态（`workspace.ts`）**：`openAgentPane/closeAgentPane/toggleAgentPane` 按会话开关
   agent 窗格（`Ctrl+Shift+A` / 命令面板 / 工具栏 sparkles 图标）；`switchAgent` 切换 Claude Code /
   Codex CLI。`ApprovalRequest` 增加 `surface: "global" | "inline"` 与 `agentSessionId`：请求带
@@ -586,10 +607,15 @@ Agent 分屏只**承载**第三方 CLI（Claude Code / Codex CLI），不做自�
   `agent-ask` 标记 `channel: "in-band"`，永不自动命中白名单（必须用户审批），审计事件记录该来源；host hook
   通道的 ask 仍可命中白名单。已知限制见下。
   `agentSummaries()` 汇总跨会话活动行（等待 → 工作中 → 失败 → 已完成 → 空闲排序；已开窗格但无活动
-  也算行；含 `sessionLabel`/`action`/`awaitingCommand`/`waiting`/`agentPaneOpen`）；`agentStatusCounts()`
-  轻量统计 `{ total, waiting }`（不建行/不排序，供状态栏与 tab 角标使用）；`jumpToAgent` 关闭 radar 并
-  聚焦对应会话/打开其窗格，`addAgentTokens` 累计今日 tokens（上限 1e9）。`closeAgentPane` 在 global
-  审批、粘贴确认、信任规则视图或块详情打开时拒绝关闭。
+  也算行；含 `source: "agent" | "program"`、`programApp`、`programKind`、`programProgress`、`sessionLabel`/
+  `action`/`awaitingCommand`/`waiting`/`agentPaneOpen`）：会话有非 idle 的 `programSummary` 且无 pending
+  审批/未结算 awaiting/无 agent 活动（与窗格是否打开无关，空闲时打开窗格不会隐藏等待中的程序）时输出
+  `source: "program"` 行（`agentName = app ?? t("program.unnamed")`，
+  `action = message ?? title ?? ""`，`awaitingCommand = ""`），否则输出原 agent 行；`agentStatusCounts()`
+  轻量统计 `{ total, waiting, waitingAgents, waitingPrograms }`（不建行/不排序，供状态栏与 tab 角标使用）；
+  `jumpToAgent(sessionId, openPane = true)` 关闭 radar、`markProgramSeen()` 并聚焦对应会话/按需打开其窗格，
+  `focusPanel` 切换焦点时也 `markProgramSeen()`；`addAgentTokens` 累计今日 tokens（上限 1e9）。
+  `closeAgentPane` 在 global 审批、粘贴确认、信任规则视图或块详情打开时拒绝关闭。
   `agentRadarOpen` 与搜索/审批/粘贴确认互斥；打开 global 审批或执行导航动作会关闭雷达。
 - **Agent 窗格（`terminal/AgentPane.tsx`）**：regular 为终端视图右侧 380px 分割窗格（`w-[380px]`、
   `border-l border-sep bg-card`），同一窗格模型特例可再分屏；compact（<600pt）为全屏覆盖层
@@ -603,29 +629,36 @@ Agent 分屏只**承载**第三方 CLI（Claude Code / Codex CLI），不做自�
   `Deny` chip；compact min-h 44；带内 `channel: "in-band"` 请求在卡头显示 warning 图标 +
   `approval.selfReported`「终端输出自报（不可信）」（`agent-approval-self-reported`））。底部输入 `TextField size="md"`（38px、`r-input` 9px）经
   `requestAgentInstruction` 提交，非 `refused` 清空草稿；切换 session 重置草稿；步骤增长自动滚到底。
-- **状态栏 Agent 段（`ui/StatusBar.tsx`）**：存在 agent 活动时显示 `role="button"` 段
-  （`status-agent`）：有等待 → warning dot + `Agent N waiting for approval`（`text-warning-text`）；
-  当前会话开窗格 → `agent:<CLI>`；否则 `Agent N`。点击打开/关闭 Agent 活动板。
+- **状态栏 Agent 段（`ui/StatusBar.tsx`）**：存在 agent/程序活动时显示 `role="button"` 段
+  （`status-agent`）：有等待 → warning dot + `Agent N waiting for approval`（仅有程序等待时显示
+  `N program waiting on you`；两者同时存在时显示 `N agent · M program waiting on you`，
+  `text-warning-text`）；当前会话开窗格 → `agent:<CLI>`；否则 `Agent N`。
+  点击打开/关闭 Agent 活动板。
 - **Agent 活动板（`terminal/AgentRadar.tsx`）**：`absolute right-3.5 bottom-10 w-[340px]`（compact
   `left-3 right-3`）、`zIndex 18`、`bg-elevated`、`border-brand/40`、`r-input`、`px-3.5 py-2.5`，
   阴影 `0 12px 40px rgba(0,0,0,0.45)`（原型阴影，已记 DESIGN 偏差）。头部 `sparkles` + `Agent activity`
   + grow + meta `<sessions> sessions · <distinct agents> agents`（按去重 agentId 计数）；行（`role="button"`，`agent-radar-row-<sid>`）：
   8px dot（working primary / waiting warning / finished success / failed danger / idle ink-3）、名称
   semibold + ` · 会话`、最近动作 `text-micro ink-3`（等待且有 `awaitingCommand` 时显示
-  `Waiting for approval: <cmd>`）、五态状态 chip（primary/warning/success/danger 15% 底 + 对应文本色、
-  idle `bg-fill-search text-ink-2`）；空态 `agent.radarEmpty`。底部 `Today <tokens> tokens` + grow +
+  `Waiting for approval: <cmd>`；`source === "program"` 行按 kind 显示 `Permission`/`Question`/`Auth`
+  标签 + 详情，working 行追加 ` · <progress>%`）、五态状态 chip（primary/warning/success/danger 15% 底 +
+  对应文本色、idle `bg-fill-search text-ink-2`）；空态 `agent.radarEmpty`；meta 去重 agent 数把程序行按
+  `program:<app>`（未命名程序退化为 `program:<sessionId>`，避免多会话未命名程序被合并计数）计。底部 `Today <tokens> tokens` + grow +
   `Manage rules ›`（compact min-h 44；关闭 radar 并打开 `TrustRules`）。Esc 关闭（存在 global 审批时不
-  拦截）；点行 `jumpToAgent` 跳到对应会话/窗格并还焦点。
+  拦截）；点行 `jumpToAgent` 跳到对应会话/窗格并还焦点（程序行不打开 agent 窗格）。
 - **标签角标与进度双锚点（`TerminalScreen.tsx`）**：`SessionTab` 根 `relative self-stretch`，下缘绝对定位
   2px `Progress`（`tab-progress-<panel>`）读取最新块 running 时 `progress`（无 OSC 9;4 但
-  `programStatus === "working"` 时 indeterminate）：determinate 按 value 宽度，indeterminate `w-1/2` +
-  `pulse` 动画（`reduceMotion()` 时 `animationName: "none"`）；同会话标签同步显示。角标
-  `tab-badge-<panel>`：有审批 pending 或 `agent.awaiting` → `waiting-on-user`（brand 脉冲 1.4s，reduced
+  `programStatus === "working"` 时 indeterminate），无运行块进度时回落 `session.programSummary()`（working →
+  有 progress 用 `normal/value` 否则 indeterminate；blocked → `warning/value`）：determinate 按 value 宽度，
+  indeterminate `w-1/2` + `pulse` 动画（`reduceMotion()` 时 `animationName: "none"`）；同会话标签同步显示。
+  角标 `tab-badge-<panel>`：有审批 pending 或 `agent.awaiting` → `waiting-on-user`（brand 脉冲 1.4s，reduced
   motion 关闭），否则会话 `programStatus` 为 `failed` 时 danger 红点。工具栏在命令块按钮前新增 `sparkles`
   图标按钮（`agent-toggle-<panel>`，label 打开时 `agent.menuClose` / 关闭时 `palette.cmd.agentPane`，
   `selected` 反映本面板会话窗格打开）。
 - **块抽屉扩展（`BlocksPanel.tsx`）**：运行块卡片头部下方显示 `Progress`（`block-progress-<id>`，
-  determinate/indeterminate，`working` 且无 OSC 9;4 时回落 indeterminate，pulse 遵循 `reduceMotion()`）；头部新增状态筛选菜单（`blocks-filter-<panel>`，All + 五态，选中项
+  determinate/indeterminate，`working` 且无 OSC 9;4 时回落 indeterminate，pulse 遵循 `reduceMotion()`）；
+  块卡片在进度条上方显示 OSC 7501 程序行（`block-program-<id>`：`app · title · kind — message`，空则状态文案），
+  块详情（`BlockDetail.tsx`）chips 区显示 `block-detail-program`（`app · title · kind · message`）；头部新增状态筛选菜单（`blocks-filter-<panel>`，All + 五态，选中项
   check primary），筛选后空态显示 `blocks.emptyFilter`，筛选标签显示当前状态。
 - **门控**：`TerminalScreen` 在 global 审批、radar 或 compact cover 打开时隐藏 ghost/关闭粘贴确认/阻止
   `mod+v` 与布局聚焦；终端 `readOnly` 在 global 审批或 compact cover 时保持。inline 审批不设终端
@@ -642,11 +675,17 @@ Agent 分屏只**承载**第三方 CLI（Claude Code / Codex CLI），不做自�
   适配；带内 `status`/`agent`/`step`/`tokens` 与 host hook 共用显示状态，终端输出可伪造这些不可信显示
   提示（ask/审批不受影响，tokens 日累计上限 1e9）；agent 状态与今日 tokens 仅保存在内存（会话关闭/重启
   不保留），跨会话范围是当前 workspace 的标签/窗格（不跨窗口）。
-- **测试**：`Agent.test.tsx` 5 项（OSC 9;4、1337;Scanline 解析/净化/上限、agent 状态辅助、tokens/day key、
-  块元数据）、`AgentUi.test.tsx` 4 项（窗格/步骤/inline 与升级 global/输入过闸/failed→idle 重置、radar 与
+- **测试**：`Agent.test.tsx` 8 项（OSC 9;4、1337;Scanline 解析/净化/上限、agent 状态辅助、tokens/day key、
+  块元数据、OSC 7501 严格校验与查询回复、`ProgramStatusStore` 记录树/子树清理/排序与上限、块 store 的
+  OSC 7501 元数据/progress/clear）、`ProgramStatus.test.ts` 6 项（带内查询回复与 host hook 不写 PTY/
+  限流/foreground 门禁、记录生命周期与 `markProgramSeen`、协议 owner 优先于非程序 clear、host hook 归一化/
+  不触发审批/非法 id clear 为 no-op、合并摘要下 `closeActivity` 冲刷、运行块元数据与 progress 清除/
+  clear/finished 后不变）、
+  `AgentUi.test.tsx` 6 项（窗格/步骤/inline 与升级 global/输入过闸/failed→idle 重置、radar 与
   跳转/规则、带内 ask 不走白名单 + 审计渠道 + inline/global 自报警示 + 日 tokens 上限、zh-CN 与 compact
-  cover + Esc）、`AgentBlocks.test.tsx` 2 项（运行块进度 + 状态筛选、working 无 OSC 9;4 的 indeterminate
-  回落）；`.visual/
+  cover + Esc、OSC 7501 程序行进入活动板/状态栏 + 开窗格不隐藏 + clear/seen、混合等待状态栏文案）、
+  `AgentBlocks.test.tsx` 3 项（运行块进度 +
+  状态筛选、working 无 OSC 9;4 的 indeterminate 回落、OSC 7501 块卡/详情/tab 进度）；`.visual/
   AgentPaneApp.tsx` 与 `AgentRadarApp.tsx` 为截图夹具；`current-agent-pane.png` / `current-agent-radar.png`。
 
 ## 插件宿主内核（M4 特性 29）

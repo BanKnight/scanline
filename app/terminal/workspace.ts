@@ -57,6 +57,8 @@ import {
   MAX_AGENT_TOKENS,
   type AgentId,
   type ProgramStatus,
+  type ProgramSummary,
+  type StatusKind,
 } from "./agent";
 import {
   MAX_AI_EXPLAIN_CHARS,
@@ -483,8 +485,14 @@ export interface AiExplainRequest {
 export interface AgentSummary {
   sessionId: string;
   panelId: string;
+  /** Agent row (hosted CLI) or program row (OSC 7501 report). */
+  source: "agent" | "program";
   agentId: AgentId;
   agentName: string;
+  /** Program app reported through OSC 7501; "" when none. */
+  programApp: string;
+  programKind: StatusKind | null;
+  programProgress: number | null;
   /** Session title; empty falls back to the terminal label in the UI. */
   sessionLabel: string;
   status: ProgramStatus;
@@ -540,6 +548,26 @@ function isPromiseLike<T>(value: T | Promise<T>): value is Promise<T> {
     typeof value === "object" &&
     value !== null &&
     typeof (value as PromiseLike<T>).then === "function"
+  );
+}
+
+/**
+ * Whether a session's radar row and status-bar waiting count should come from
+ * its OSC 7501 program rather than the agent pane: only when no agent step or
+ * approval competes, regardless of whether the pane happens to be open.
+ */
+function programRowOwns(
+  agent: { awaiting: string },
+  agentHasActivity: boolean,
+  program: ProgramSummary | null,
+  hasPendingApproval: boolean,
+): program is ProgramSummary {
+  return (
+    program !== null &&
+    program.state !== "idle" &&
+    !hasPendingApproval &&
+    agent.awaiting.length === 0 &&
+    !agentHasActivity
   );
 }
 
@@ -2115,6 +2143,7 @@ export class TerminalWorkspace {
     if (this.focusedPanel() !== panelId) {
       this.focusedPanel.set(panelId);
       this.resetGhost();
+      this.sessionFor(panelId)?.markProgramSeen();
     }
     // While search is open on this pane its input owns the keyboard focus.
     if (this.searchPanel() === panelId) return;
@@ -2377,14 +2406,42 @@ export class TerminalWorkspace {
     const rows: AgentSummary[] = [];
     for (const session of this.sessions.values()) {
       const agent = session.agent();
+      const program = session.programSummary();
       const pending =
         request !== null && request.agentSessionId === session.id
           ? request
           : null;
       const open = session.agentPaneOpen();
-      if (!hasAgentActivity(agent) && pending === null && !open) continue;
+      const hasProgram = program !== null && program.state !== "idle";
+      const agentHasActivity = hasAgentActivity(agent);
+      const agentActive = agentHasActivity || pending !== null || open;
+      if (!agentActive && !hasProgram) continue;
       const panelId = this.panelForSession(session.id);
       if (panelId === null) continue;
+      if (programRowOwns(agent, agentHasActivity, program, pending !== null)) {
+        const summary: ProgramSummary = program;
+        const appName = summary.app ?? "";
+        const action = summary.message ?? summary.title ?? "";
+        const awaiting = summary.kind;
+        rows.push({
+          sessionId: session.id,
+          panelId,
+          source: "program",
+          agentId: agent.agentId,
+          agentName: appName.length > 0 ? appName : t("program.unnamed"),
+          programApp: appName,
+          programKind: awaiting,
+          programProgress: summary.progress,
+          sessionLabel: session.title().trim(),
+          status: summary.status,
+          action,
+          awaitingCommand: "",
+          waiting: summary.status === "waiting-on-user",
+          agentPaneOpen: false,
+        });
+        continue;
+      }
+      if (!agentActive) continue;
       const status: ProgramStatus =
         pending !== null || agent.awaiting.length > 0
           ? "waiting-on-user"
@@ -2393,8 +2450,12 @@ export class TerminalWorkspace {
       rows.push({
         sessionId: session.id,
         panelId,
+        source: "agent",
         agentId: agent.agentId,
         agentName: agentLabel(agent.agentId),
+        programApp: "",
+        programKind: null,
+        programProgress: null,
         sessionLabel: session.title().trim(),
         status,
         action: awaitingCommand.length > 0 ? awaitingCommand : agent.action,
@@ -2415,26 +2476,50 @@ export class TerminalWorkspace {
   }
 
   /** Cheap status-bar counts without building or sorting radar rows. */
-  agentStatusCounts(): { total: number; waiting: number } {
+  agentStatusCounts(): {
+    total: number;
+    waiting: number;
+    waitingAgents: number;
+    waitingPrograms: number;
+  } {
     const request = this.approvalRequest();
     this.layout();
     this.focusedPanel();
     let total = 0;
     let waiting = 0;
+    let waitingAgents = 0;
+    let waitingPrograms = 0;
     for (const session of this.sessions.values()) {
       const agent = session.agent();
+      const program = session.programSummary();
       const pending =
         request !== null && request.agentSessionId === session.id
           ? request
           : null;
       const open = session.agentPaneOpen();
-      if (!hasAgentActivity(agent) && pending === null && !open) continue;
+      const hasProgram = program !== null && program.state !== "idle";
+      const agentHasActivity = hasAgentActivity(agent);
+      const agentActive = agentHasActivity || pending !== null || open;
+      if (!agentActive && !hasProgram) continue;
       if (this.panelForSession(session.id) === null) continue;
       total += 1;
-      if (pending !== null || agent.awaiting.length > 0) waiting += 1;
-      else if (effectiveAgentStatus(agent) === "waiting-on-user") waiting += 1;
+      if (programRowOwns(agent, agentHasActivity, program, pending !== null)) {
+        if (program.status === "waiting-on-user") {
+          waiting += 1;
+          waitingPrograms += 1;
+        }
+        continue;
+      }
+      if (!agentActive) continue;
+      if (pending !== null || agent.awaiting.length > 0) {
+        waiting += 1;
+        waitingAgents += 1;
+      } else if (effectiveAgentStatus(agent) === "waiting-on-user") {
+        waiting += 1;
+        waitingAgents += 1;
+      }
     }
-    return { total, waiting };
+    return { total, waiting, waitingAgents, waitingPrograms };
   }
 
   agentWaitingCount(): number {
@@ -2442,7 +2527,7 @@ export class TerminalWorkspace {
   }
 
   /** Radar row press: jump to the session and show its agent pane/approval. */
-  jumpToAgent(sessionId: string): boolean {
+  jumpToAgent(sessionId: string, openPane = true): boolean {
     if (this.disposed) return false;
     const session = this.sessions.get(sessionId);
     const panelId = this.panelForSession(sessionId);
@@ -2454,7 +2539,8 @@ export class TerminalWorkspace {
     ) {
       return true;
     }
-    session.agentPaneOpen.set(true);
+    session.markProgramSeen();
+    if (openPane) session.agentPaneOpen.set(true);
     if (this.paletteOpen()) this.closePalette(false);
     if (this.searchPanel() !== "") this.closeSearch(false);
     if (this.blocksPanel() !== "") this.closeBlocksPanel(false);

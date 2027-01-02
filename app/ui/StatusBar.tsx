@@ -62,6 +62,9 @@ export interface SftpStatusInfo {
 export interface AgentStatus {
   total: number;
   waiting: number;
+  /** Waiting rows that belong to a hosted agent vs an OSC 7501 program. */
+  waitingAgents?: number;
+  waitingPrograms?: number;
   /** Name of the focused session's open agent, or "" when none. */
   activeAgent: string;
 }
@@ -198,7 +201,17 @@ export function StatusBar(props: StatusBarProps) {
     const agent = props.agent;
     if (agent === null || agent === undefined || agent.total <= 0) return "";
     if (agent.waiting > 0) {
-      return t("status.agentWaiting", { count: agent.waiting });
+      const agents = agent.waitingAgents ?? 0;
+      const programs = agent.waitingPrograms ?? 0;
+      if (agents > 0 && programs > 0) {
+        return t("status.waitingMixed", { agents, programs });
+      }
+      if (agents === 0 && programs > 0) {
+        return t("status.programWaiting", { count: programs });
+      }
+      return t("status.agentWaiting", {
+        count: agents > 0 ? agents : agent.waiting,
+      });
     }
     if (agent.activeAgent.length > 0) {
       return t("status.agentActive", { agent: agent.activeAgent });

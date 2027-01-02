@@ -72,3 +72,70 @@ test("a working block without OSC 9;4 shows indeterminate progress on the tab an
   await app.waitUntil(() => app.shows("id:block-progress-1"), { timeout: 5000 });
   expect(app.shows("id:block-progress-1")).toBe(true);
 });
+
+test("OSC 7501 metadata shows on running block cards, block detail and tabs", async () => {
+  const app = await open("./../App.tsx", DESKTOP);
+  await app.waitUntil(() => app.texts().includes("Running"), { timeout: 10000 });
+  await app.wait(300);
+
+  // A running block that reports OSC 7501 working then blocked.
+  const title = "VGVycmFmb3Jt"; // base64("Terraform")
+  const question = "QXBwcm92ZT8="; // base64("Approve?")
+  await app.type(
+    "id:terminal",
+    `printf '${mark("133;A")}$ ${mark("133;B")}terraform apply\\r\\n${mark("133;C")}` +
+      `${mark(`7501;state=working:app=terraform:progress=40:title=${title}`)}` +
+      `${mark(`7501;state=blocked:kind=permission:app=terraform:progress=40:title=${title}:msg=${question}`)}'${NL}`,
+  );
+  await app.waitUntil(() => app.shows("id:tab-progress-terminal"), {
+    timeout: 5000,
+  });
+  await app.press("id:blocks-toggle-terminal");
+  await app.waitUntil(() => app.shows("id:block-program-1"), { timeout: 5000 });
+  expect(app.shows("id:block-progress-1")).toBe(true);
+  expect(app.texts("id:block-program-1").join("")).toBe(
+    "terraform · Terraform · Permission — Approve?",
+  );
+
+  // Block details carry the same program chip.
+  await app.press("id:block-detail-open-1");
+  await app.waitUntil(() => app.shows("id:block-detail-view"), { timeout: 5000 });
+  expect(app.texts("id:block-detail-program").join("")).toBe(
+    "terraform · Terraform · Permission · Approve?",
+  );
+  await app.press("id:block-detail-back");
+  await app.waitUntil(() => !app.shows("id:block-detail-view"), { timeout: 5000 });
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("id:blocks-panel-terminal"), {
+    timeout: 5000,
+  });
+
+  // The block finishes; its recorded metadata stays, with no progress bar.
+  await app.type(
+    "id:terminal",
+    `printf '${mark("133;D;0")}'${NL}`,
+  );
+  await app.wait(300);
+  await app.press("id:blocks-toggle-terminal");
+  await app.waitUntil(() => app.shows("id:block-card-1"), { timeout: 5000 });
+  expect(app.shows("id:block-progress-1")).toBe(false);
+  expect(app.texts("id:block-program-1").join("")).toBe(
+    "terraform · Terraform · Permission — Approve?",
+  );
+
+  // With no running block, a working program summary drives the tab progress.
+  await app.type(
+    "id:terminal",
+    `printf '${mark("7501;state=working:app=terraform:progress=40")}'${NL}`,
+  );
+  await app.waitUntil(() => app.shows("id:tab-progress-terminal"), {
+    timeout: 5000,
+  });
+  await app.type(
+    "id:terminal",
+    `printf '${mark("7501;state=clear")}'${NL}`,
+  );
+  await app.waitUntil(() => !app.shows("id:tab-progress-terminal"), {
+    timeout: 5000,
+  });
+});

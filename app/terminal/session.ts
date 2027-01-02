@@ -9,11 +9,14 @@ import {
   initialAgentState,
   markAgentAwaiting,
   markAgentWorking,
+  programStatusQueryReply,
+  ProgramStatusStore,
   switchAgentPreset,
   type AgentId,
   type AgentState,
   type BlockProgress,
   type ProgramStatus,
+  type ProgramSummary,
   type ProtocolEvent,
 } from "./agent";
 import type {
@@ -44,6 +47,9 @@ const SEND_MAX_RETRIES = 1000;
 // Coalesce block-store changes while output streams so block UI re-renders
 // at most once per interval, not once per PTY chunk.
 const BLOCKS_REVISION_MS = 80;
+const PROGRAM_SUMMARY_MS = 80;
+/** Max `OSC 7501;?` replies per session per 1000 ms window. */
+const QUERY_REPLY_BURST = 8;
 // Most blocks a UI panel requests at once (newest first in the result).
 export const RECENT_BLOCKS_LIMIT = 50;
 
@@ -86,6 +92,24 @@ export type SessionActivityReason =
  * shares this one session between panes). Input from any view goes to the
  * same PTY; the focused view's size drives the PTY and its status signals.
  */
+function sameProgramSummary(
+  left: ProgramSummary | null,
+  right: ProgramSummary | null,
+): boolean {
+  if (left === right) return true;
+  if (left === null || right === null) return false;
+  return (
+    left.state === right.state &&
+    left.status === right.status &&
+    left.id === right.id &&
+    left.app === right.app &&
+    left.title === right.title &&
+    left.message === right.message &&
+    left.kind === right.kind &&
+    left.progress === right.progress
+  );
+}
+
 export class TerminalSession {
   readonly status = signal<SessionStatus>("starting");
   readonly pid = signal(0);
@@ -102,6 +126,8 @@ export class TerminalSession {
   readonly agent = signal<AgentState>(initialAgentState());
   /** Program status reported over the scanline protocol; null when none. */
   readonly programStatus = signal<ProgramStatus | null>(null);
+  /** Summary of OSC 7501 records for the activity radar; null when none. */
+  readonly programSummary = signal<ProgramSummary | null>(null);
   /** Whether this session's agent pane is open. */
   readonly agentPaneOpen = signal(false);
 
@@ -129,15 +155,71 @@ export class TerminalSession {
   private copyOnSelect = true;
   /** Custom program for the next launch (`[terminal] shell`); `null` = default. */
   private shell: string | null = null;
+  /** OSC 7501 record tree (untrusted display hints only). */
+  private readonly programStore = new ProgramStatusStore();
+  /** Which source last set `programStatus` (OSC 7501 vs protocol). */
+  private programStatusOwner: "none" | "protocol" | "program" = "none";
+  /** Coalesces in-band OSC 7501 summary updates to one UI revision per tick. */
+  private programSummaryTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Sliding window limiting `OSC 7501;?` replies per session. */
+  private queryReplyWindowStart = 0;
+  private queryReplyCount = 0;
 
   constructor(
     readonly id: string,
     private readonly hooks: SessionAgentHooks = {},
     private readonly pty: TerminalTransport = createTerminalTransport(),
   ) {
-    this.pipeline = new OutputPipeline(undefined, (event) =>
-      this.reportProtocol(event, true),
+    this.pipeline = new OutputPipeline(
+      undefined,
+      (event) => this.handleProtocol(event, true),
+      (event) => {
+        if (event.kind !== "A") return;
+        // A new shell prompt ends working/blocked OSC 7501 records (Nex
+        // StatusStore semantics); finished/failed records remain until clear.
+        if (this.programStore.dropWorkingAndBlocked()) {
+          this.scheduleProgramSummarySync();
+        }
+      },
     );
+  }
+
+  private setProgramStatus(
+    status: ProgramStatus | null,
+    owner: "none" | "protocol" | "program",
+  ) {
+    this.programStatusOwner = owner;
+    if (this.programStatus() !== status) this.programStatus.set(status);
+  }
+
+  /** Re-reads the OSC 7501 summary; only a program-owned status follows it. */
+  private syncProgramSummary() {
+    if (this.programSummaryTimer !== null) {
+      clearTimeout(this.programSummaryTimer);
+      this.programSummaryTimer = null;
+    }
+    const summary = this.programStore.summary();
+    if (!sameProgramSummary(this.programSummary(), summary)) {
+      this.programSummary.set(summary);
+    }
+    if (this.programStatusOwner !== "program") return;
+    if (summary === null) {
+      this.setProgramStatus(null, "none");
+    } else if (this.programStatus() !== summary.status) {
+      this.programStatus.set(summary.status);
+    }
+  }
+
+  /**
+   * In-band OSC 7501 reports can arrive at output speed; coalesce summary
+   * and status updates to one reactive tick instead of one per sequence.
+   */
+  private scheduleProgramSummarySync() {
+    if (this.programSummaryTimer !== null) return;
+    this.programSummaryTimer = setTimeout(() => {
+      this.programSummaryTimer = null;
+      if (!this.stopped) this.syncProgramSummary();
+    }, PROGRAM_SUMMARY_MS);
   }
 
   /**
@@ -148,6 +230,18 @@ export class TerminalSession {
    * trust gate (allowlist, impact analysis, user decision), never straight
    * to execution.
    */
+  /** Token bucket for `OSC 7501;?` replies: burst then one second window. */
+  private allowQueryReply(): boolean {
+    const now = Date.now();
+    if (now - this.queryReplyWindowStart >= 1000) {
+      this.queryReplyWindowStart = now;
+      this.queryReplyCount = 0;
+    }
+    if (this.queryReplyCount >= QUERY_REPLY_BURST) return false;
+    this.queryReplyCount += 1;
+    return true;
+  }
+
   private updateAgent(
     next: (state: AgentState) => AgentState,
   ) {
@@ -156,7 +250,17 @@ export class TerminalSession {
     if (value !== previous) this.agent.set(value);
   }
 
-  reportProtocol(event: ProtocolEvent, recorded = false) {
+  reportProtocol(event: ProtocolEvent) {
+    this.handleProtocol(event, false);
+  }
+
+  /**
+   * `inBand` is true only for events produced by the OutputPipeline from PTY
+   * output; host hooks always go through `reportProtocol` (false), so they
+   * can never answer `OSC 7501;?` queries or mark `agent-ask` as in-band.
+   */
+  private handleProtocol(event: ProtocolEvent, inBand: boolean) {
+    const recorded = inBand;
     if (this.stopped) return;
     // In-band events were already applied by BlockStore.feed; host-hook
     // events still need the active block metadata (progress/status) updated.
@@ -164,9 +268,11 @@ export class TerminalSession {
       !recorded &&
       (event.kind === "progress" ||
         event.kind === "status" ||
-        event.kind === "agent-status")
+        event.kind === "agent-status" ||
+        event.kind === "program-status")
     ) {
       this.pipeline.blocks.recordProtocol(event);
+      if (event.kind === "program-status") this.scheduleBlocksRevision();
     }
     switch (event.kind) {
       case "progress":
@@ -175,9 +281,7 @@ export class TerminalSession {
         this.updateAgent((state) =>
           applyAgentStatus(state, event.status, event.action),
         );
-        if (this.programStatus() !== event.status) {
-          this.programStatus.set(event.status);
-        }
+        this.setProgramStatus(event.status, "protocol");
         return;
       case "agent-status":
         this.updateAgent((state) => {
@@ -187,10 +291,55 @@ export class TerminalSession {
               : switchAgentPreset(state, event.agentId);
           return applyAgentStatus(base, event.status, event.action);
         });
-        if (this.programStatus() !== event.status) {
-          this.programStatus.set(event.status);
+        this.setProgramStatus(event.status, "protocol");
+        return;
+      case "program-status": {
+        if (!this.programStore.apply(event.report)) return;
+        if (event.report.state !== "clear") {
+          this.programStatusOwner = "program";
+        }
+        // In-band reports are coalesced; host hooks apply synchronously so
+        // callers observe the new summary right away.
+        if (recorded) {
+          this.scheduleProgramSummarySync();
+        } else {
+          this.syncProgramSummary();
         }
         return;
+      }
+      case "program-status-query": {
+        // Fixed whitelist reply to `OSC 7501;?`. Only in-band queries (the
+        // pipeline-recorded path; `recorded` is not settable by host hooks)
+        // are answered, and only while running. The reply is bounded to
+        // ~80 bytes, rate limited per session, and written straight to the
+        // PTY without touching the input line tracker; the tracker is
+        // invalidated instead so rerun/inject gates stay closed.
+        if (
+          !recorded ||
+          this.stopped ||
+          this.status() !== "running"
+        ) {
+          return;
+        }
+        // A query printed by the shell itself (the prompt owns the PTY
+        // foreground) would feed the reply into the shell's own line editor
+        // and desync the input tracker from what readline actually holds, so
+        // only a foreground program is answered. Check the rate limit first
+        // so a flood of queries costs no native foreground probes.
+        if (!this.allowQueryReply()) return;
+        if (this.shellInForegroundHint()) return;
+        const reply = this.encoder.encode(programStatusQueryReply(event.bel));
+        try {
+          this.pty.write(reply);
+        } catch {
+          // Input queue momentarily full or PTY closing: drop the reply.
+          return;
+        }
+        this.needsPromptRecovery = true;
+        this.inputLine.resetLine();
+        this.promptRevision.update((value) => value + 1);
+        return;
+      }
       case "agent-step":
         this.updateAgent((state) =>
           appendAgentStep(state, event.kindOfStep, event.text, Date.now()),
@@ -198,9 +347,7 @@ export class TerminalSession {
         return;
       case "agent-ask":
         this.updateAgent((state) => markAgentAwaiting(state, event.command));
-        if (this.programStatus() !== "waiting-on-user") {
-          this.programStatus.set("waiting-on-user");
-        }
+        this.setProgramStatus("waiting-on-user", "protocol");
         this.hooks.onAgentAsk?.(this.id, event.command, event.inBand === true);
         return;
       case "agent-tokens":
@@ -213,12 +360,20 @@ export class TerminalSession {
   settleAgentAsk(outcome: "allowed" | "denied" | "refused", command: string) {
     if (outcome === "allowed") {
       this.updateAgent((state) => markAgentWorking(state, command));
-      if (this.programStatus() !== "working") this.programStatus.set("working");
+      this.setProgramStatus("working", "protocol");
       return;
     }
     this.updateAgent((state) => clearAgentAwaiting(state, "idle"));
-    if (this.programStatus() === "waiting-on-user") {
-      this.programStatus.set("idle");
+    if (this.programStatusOwner === "protocol" && this.programStatus() === "waiting-on-user") {
+      this.setProgramStatus("idle", "protocol");
+    }
+  }
+
+  /** A person saw this session: its finished OSC 7501 records end. */
+  markProgramSeen() {
+    if (this.stopped) return;
+    if (this.programStore.dropDone() || this.programSummaryTimer !== null) {
+      this.syncProgramSummary();
     }
   }
 
@@ -226,8 +381,8 @@ export class TerminalSession {
   switchAgent(agentId: AgentId) {
     if (this.agent().agentId === agentId) return;
     this.updateAgent((state) => switchAgentPreset(state, agentId));
-    if (this.programStatus() !== "idle") {
-      this.programStatus.set("idle");
+    if (this.programStatusOwner === "protocol" && this.programStatus() !== "idle") {
+      this.setProgramStatus("idle", "protocol");
     }
   }
 
@@ -471,6 +626,9 @@ export class TerminalSession {
       return "foreground";
     }
     if (this.pipeline.blocks.activeState === "running") return "running";
+    // Flush any coalesced OSC 7501 summary so a just-reported working or
+    // blocked program cannot slip past the close guard inside the 80ms window.
+    if (this.programSummaryTimer !== null) this.syncProgramSummary();
     const status = this.programStatus();
     if (status === "working") return "working";
     if (status === "waiting-on-user") return "waiting";
@@ -692,6 +850,12 @@ export class TerminalSession {
   /** Stops the PTY and drops every attached view. */
   dispose() {
     this.stopped = true;
+    if (this.programSummaryTimer !== null) {
+      clearTimeout(this.programSummaryTimer);
+      this.programSummaryTimer = null;
+    }
+    this.programStore.clear();
+    this.programSummary.set(null);
     this.needsPromptRecovery = false;
     this.inputLine.clear();
     this.clearBlockRevisionTimer();
@@ -731,6 +895,10 @@ export class TerminalSession {
   private fail(cause: unknown) {
     if (this.stopped) return;
     this.stopped = true;
+    if (this.programSummaryTimer !== null) {
+      clearTimeout(this.programSummaryTimer);
+      this.programSummaryTimer = null;
+    }
     this.needsPromptRecovery = false;
     this.inputLine.clear();
     this.clearBlockRevisionTimer();

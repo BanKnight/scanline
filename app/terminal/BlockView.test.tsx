@@ -41,6 +41,10 @@ function block(overrides: Partial<CommandBlock> = {}): CommandBlock {
     starred: false,
     progress: null,
     programStatus: null,
+    programApp: null,
+    programTitle: null,
+    programMessage: null,
+    programKind: null,
     ...overrides,
   };
 }

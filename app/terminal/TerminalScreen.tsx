@@ -505,7 +505,13 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
       current !== null && current.agentPaneOpen()
         ? agentLabel(current.agent().agentId)
         : "";
-    return { total: counts.total, waiting: counts.waiting, activeAgent };
+    return {
+      total: counts.total,
+      waiting: counts.waiting,
+      waitingAgents: counts.waitingAgents,
+      waitingPrograms: counts.waitingPrograms,
+      activeAgent,
+    };
   });
   const searchStatus = computed<SearchStatus | null>(() => {
     if (workspace.searchPanel() === "" || workspace.searchQuery().length === 0) {
@@ -1163,7 +1169,21 @@ function SessionTab(props: SessionTabProps) {
     const current = session();
     if (current === undefined) return null;
     current.blocksRevision();
-    return current.newestBlockProgress();
+    const block = current.newestBlockProgress();
+    if (block !== null) return block;
+    // OSC 7501 working/blocked reports drive the tab bar even with no
+    // running OSC 133 block (for example an editor or a TUI program).
+    const summary = current.programSummary();
+    if (summary === null) return null;
+    if (summary.state === "working") {
+      return summary.progress !== null
+        ? { state: "normal", value: summary.progress }
+        : { state: "indeterminate", value: null };
+    }
+    if (summary.state === "blocked") {
+      return { state: "warning", value: summary.progress };
+    }
+    return null;
   });
   const tabProgressClass = computed(() => {
     const progress = tabProgress();

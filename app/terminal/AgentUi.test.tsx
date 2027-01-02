@@ -299,3 +299,98 @@ test("compact agent pane covers the terminal and closes back in one step; zh-CN 
   await app.keyboard.press("escape");
   await app.waitUntil(() => !app.shows("id:approval-overlay"), { timeout: 5000 });
 });
+
+test("OSC 7501 program rows join the radar, status bar and clear on seen", async () => {
+  const app = await open("./AgentFixture.tsx", DESKTOP);
+  await app.waitUntil(() => app.texts().includes("Running"), { timeout: 10000 });
+  await app.wait(400);
+  const sid = await sessionId(app);
+
+  // Working program: status bar counts it, radar shows app, message and percent.
+  await app.press("id:fixture-program-working");
+  await app.waitUntil(
+    () => app.texts("id:status-agent").join("").includes("Agent 1"),
+    { timeout: 5000 },
+  );
+  await app.press("id:status-agent");
+  await app.waitUntil(() => app.shows("id:agent-radar"), { timeout: 5000 });
+  expect(app.texts("id:agent-radar-meta").join("")).toBe("1 sessions · 1 agents");
+  expect(app.texts(`id:agent-radar-name-${sid}`).join("")).toBe("terraform");
+  expect(app.texts(`id:agent-radar-action-${sid}`).join("")).toBe(
+    "Deploying · 40%",
+  );
+  expect(app.texts(`id:agent-radar-status-${sid}`).join("")).toBe("Working");
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("id:agent-radar"), { timeout: 5000 });
+
+  // Blocked child record inherits the app and asks for permission; the status
+  // bar uses the program-specific waiting copy.
+  await app.press("id:fixture-program-blocked");
+  await app.waitUntil(
+    () =>
+      app.texts("id:status-agent").join("").includes("1 program waiting on you"),
+    { timeout: 5000 },
+  );
+  // Opening the pane for an idle agent does not hide the waiting program.
+  await app.press("id:fixture-agent-open");
+  await app.waitUntil(() => app.shows("id:agent-pane"), { timeout: 5000 });
+  expect(app.texts("id:status-agent").join("")).toContain(
+    "1 program waiting on you",
+  );
+  await app.press("id:fixture-agent-close");
+  await app.waitUntil(() => !app.shows("id:agent-pane"), { timeout: 5000 });
+  await app.press("id:status-agent");
+  await app.waitUntil(() => app.shows("id:agent-radar"), { timeout: 5000 });
+  expect(app.texts(`id:agent-radar-name-${sid}`).join("")).toBe("terraform");
+  expect(app.texts(`id:agent-radar-action-${sid}`).join("")).toBe(
+    "Permission: Approve?",
+  );
+  expect(app.texts(`id:agent-radar-status-${sid}`).join("")).toBe(
+    "Waiting on you",
+  );
+  // Pressing a program row jumps to the session without opening the agent pane.
+  await app.press(`id:agent-radar-row-${sid}`);
+  await app.waitUntil(() => !app.shows("id:agent-radar"), { timeout: 5000 });
+  expect(app.shows("id:agent-pane")).toBe(false);
+
+  // Clear removes every record; the status bar segment disappears.
+  await app.press("id:fixture-program-clear");
+  await app.waitUntil(() => !app.shows("id:status-agent"), { timeout: 5000 });
+
+  // Done records stay in the radar until the session is focused or seen.
+  await app.press("id:fixture-program-working");
+  await app.waitUntil(() => app.shows("id:status-agent"), { timeout: 5000 });
+  await app.press("id:fixture-program-done");
+  await app.press("id:status-agent");
+  await app.waitUntil(() => app.shows("id:agent-radar"), { timeout: 5000 });
+  expect(app.texts(`id:agent-radar-action-${sid}`).join("")).toBe("Applied");
+  expect(app.texts(`id:agent-radar-status-${sid}`).join("")).toBe("Finished");
+  await app.press(`id:agent-radar-row-${sid}`);
+  await app.waitUntil(() => !app.shows("id:agent-radar"), { timeout: 5000 });
+  // markProgramSeen dropped the finished record: no rows remain.
+  await app.waitUntil(() => !app.shows("id:status-agent"), { timeout: 5000 });
+});
+
+test("status bar reports waiting agents and programs together", async () => {
+  const app = await open("./AgentFixture.tsx", DESKTOP);
+  await app.waitUntil(() => app.texts().includes("Running"), { timeout: 10000 });
+  await app.wait(400);
+
+  // A second session's program waits with a question (no approval is pending
+  // yet, so newTab is allowed)…
+  await app.press("id:fixture-second-program");
+  await app.waitUntil(
+    () => app.texts("id:status-agent").join("").includes("1 program waiting on you"),
+    { timeout: 5000 },
+  );
+
+  // …and the first session's agent requests approval: both counts appear in
+  // the status bar instead of the agent count hiding the program.
+  await app.press("id:fixture-agent-ask");
+  await app.waitUntil(
+    () =>
+      app.texts("id:status-agent").join("") ===
+      "1 agent · 1 program waiting on you",
+    { timeout: 5000 },
+  );
+});

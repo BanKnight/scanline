@@ -22,6 +22,7 @@ import { Menu, MenuIconTrigger, MenuItem } from "../ui/Menu";
 import {
   agentStatusKey,
   PROGRAM_STATUSES,
+  programKindKey,
   type ProgramStatus,
 } from "./agent";
 import { BlockAiExplain } from "./BlockAiExplain";
@@ -293,6 +294,33 @@ function BlockCard(props: BlockCardProps) {
   });
   const failure = computed(() => isBlockFailure(block()));
   const explainEnabled = computed(() => props.config().ai.explain);
+  const programLine = computed(() => {
+    const current = block();
+    if (
+      current.programStatus === null &&
+      current.programApp === null &&
+      current.programTitle === null &&
+      current.programMessage === null
+    ) {
+      return "";
+    }
+    const parts: string[] = [];
+    if (current.programApp !== null) parts.push(current.programApp);
+    if (current.programTitle !== null) parts.push(current.programTitle);
+    if (current.programKind !== null) {
+      parts.push(t(programKindKey(current.programKind)));
+    }
+    let line = parts.join(" · ");
+    if (current.programMessage !== null) {
+      line = line.length > 0
+        ? `${line} — ${current.programMessage}`
+        : current.programMessage;
+    }
+    if (line.length === 0 && current.programStatus !== null) {
+      line = t(agentStatusKey(current.programStatus));
+    }
+    return line;
+  });
   const progress = computed(() => {
     const current = block();
     if (current.state !== "running") return null;
@@ -333,6 +361,14 @@ function BlockCard(props: BlockCardProps) {
           {meta()}
         </Text>
       </View>
+      <If when={programLine().length > 0}>
+        <Text
+          class="px-2.5 pt-1.5 font-mono text-(length:--text-micro) text-term-ink-2"
+          testID={`block-program-${id()}`}
+        >
+          {programLine()}
+        </Text>
+      </If>
       <If when={progress()}>
         {(current) => (
           <View class="px-2.5 pt-1.5" testID={`block-progress-${id()}`}>

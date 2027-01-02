@@ -10,7 +10,12 @@ import { t } from "nsh/i18n";
 
 import { Icon } from "../ui/Icon";
 import { chromeInsets } from "../ui/platform";
-import { agentStatusKey, formatTokens, type ProgramStatus } from "./agent";
+import {
+  agentStatusKey,
+  formatTokens,
+  programKindKey,
+  type ProgramStatus,
+} from "./agent";
 import { sanitizeInlineText } from "./safeText";
 import type { AgentSummary, TerminalWorkspace } from "./workspace";
 
@@ -66,8 +71,8 @@ export function AgentRadar(props: AgentRadarProps) {
     { when: "always", overFocused: true },
   );
 
-  const select = (sessionId: string) => {
-    workspace.jumpToAgent(sessionId);
+  const select = (sessionId: string, openPane: boolean) => {
+    workspace.jumpToAgent(sessionId, openPane);
     props.onFocusChanged?.();
   };
 
@@ -96,7 +101,13 @@ export function AgentRadar(props: AgentRadarProps) {
         >
           {t("agent.radarMeta", {
             sessions: rows().length,
-            agents: new Set(rows().map((row) => row.agentId)).size,
+            agents: new Set(
+              rows().map((row) =>
+                row.source === "program"
+                  ? `program:${row.programApp || row.sessionId}`
+                  : row.agentId,
+              ),
+            ).size,
           })}
         </Text>
       </View>
@@ -149,7 +160,7 @@ export function AgentRadar(props: AgentRadarProps) {
 
 interface RadarRowProps {
   row: Accessor<AgentSummary>;
-  onSelect: (sessionId: string) => void;
+  onSelect: (sessionId: string, openPane: boolean) => void;
 }
 
 function RadarRow(props: RadarRowProps) {
@@ -160,6 +171,25 @@ function RadarRow(props: RadarRowProps) {
   });
   const actionText = computed(() => {
     const current = row();
+    if (current.source === "program") {
+      const detail = sanitizeInlineText(current.action);
+      const progress =
+        current.status === "working" && current.programProgress !== null
+          ? ` · ${current.programProgress}%`
+          : "";
+      if (current.waiting) {
+        const kind = current.programKind;
+        if (kind !== null) {
+          const label = t(programKindKey(kind));
+          return `${label}${detail.length > 0 ? `: ${detail}` : ""}`;
+        }
+        if (detail.length > 0) return detail;
+        return t(agentStatusKey(current.status));
+      }
+      if (detail.length > 0) return `${detail}${progress}`;
+      if (progress.length > 0) return t(agentStatusKey(current.status)) + progress;
+      return t(agentStatusKey(current.status));
+    }
     if (current.waiting && current.awaitingCommand.length > 0) {
       return t("agent.waitingCommand", {
         command: sanitizeInlineText(current.awaitingCommand),
@@ -178,7 +208,9 @@ function RadarRow(props: RadarRowProps) {
       role="button"
       accessibilityLabel={label()}
       testID={`agent-radar-row-${row().sessionId}`}
-      onPress={() => props.onSelect(row().sessionId)}
+      onPress={() =>
+        props.onSelect(row().sessionId, row().source === "agent")
+      }
       class="flex-row items-center gap-2 border-b border-sep-row py-[7px] hover:bg-tint active:bg-fill-search transition-colors duration-[120ms] motion-reduce:transition-none"
       style={{ minWidth: 0 }}
     >

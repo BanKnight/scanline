@@ -165,6 +165,10 @@ export function historyRecordBlock(record: PersistedHistoryRecord): CommandBlock
     starred: record.starred,
     progress: null,
     programStatus: null,
+    programApp: null,
+    programTitle: null,
+    programMessage: null,
+    programKind: null,
   };
 }
 

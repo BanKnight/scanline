@@ -167,6 +167,127 @@ function AgentFixture() {
             }}
           />
           <Button
+            label="program-working"
+            size="sm"
+            testID="fixture-program-working"
+            onPress={() => {
+              const session = workspace.sessionFor("terminal");
+              if (session !== undefined) {
+                session.reportProtocol({
+                  kind: "program-status",
+                  report: {
+                    state: "working",
+                    id: "",
+                    kind: null,
+                    progress: 40,
+                    app: "terraform",
+                    title: "Terraform",
+                    message: "Deploying",
+                  },
+                });
+              }
+            }}
+          />
+          <Button
+            label="program-blocked"
+            size="sm"
+            testID="fixture-program-blocked"
+            onPress={() => {
+              const session = workspace.sessionFor("terminal");
+              if (session !== undefined) {
+                session.reportProtocol({
+                  kind: "program-status",
+                  report: {
+                    state: "blocked",
+                    id: "plan",
+                    kind: "permission",
+                    progress: 40,
+                    app: null,
+                    title: null,
+                    message: "Approve?",
+                  },
+                });
+              }
+            }}
+          />
+          <Button
+            label="program-done"
+            size="sm"
+            testID="fixture-program-done"
+            onPress={() => {
+              const session = workspace.sessionFor("terminal");
+              if (session !== undefined) {
+                session.reportProtocol({
+                  kind: "program-status",
+                  report: {
+                    state: "done",
+                    id: "",
+                    kind: null,
+                    progress: null,
+                    app: "terraform",
+                    title: "Terraform",
+                    message: "Applied",
+                  },
+                });
+              }
+            }}
+          />
+          <Button
+            label="program-clear"
+            size="sm"
+            testID="fixture-program-clear"
+            onPress={() => {
+              const session = workspace.sessionFor("terminal");
+              if (session !== undefined) {
+                session.reportProtocol({
+                  kind: "program-status",
+                  report: {
+                    state: "clear",
+                    id: "",
+                    kind: null,
+                    progress: null,
+                    app: null,
+                    title: null,
+                    message: null,
+                  },
+                });
+              }
+            }}
+          />
+          <Button
+            label="second-program"
+            size="sm"
+            testID="fixture-second-program"
+            onPress={() => {
+              if (workspace.newTab() === null) return;
+              const session = workspace.activeSession();
+              if (session === null) return;
+              const report = () => {
+                if (session.status() !== "running") {
+                  setTimeout(report, 50);
+                  return;
+                }
+                // Wait past the shell's first prompt: a fresh OSC 133 A drops
+                // working/blocked program records.
+                setTimeout(() => {
+                  session.reportProtocol({
+                    kind: "program-status",
+                    report: {
+                      state: "blocked",
+                      id: "",
+                      kind: "question",
+                      progress: null,
+                      app: "editor",
+                      title: "Editor",
+                      message: "Save changes?",
+                    },
+                  });
+                }, 600);
+              };
+              report();
+            }}
+          />
+          <Button
             label="huge-tokens"
             size="sm"
             testID="fixture-agent-huge-tokens"

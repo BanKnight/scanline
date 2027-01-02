@@ -19,6 +19,7 @@ import { Icon } from "../ui/Icon";
 import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../ui/Menu";
 import { chromeInsets, isMobilePlatform } from "../ui/platform";
 import { aiErrorDetails, aiErrorMessage } from "./aiErrorText";
+import { programKindKey } from "./agent";
 import type { CommandBlock } from "./blocks";
 import {
   blockCommandDisplay,
@@ -111,6 +112,20 @@ export function BlockDetail(props: BlockDetailProps) {
   const sessionLabel = computed(() => {
     const label = sanitizeInlineText(detail()?.sessionTitle ?? "");
     return label.length > 0 ? label : t("terminal.label");
+  });
+  const programLabel = computed(() => {
+    const current = block();
+    if (current === null) return "";
+    const parts: string[] = [];
+    if (current.programApp !== null) parts.push(current.programApp);
+    if (current.programTitle !== null) parts.push(current.programTitle);
+    if (current.programKind !== null) {
+      parts.push(t(programKindKey(current.programKind)));
+    }
+    if (current.programMessage !== null) {
+      parts.push(current.programMessage);
+    }
+    return parts.join(" · ");
   });
   const status = computed(() => {
     const current = block();
@@ -510,6 +525,16 @@ export function BlockDetail(props: BlockDetailProps) {
               >
                 <Text class="text-(length:--text-micro) text-ink-2">
                   {approvalLabel()}
+                </Text>
+              </View>
+            </If>
+            <If when={programLabel().length > 0}>
+              <View
+                class="rounded-(--r-chip) border border-sep bg-card px-2 py-0.5"
+                testID="block-detail-program"
+              >
+                <Text class="text-(length:--text-micro) text-ink-2">
+                  {programLabel()}
                 </Text>
               </View>
             </If>

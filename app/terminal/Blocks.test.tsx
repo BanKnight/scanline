@@ -170,6 +170,10 @@ test("builds explicit AI context with current block first and clipped output", (
     starred: false,
     progress: null,
     programStatus: null,
+    programApp: null,
+    programTitle: null,
+    programMessage: null,
+    programKind: null,
   });
   const blocks = [
     block(1, "one", "a".repeat(20), "done"),

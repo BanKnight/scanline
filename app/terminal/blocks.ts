@@ -12,11 +12,15 @@
 // approval, audit or execution decisions.
 
 import {
+  normalizeProgramReport,
   parseOsc94,
+  parseOsc7501,
   parseScanlineProtocol,
+  programStatusFromState,
   type BlockProgress,
   type ProgramStatus,
   type ProtocolEvent,
+  type StatusKind,
 } from "./agent";
 import type { ApprovalDecision, BlockOrigin } from "./trust";
 import { clipTextEnd } from "./safeText";
@@ -93,6 +97,8 @@ export class Osc133Parser {
   private oscParts: string[] = [];
   private oscLength = 0;
   private oscOverflow = false;
+  /** Whether the current/last OSC ended with BEL rather than ST. */
+  private oscBel = true;
 
   feed(chunk: string): Osc133Item[] {
     const items: Osc133Item[] = [];
@@ -144,9 +150,11 @@ export class Osc133Parser {
         const code = chunk.charCodeAt(i);
         if (code === BEL) {
           i += 1;
+          this.oscBel = true;
           this.finishOsc(items, flush);
         } else if (code === ESC) {
           i += 1;
+          this.oscBel = false;
           this.finishOsc(items, flush);
           this.state = "escape";
         } else {
@@ -240,6 +248,8 @@ export class Osc133Parser {
     if (payload.startsWith("9;4;")) protocol = parseOsc94(payload);
     else if (payload.startsWith("1337;Scanline;")) {
       protocol = parseScanlineProtocol(payload);
+    } else if (payload.startsWith("7501;")) {
+      protocol = parseOsc7501(payload, this.oscBel);
     }
     if (protocol !== null) {
       flush();
@@ -284,6 +294,11 @@ export interface CommandBlock {
   progress: BlockProgress | null;
   /** Five-state program status reported for this block; null when none. */
   programStatus: ProgramStatus | null;
+  /** OSC 7501 program metadata reported while the block ran; null when none. */
+  programApp: string | null;
+  programTitle: string | null;
+  programMessage: string | null;
+  programKind: StatusKind | null;
 }
 
 /** Stored cap for a persisted AI explanation (matches the display cap). */
@@ -415,6 +430,10 @@ interface BlockSlot {
   starred: boolean;
   progress: BlockProgress | null;
   programStatus: ProgramStatus | null;
+  programApp: string | null;
+  programTitle: string | null;
+  programMessage: string | null;
+  programKind: StatusKind | null;
   /** Cached materialized view; cleared whenever this slot changes. */
   cache: CommandBlock | null;
 }
@@ -454,6 +473,10 @@ function materialize(slot: BlockSlot): CommandBlock {
     starred: slot.starred,
     progress: slot.progress,
     programStatus: slot.programStatus,
+    programApp: slot.programApp,
+    programTitle: slot.programTitle,
+    programMessage: slot.programMessage,
+    programKind: slot.programKind,
   };
   return slot.cache;
 }
@@ -780,6 +803,10 @@ export class BlockStore {
         starred: false,
         progress: null,
         programStatus: null,
+        programApp: null,
+        programTitle: null,
+        programMessage: null,
+        programKind: null,
         cache: null,
       };
       this.pendingOrigin = null;
@@ -847,6 +874,78 @@ export class BlockStore {
     } else if (event.kind === "status" || event.kind === "agent-status") {
       if (block.programStatus === event.status) return;
       block.programStatus = event.status;
+    } else if (event.kind === "program-status") {
+      // Block metadata belongs to the command being executed, not the idle
+      // prompt block a background program may report against.
+      if (block.state !== "running") return;
+      // Host-hook events bypass the OSC parser; normalize here so every
+      // channel stores bounded, sanitized metadata.
+      const report = normalizeProgramReport(event.report);
+      if (report === null) return;
+      if (report.state === "clear") {
+        if (
+          block.programStatus === null &&
+          block.programApp === null &&
+          block.programTitle === null &&
+          block.programMessage === null &&
+          block.programKind === null &&
+          block.progress === null
+        ) {
+          return;
+        }
+        block.programStatus = null;
+        block.programApp = null;
+        block.programTitle = null;
+        block.programMessage = null;
+        block.programKind = null;
+        block.progress = null;
+      } else {
+        const status = programStatusFromState(report.state);
+        let changed = false;
+        if (status !== block.programStatus) {
+          block.programStatus = status;
+          changed = true;
+        }
+        if (report.app !== block.programApp) {
+          block.programApp = report.app;
+          changed = true;
+        }
+        if (report.title !== block.programTitle) {
+          block.programTitle = report.title;
+          changed = true;
+        }
+        if (report.message !== block.programMessage) {
+          block.programMessage = report.message;
+          changed = true;
+        }
+        if (report.kind !== block.programKind) {
+          block.programKind = report.kind;
+          changed = true;
+        }
+        // Progress is only meaningful while working or blocked; any other
+        // state clears a previously reported bar instead of leaving it stale.
+        let nextProgress: BlockProgress | null = null;
+        if (report.state === "working" && report.progress !== null) {
+          nextProgress = { state: "normal", value: report.progress };
+        } else if (report.state === "blocked") {
+          nextProgress = { state: "warning", value: report.progress };
+        }
+        const prev = block.progress;
+        if (nextProgress === null) {
+          if (prev !== null) {
+            block.progress = null;
+            changed = true;
+          }
+        } else if (
+          prev === null ||
+          prev.state !== nextProgress.state ||
+          prev.value !== nextProgress.value
+        ) {
+          block.progress = nextProgress;
+          changed = true;
+        }
+        if (!changed) return;
+      }
     } else {
       return;
     }
