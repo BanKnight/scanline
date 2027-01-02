@@ -1149,3 +1149,30 @@ test(
   },
   240_000,
 );
+
+test(
+  "refreshes docs/screenshots/current-theme-editor.png",
+  async () => {
+    const app = await open("../App.tsx", {
+      width: 1240,
+      height: 710,
+      colorScheme: "light",
+      locale: "en-US",
+      localeSettings: { languages: ["en-US"] },
+    });
+    await app.waitUntil(() => app.texts().includes("Running"), { timeout: 15000 });
+    await app.press("id:rail-settings");
+    await app.waitUntil(() => app.shows("id:settings-view"), { timeout: 5000 });
+    await app.press("id:settings-theme-create");
+    await app.waitUntil(() => app.shows("id:theme-editor"), { timeout: 5000 });
+    await app.clear("id:theme-editor-name");
+    await app.type("id:theme-editor-name", "Harbor Dusk");
+    await app.clear("id:theme-editor-color-0");
+    await app.type("id:theme-editor-color-0", "#0B1B26");
+    await app.clear("id:theme-editor-color-2");
+    await app.type("id:theme-editor-color-2", "#3FD0A0");
+    await app.wait(250);
+    await app.screenshot("../docs/screenshots/current-theme-editor.png");
+  },
+  120_000,
+);

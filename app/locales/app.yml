@@ -2776,8 +2776,176 @@ settings.themeImport:
   zh-CN: 导入第三方配色
 
 settings.themeImportHint:
-  en: Palette import is not available in this build
-  zh-CN: 当前版本暂不支持导入配色
+  en: Import .itermcolors, Xresources or JSON palettes
+  zh-CN: 从 .itermcolors、Xresources 或 JSON 文件导入配色
+
+settings.themeImportFilter:
+  en: Theme palette
+  zh-CN: 主题配色文件
+
+settings.themeCreate:
+  en: Create theme
+  zh-CN: 新建主题
+
+settings.themeCreateHint:
+  en: Start from the current palette, colors and cursor
+  zh-CN: 以当前配色为起点，自定义 16 色与光标
+
+settings.themeEditNamed:
+  en: "Edit %{name}"
+  zh-CN: "编辑 %{name}"
+
+settings.themeCustomName:
+  en: Custom theme
+  zh-CN: 自定义主题
+
+settings.themeCustomHint:
+  en: Custom palette
+  zh-CN: 自定义配色
+
+settings.themeEditorTitleCreate:
+  en: New theme
+  zh-CN: 新建主题
+
+settings.themeEditorTitleEdit:
+  en: Edit theme
+  zh-CN: 编辑主题
+
+settings.themeEditorTitleImport:
+  en: Import theme
+  zh-CN: 导入主题
+
+settings.themeEditorClose:
+  en: Close theme editor
+  zh-CN: 关闭主题编辑器
+
+settings.themePreview:
+  en: Preview
+  zh-CN: 实时预览
+
+settings.themeName:
+  en: Theme name
+  zh-CN: 主题名称
+
+settings.themeNamePlaceholder:
+  en: e.g. Ocean Night
+  zh-CN: 例如：深海夜色
+
+settings.themeColors:
+  en: Palette colors (ANSI 0 follows the background)
+  zh-CN: 配色（ANSI 0 跟随背景色）
+
+settings.themeBackground:
+  en: Background
+  zh-CN: 背景
+
+settings.themeAccent:
+  en: Accent
+  zh-CN: 强调色
+
+settings.themeAccentBrand:
+  en: Brand
+  zh-CN: 品牌色
+
+settings.themeAccentWarning:
+  en: Amber
+  zh-CN: 琥珀色
+
+settings.themeAccentPrimary:
+  en: Cool
+  zh-CN: 冷色
+
+settings.themeCursor:
+  en: Cursor color
+  zh-CN: 光标颜色
+
+settings.themeCursorSlotOption:
+  en: "ANSI %{slot}"
+  zh-CN: "ANSI %{slot}"
+
+settings.themeSave:
+  en: Save
+  zh-CN: 保存
+
+settings.themeCancel:
+  en: Cancel
+  zh-CN: 取消
+
+settings.themeDelete:
+  en: Delete theme
+  zh-CN: 删除主题
+
+settings.themeDeleteConfirm:
+  en: Delete this custom theme? Its palette cannot be recovered.
+  zh-CN: 删除这个自定义主题？删除后无法恢复配色。
+
+settings.themeDeleteCancel:
+  en: Keep
+  zh-CN: 保留
+
+settings.themeDeleteAction:
+  en: Delete
+  zh-CN: 删除
+
+settings.themeErrorName:
+  en: Enter a theme name.
+  zh-CN: 请输入主题名称。
+
+settings.themeErrorColor:
+  en: "Enter a valid #RRGGBB color."
+  zh-CN: "请输入有效的 #RRGGBB 颜色。"
+
+settings.themeErrorCursor:
+  en: Choose a cursor color between ANSI 0 and ANSI 15.
+  zh-CN: 请选择 ANSI 0 到 ANSI 15 之间的光标颜色。
+
+settings.themeErrorAccent:
+  en: Unsupported accent color.
+  zh-CN: 不支持的强调色。
+
+settings.themeErrorLimit:
+  en: "At most %{max} custom themes can be saved. Delete one first."
+  zh-CN: "最多保存 %{max} 个自定义主题，请先删除一个。"
+
+settings.themeErrorMissing:
+  en: This theme no longer exists.
+  zh-CN: 该主题已不存在。
+
+settings.themeErrorRejected:
+  en: The theme could not be registered.
+  zh-CN: 无法注册该主题。
+
+settings.themeStorageFailed:
+  en: Custom themes could not be saved locally and may be lost on restart.
+  zh-CN: 自定义主题无法写入本地存储，重启后可能丢失。
+
+settings.themeApplyFailed:
+  en: The theme was saved locally but could not be applied to scanline.toml.
+  zh-CN: 主题已保存在本地，但无法写入 scanline.toml 以应用。
+
+settings.themeImportEmpty:
+  en: The selected file is empty.
+  zh-CN: 所选文件为空。
+
+settings.themeImportTooLarge:
+  en: "The selected file is too large (limit %{max} KiB)."
+  zh-CN: "所选文件过大（上限 %{max} KiB）。"
+
+settings.themeImportUnsupported:
+  en: Unsupported palette file. Use .itermcolors, Xresources or JSON.
+  zh-CN: 不支持的配色文件，请使用 .itermcolors、Xresources 或 JSON。
+
+settings.themeImportIncomplete:
+  en: The file is missing the background or one of the 16 ANSI colors.
+  zh-CN: 文件缺少背景色或 16 个 ANSI 颜色中的一项。
+
+settings.themeImportInvalidColor:
+  en: The file contains an invalid color value.
+  zh-CN: 文件中包含无效的颜色值。
+
+settings.themeImportUnreadable:
+  en: Could not read the selected file.
+  zh-CN: 无法读取所选文件。
 
 settings.interfaceAppearance:
   en: Interface appearance

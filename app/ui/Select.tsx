@@ -20,6 +20,8 @@ export interface SelectProps {
   valueTestID?: string;
   placeholder?: string;
   presentation?: "auto" | "popover" | "sheet";
+  /** Trigger height: `sm` (default chip), `md` (form field) or `lg` (44 touch target). */
+  size?: "sm" | "md" | "lg";
 }
 
 /**
@@ -31,6 +33,13 @@ export interface SelectProps {
 export function Select(props: SelectProps) {
   const selected = computed(() =>
     props.options.find((option) => option.value === props.value),
+  );
+  const triggerSize = computed(() =>
+    props.size === "lg"
+      ? "min-h-11 px-3"
+      : props.size === "md"
+        ? "min-h-[38px] px-3"
+        : "px-2 py-1",
   );
   return (
     <BaseSelect
@@ -49,11 +58,13 @@ export function Select(props: SelectProps) {
       align="end"
       popupClass="min-w-[160px] rounded-(--r-btn) border border-sep-strong bg-elevated p-1"
       popupStartingClass="opacity-0 scale-95"
-      itemClass="min-h-[32px] flex-row items-center rounded-(--r-chip) px-2 text-(length:--text-caption) text-ink-1 focus:bg-tint selected:bg-tint"
+      itemClass={`${
+        props.size === "lg" ? "min-h-[44px]" : "min-h-[32px]"
+      } flex-row items-center rounded-(--r-chip) px-2 text-(length:--text-caption) text-ink-1 focus:bg-tint selected:bg-tint`}
       trigger={
         <View
           testID={props.testID}
-          class={`flex-row items-center gap-1.5 rounded-(--r-seg) border border-sep bg-card px-2 py-1 transition-colors duration-[120ms] motion-reduce:transition-none ${
+          class={`flex-row items-center gap-1.5 rounded-(--r-seg) border border-sep bg-card ${triggerSize()} transition-colors duration-[120ms] motion-reduce:transition-none ${
             props.disabled ? "opacity-40" : "hover:bg-tint"
           }`}
         >

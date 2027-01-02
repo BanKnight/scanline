@@ -69,6 +69,18 @@ import {
 import { BUILTIN_COMMANDS } from "./commands";
 import { CORE_CRT_THEME_DEFS } from "./crt";
 import {
+  customThemeIdFor,
+  defaultThemePersistence,
+  MAX_CUSTOM_THEMES,
+  normalizeCustomPalette,
+  parseCustomThemes,
+  serializeCustomThemes,
+  type CustomThemeRecord,
+  type ThemeEditorSeed,
+  type ThemePersistence,
+} from "./themeStorage";
+import { sanitizeThemeLabel } from "./themeImport";
+import {
   boundHistoryRecords,
   defaultHistoryPersistence,
   historyKeyFromPanelId,
@@ -140,7 +152,7 @@ import { TerminalSession, type SessionActivityReason } from "./session";
 import { SftpSession, type SftpHostInfo, type SftpLocalFs } from "./sftp";
 import { isWildcardHost, TunnelSession, type TunnelHostInfo } from "./tunnel";
 import { PluginHost } from "../kernel/hostApi";
-import type { ThemeInfo } from "../kernel/registry";
+import type { ThemeAccent, ThemeInfo } from "../kernel/registry";
 import { ExtensionControl } from "../kernel/extensionControl";
 import { ExtensionManager } from "../kernel/manager";
 import {
@@ -595,11 +607,29 @@ function sameStatusItems(
   return true;
 }
 
+/** Host owner id for locally imported/edited themes (not a plugin). */
+export const CUSTOM_THEME_OWNER = "scanline.themes";
+
+export type CustomThemeSaveError =
+  | "label"
+  | "palette"
+  | "cursor"
+  | "accent"
+  | "limit"
+  | "missing"
+  | "rejected";
+
+export type CustomThemeSaveResult =
+  | { ok: true; id: string }
+  | { ok: false; error: CustomThemeSaveError };
+
 export interface TerminalWorkspaceOptions {
   /** Overrides the native TrustStore (tests); `null` disables persistence. */
   trustPersistence?: TrustPersistence | null;
   /** Overrides NSH Storage history persistence (tests); `null` disables it. */
   historyPersistence?: HistoryPersistence | null;
+  /** Overrides NSH Storage custom-theme persistence (tests); `null` disables it. */
+  themePersistence?: ThemePersistence | null;
   /** Overrides the settings writer for the key set editor (tests). */
   keybarSave?: (keybar: KeybarConfig) => Promise<ConfigSaveResult>;
   /** Overrides the settings writer for field edits (tests). */
@@ -749,6 +779,10 @@ export class TerminalWorkspace {
   readonly blockDetail = signal<BlockDetailTarget | null>(null);
   /** Settings group pushed inside the mobile settings view; "" at the list. */
   readonly settingsGroup = signal<SettingsGroupId | "">("");
+  /** Root-mounted theme editor seed; null when the overlay is closed. */
+  readonly themeEditorSeed = signal<ThemeEditorSeed | null>(null);
+  /** Inline delete confirmation inside the theme editor. */
+  readonly themeEditorConfirmDelete = signal(false);
   /** Host library scope tab: hosts or keys (design spec §6.2). */
   readonly hostsTab = signal<HostsTab>("hosts");
   /** Host edit push page inside the host library; null when closed. */
@@ -789,6 +823,10 @@ export class TerminalWorkspace {
   readonly trustStorageFailed = signal(false);
   /** True when history persistence failed; history stays in memory only. */
   readonly historyStorageFailed = signal(false);
+  /** True when custom-theme persistence failed; themes stay in memory only. */
+  readonly themeStorageFailed = signal(false);
+  /** True when applying a custom theme to scanline.toml failed. */
+  readonly themeApplyFailed = signal(false);
   /** True when a plugin setting could not be saved; the session value stays live. */
   readonly pluginSettingsStorageFailed = signal(false);
   /** True when `[profile.user]` could not be saved; the toggle stays live until restart. */
@@ -827,6 +865,14 @@ export class TerminalWorkspace {
   private unsubscribePluginSettings: (() => void) | null = null;
   private readonly trustPersistence: TrustPersistence | null;
   private readonly historyPersistence: HistoryPersistence | null;
+  private readonly themePersistence: ThemePersistence | null;
+  private readonly customThemeRecords = signal<CustomThemeRecord[]>([]);
+  private readonly customThemeDisposers = new Map<string, () => void>();
+  private themeWriteTail: Promise<void> = Promise.resolve();
+  private themeLoadDone = false;
+  private themeModified = false;
+  private themeReadFailed = false;
+  private themeWriteQueued = false;
   private readonly keybarSave: (keybar: KeybarConfig) => Promise<ConfigSaveResult>;
   private readonly configSave: (patch: ConfigPatch) => Promise<ConfigSaveResult>;
   private readonly pluginSettingSave:
@@ -917,6 +963,10 @@ export class TerminalWorkspace {
   private transportRuleSeq = 0;
 
   constructor(options: TerminalWorkspaceOptions = {}) {
+    this.themePersistence =
+      options.themePersistence === undefined
+        ? defaultThemePersistence()
+        : options.themePersistence;
     this.pluginSettingSave =
       options.pluginSettingSave === undefined
         ? savePluginSetting
@@ -947,9 +997,15 @@ export class TerminalWorkspace {
         this.hostRequestTrustRuleRemoval(request),
       requestTerminalWrite: (request) => this.hostRequestTerminalWrite(request),
     });
-    this.plugins.syncOwners([{ id: "core", trusted: true }]);
+    this.plugins.syncOwners([
+      { id: "core", trusted: true },
+      // Custom themes never replace core registrations; keep the internal
+      // owner untrusted so its only capability is its own namespace.
+      { id: CUSTOM_THEME_OWNER, trusted: false },
+    ]);
     this.registerCoreCommands();
     this.registerCoreThemes();
+    this.loadThemes();
     this.nshExtensions =
       options.nshExtensions === null
         ? null
@@ -1099,6 +1155,7 @@ export class TerminalWorkspace {
         this.trustRulesOpen() ||
         this.blockDetail() !== null ||
         this.settingsGroup() !== "" ||
+        this.themeEditorSeed() !== null ||
         this.keybarEditorOpen() ||
         this.hostEdit() !== null ||
         this.keygenOpen() ||
@@ -1239,6 +1296,23 @@ export class TerminalWorkspace {
     if (this.disposed || this.view() !== "settings") return;
     if (this.settingsGroup() === group) return;
     this.settingsGroup.set(group);
+  }
+
+  /** Opens the root theme editor overlay with a create/edit/import seed. */
+  openThemeEditor(seed: ThemeEditorSeed) {
+    if (this.disposed) return;
+    this.themeApplyFailed.set(false);
+    this.themeEditorConfirmDelete.set(false);
+    this.themeEditorSeed.set(seed);
+  }
+
+  /** Closes the theme editor and cancels any pending delete confirmation. */
+  closeThemeEditor() {
+    if (this.themeEditorSeed() === null && !this.themeEditorConfirmDelete()) {
+      return;
+    }
+    this.themeEditorConfirmDelete.set(false);
+    this.themeEditorSeed.set(null);
   }
 
   /** Pops the mobile settings detail back to the group list. */
@@ -1512,6 +1586,14 @@ export class TerminalWorkspace {
    */
   popPushView(): boolean {
     if (this.disposed) return false;
+    if (this.themeEditorSeed() !== null) {
+      if (this.themeEditorConfirmDelete()) {
+        this.themeEditorConfirmDelete.set(false);
+      } else {
+        this.closeThemeEditor();
+      }
+      return true;
+    }
     if (this.keybarEditorOpen()) {
       this.keybarEditorOpen.set(false);
       return true;
@@ -1582,6 +1664,16 @@ export class TerminalWorkspace {
     if (this.hasGlobalApproval()) {
       // Android back on a pending approval denies it (never executes).
       this.dismissApproval();
+      return true;
+    }
+    if (this.themeEditorSeed() !== null) {
+      // Android back closes the theme editor (cancelling an inline delete
+      // confirmation first) without popping the settings push view.
+      if (this.themeEditorConfirmDelete()) {
+        this.themeEditorConfirmDelete.set(false);
+      } else {
+        this.closeThemeEditor();
+      }
       return true;
     }
     if (this.pasteConfirmPanel() !== "") {
@@ -2246,13 +2338,18 @@ export class TerminalWorkspace {
 
   /** Whether a modal confirmation (global approval or local close prompt) owns the screen. */
   private modalOpen(): boolean {
-    return this.hasGlobalApproval() || this.closeConfirmRequest() !== null;
+    return (
+      this.hasGlobalApproval() ||
+      this.closeConfirmRequest() !== null ||
+      this.themeEditorSeed() !== null
+    );
   }
 
   /** Any modal/push surface that a global trust prompt must not stack over. */
   private transientHostOverlayOpen(): boolean {
     return (
       this.modalOpen() ||
+      this.themeEditorSeed() !== null ||
       this.approvalRequest() !== null ||
       this.pasteConfirmPanel() !== "" ||
       this.searchPanel() !== "" ||
@@ -4812,6 +4909,7 @@ export class TerminalWorkspace {
   private closePushViews() {
     if (this.trustRulesOpen()) this.trustRulesOpen.set(false);
     if (this.blockDetail() !== null) this.blockDetail.set(null);
+    this.closeThemeEditor();
     if (this.settingsGroup() !== "") this.settingsGroup.set("");
     if (this.keybarEditorOpen()) this.keybarEditorOpen.set(false);
     this.closeHostsPush();
@@ -5473,7 +5571,7 @@ export class TerminalWorkspace {
     });
   }
 
-  /** Registered themes visible to the host UI (core + extensions). */
+  /** Registered themes visible to the host UI (core + extensions + custom). */
   themeList(): ThemeInfo[] {
     return this.plugins.kernel.listThemes();
   }
@@ -5481,6 +5579,270 @@ export class TerminalWorkspace {
   /** One registered theme by id, or `undefined` when unavailable. */
   themeInfo(id: string): ThemeInfo | undefined {
     return this.plugins.kernel.themeInfo(id);
+  }
+
+  /** Locally registered custom themes in picker order. */
+  customThemeList(): CustomThemeRecord[] {
+    return this.customThemeRecords();
+  }
+
+  /**
+   * Saves a user-edited palette as a custom theme (create when `id` is
+   * omitted, replace when it names an existing custom theme). Persists the
+   * bounded list to the injected theme store and registers it through the
+   * public themes API so the picker and terminal surface update live.
+   */
+  saveCustomTheme(input: {
+    id?: string;
+    label: string;
+    accent: ThemeAccent;
+    cursorSlot: number;
+    background: string;
+    ansi: readonly string[];
+  }): CustomThemeSaveResult {
+    const label = sanitizeThemeLabel(input.label);
+    if (label.length === 0) return { ok: false, error: "label" };
+    const palette = normalizeCustomPalette(input.background, input.ansi);
+    if (palette === null) return { ok: false, error: "palette" };
+    if (
+      !Number.isInteger(input.cursorSlot) ||
+      input.cursorSlot < 0 ||
+      input.cursorSlot > 15
+    ) {
+      return { ok: false, error: "cursor" };
+    }
+    if (
+      input.accent !== "brand" &&
+      input.accent !== "warning" &&
+      input.accent !== "primary"
+    ) {
+      return { ok: false, error: "accent" };
+    }
+    const { background, ansi } = palette;
+    const records = this.customThemeRecords();
+    const existing =
+      input.id === undefined
+        ? undefined
+        : records.find((record) => record.id === input.id);
+    if (input.id !== undefined && existing === undefined) {
+      return { ok: false, error: "missing" };
+    }
+    let id: string;
+    let next: CustomThemeRecord[];
+    if (existing !== undefined) {
+      id = existing.id;
+      const updated: CustomThemeRecord = {
+        ...existing,
+        label,
+        accent: input.accent,
+        cursorSlot: input.cursorSlot,
+        background,
+        ansi,
+      };
+      next = records.map((record) => (record.id === id ? updated : record));
+    } else {
+      if (records.length >= MAX_CUSTOM_THEMES) {
+        return { ok: false, error: "limit" };
+      }
+      const taken = new Set(this.themeList().map((theme) => theme.id));
+      id = customThemeIdFor(label, taken);
+      next = [
+        ...records,
+        {
+          id,
+          label,
+          accent: input.accent,
+          cursorSlot: input.cursorSlot,
+          background,
+          ansi,
+        },
+      ];
+    }
+    const record = next.find((entry) => entry.id === id)!;
+    const index = next.indexOf(record);
+    const oldDisposer = this.customThemeDisposers.get(id);
+    if (oldDisposer !== undefined) {
+      try {
+        oldDisposer();
+      } catch {
+        // The old registration is already gone; continue with the new one.
+      }
+      this.customThemeDisposers.delete(id);
+    }
+    try {
+      this.registerCustomThemeRecord(record, index);
+    } catch {
+      // Roll back to the previous record when the new registration is
+      // rejected; only possible if the registry limit changed under us.
+      if (existing !== undefined) {
+        try {
+          this.registerCustomThemeRecord(existing, records.indexOf(existing));
+        } catch {
+          // Best effort: the kernel remains authoritative.
+        }
+      }
+      return { ok: false, error: "rejected" };
+    }
+    this.customThemeRecords.set(next);
+    this.themeModified = true;
+    this.queueThemePersist();
+    return { ok: true, id };
+  }
+
+  /** Removes one custom theme; returns false when the id is unknown. */
+  removeCustomTheme(id: string): boolean {
+    const records = this.customThemeRecords();
+    if (!records.some((record) => record.id === id)) return false;
+    const disposer = this.customThemeDisposers.get(id);
+    if (disposer !== undefined) {
+      try {
+        disposer();
+      } catch {
+        // The kernel removes it on dispose; keep the list authoritative.
+      }
+      this.customThemeDisposers.delete(id);
+    }
+    this.customThemeRecords.set(records.filter((record) => record.id !== id));
+    this.themeModified = true;
+    this.queueThemePersist();
+    return true;
+  }
+
+  private registerCustomThemeRecord(record: CustomThemeRecord, index: number) {
+    const disposer = this.plugins.api.themes.register(
+      CUSTOM_THEME_OWNER,
+      {
+        id: record.id,
+        label: record.label,
+        hint: () => t("settings.themeCustomHint"),
+        accent: record.accent,
+        cursorSlot: record.cursorSlot,
+        palette: { background: record.background, ansi: record.ansi },
+        order: 1000 + index,
+      },
+      { replace: false },
+    );
+    this.customThemeDisposers.set(record.id, disposer);
+  }
+
+  private loadThemes() {
+    const persistence = this.themePersistence;
+    if (persistence === null) {
+      this.themeLoadDone = true;
+      return;
+    }
+    let text: string | null | Promise<string | null>;
+    try {
+      text = persistence.read();
+    } catch {
+      this.themeReadFailed = true;
+      this.themeLoadDone = true;
+      this.themeStorageFailed.set(true);
+      return;
+    }
+    if (isPromiseLike(text)) {
+      void Promise.resolve(text).then(
+        (value) => this.applyLoadedThemes(value),
+        () => {
+          if (this.disposed) return;
+          this.themeReadFailed = true;
+          this.themeLoadDone = true;
+          this.themeStorageFailed.set(true);
+        },
+      );
+    } else {
+      this.applyLoadedThemes(text);
+    }
+  }
+
+  private applyLoadedThemes(text: string | null) {
+    if (this.disposed) return;
+    if (this.themeReadFailed) {
+      this.themeLoadDone = true;
+      return;
+    }
+    const loaded = parseCustomThemes(text);
+    const current = this.customThemeRecords();
+    const modified = this.themeModified;
+    const otherIds = new Set(
+      this.themeList()
+        .filter((theme) => theme.owner !== CUSTOM_THEME_OWNER)
+        .map((theme) => theme.id),
+    );
+    const taken = new Set(this.themeList().map((theme) => theme.id));
+    let changed = false;
+    const merged: CustomThemeRecord[] = modified ? [...current] : [];
+    for (const record of current) taken.add(record.id);
+    for (const record of loaded) {
+      if (otherIds.has(record.id)) {
+        changed = true;
+        continue;
+      }
+      let candidate = record;
+      if (taken.has(record.id)) {
+        // A theme created before the async read resolved kept this id;
+        // preserve the persisted palette under a fresh unique id.
+        candidate = {
+          ...record,
+          id: customThemeIdFor(record.label, taken),
+        };
+        changed = true;
+      }
+      if (merged.length >= MAX_CUSTOM_THEMES) {
+        changed = true;
+        continue;
+      }
+      if (taken.has(candidate.id)) continue;
+      taken.add(candidate.id);
+      merged.push(candidate);
+    }
+    const finalRecords: CustomThemeRecord[] = [];
+    for (const record of merged) {
+      if (this.customThemeDisposers.has(record.id)) {
+        finalRecords.push(record);
+        continue;
+      }
+      try {
+        this.registerCustomThemeRecord(record, finalRecords.length);
+        finalRecords.push(record);
+      } catch {
+        // A record colliding with the registry or over a limit is skipped
+        // and cleaned out of storage on the next write.
+        changed = true;
+      }
+    }
+    const differs =
+      finalRecords.length !== current.length ||
+      finalRecords.some((record, index) => record !== current[index]);
+    if (differs) this.customThemeRecords.set(finalRecords);
+    this.themeLoadDone = true;
+    if (this.themeModified || this.themeWriteQueued || changed) {
+      this.themeWriteQueued = false;
+      this.queueThemePersist();
+    }
+  }
+
+  private queueThemePersist() {
+    const persistence = this.themePersistence;
+    if (persistence === null) return;
+    // Do not overwrite stored themes after a failed read or before the
+    // initial read has merged; wait for applyLoadedThemes instead.
+    if (this.themeReadFailed) return;
+    if (!this.themeLoadDone) {
+      this.themeWriteQueued = true;
+      return;
+    }
+    const content = serializeCustomThemes(this.customThemeRecords());
+    const write = async () => {
+      try {
+        const result = persistence.write(content);
+        if (isPromiseLike(result)) await result;
+        if (!this.disposed) this.themeStorageFailed.set(false);
+      } catch {
+        if (!this.disposed) this.themeStorageFailed.set(true);
+      }
+    };
+    this.themeWriteTail = this.themeWriteTail.then(write, write);
   }
 
   dispose() {
@@ -5503,6 +5865,8 @@ export class TerminalWorkspace {
     this.clearSearchResults();
     this.blocksPanel.set("");
     this.paletteOpen.set(false);
+    this.themeEditorConfirmDelete.set(false);
+    this.themeEditorSeed.set(null);
     if (this.closeConfirmRequest() !== null) this.closeConfirmRequest.set(null);
     this.clearApproval();
     this.clearHostKeyRequest();
@@ -6072,13 +6436,16 @@ export class TerminalWorkspace {
 
   private hostPluginList(): HostPluginInfo[] {
     const snapshot = this.plugins.kernel.snapshot();
-    return snapshot.owners.map((owner) => ({
-      id: owner.id,
-      trusted: owner.trusted,
-      commands: snapshot.commands.filter((item) => item.owner === owner.id).length,
-      ui: snapshot.ui.filter((item) => item.owner === owner.id).length,
-      diagnostics: this.plugins.kernel.diagnostics(owner.id).length,
-    }));
+    return snapshot.owners
+      .filter((owner) => owner.id !== CUSTOM_THEME_OWNER)
+      .map((owner) => ({
+        id: owner.id,
+        trusted: owner.trusted,
+        commands: snapshot.commands.filter((item) => item.owner === owner.id)
+          .length,
+        ui: snapshot.ui.filter((item) => item.owner === owner.id).length,
+        diagnostics: this.plugins.kernel.diagnostics(owner.id).length,
+      }));
   }
 
   private refreshPluginStatus() {
@@ -6106,7 +6473,9 @@ export class TerminalWorkspace {
   private compositionLayers(): ProfileLayer[] {
     const statuses = this.extensionControl.list();
     const base = new Set<string>();
-    for (const owner of this.plugins.kernel.owners()) base.add(owner.id);
+    for (const owner of this.plugins.kernel.owners()) {
+      if (owner.id !== CUSTOM_THEME_OWNER) base.add(owner.id);
+    }
     for (const status of statuses) base.add(status.id);
     const sortIds = (ids: Iterable<string>) =>
       [...ids].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
@@ -6143,7 +6512,7 @@ export class TerminalWorkspace {
     }));
     const seen = new Set(statuses.map((status) => status.id));
     for (const owner of this.plugins.kernel.owners()) {
-      if (seen.has(owner.id)) continue;
+      if (owner.id === CUSTOM_THEME_OWNER || seen.has(owner.id)) continue;
       rows.push({
         id: owner.id,
         source: "host",

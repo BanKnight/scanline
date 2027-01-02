@@ -77,6 +77,8 @@ import { MobileAppBar } from "./MobileAppBar";
 import { KeybarEditor } from "./KeybarEditor";
 import { MobileKeyBar } from "./MobileKeyBar";
 import { SettingsView } from "./SettingsView";
+import { ThemeEditorOverlay } from "./ThemeEditor";
+import type { ThemeEditorSeed } from "./themeStorage";
 import {
   applyThemeInfo,
   cursorStyleOverrides,
@@ -464,7 +466,8 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
       workspace.keyDetail() !== "" ||
       workspace.hostImportOpen() ||
       workspace.identityEdit() !== null ||
-      workspace.agentKeysOpen()
+      workspace.agentKeysOpen() ||
+      workspace.themeEditorSeed() !== null
     ) {
       return;
     }
@@ -627,6 +630,16 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
   });
   const pluginStatusLeft = computed(() => workspace.pluginStatusLeft());
   const pluginStatusRight = computed(() => workspace.pluginStatusRight());
+  // Applying a custom theme writes scanline.toml; surface a failed write on
+  // the appearance page instead of silently keeping the old selection.
+  const applyThemeChoice = (id: string) => {
+    void workspace.saveConfig({ appearance: { theme: id } }).then(
+      (result) => {
+        workspace.themeApplyFailed.set(!result.ok);
+      },
+      () => workspace.themeApplyFailed.set(true),
+    );
+  };
   const completionStatus = computed<CompletionStatus | null>(() => {
     if (
       workspace.ghostPanel() !== workspace.focusedPanel() ||
@@ -639,6 +652,7 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
       workspace.blockDetail() !== null ||
       workspace.agentRadarOpen() ||
       workspace.keybarEditorOpen() ||
+      workspace.themeEditorSeed() !== null ||
       covered()
     ) {
       return null;
@@ -799,7 +813,13 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
             <HostsView workspace={workspace} />
           </If>
           <If when={workspace.view() === "settings"}>
-            <SettingsView workspace={workspace} config={config} />
+            <SettingsView
+              workspace={workspace}
+              config={config}
+              onOpenThemeEditor={(seed: ThemeEditorSeed) =>
+                workspace.openThemeEditor(seed)
+              }
+            />
           </If>
           <If when={workspace.keybarEditorOpen()}>
             <KeybarEditor workspace={workspace} config={config} />
@@ -888,6 +908,23 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
           <TunnelRuleForm
             tunnel={current()}
             onClose={() => current().closeRuleForm()}
+          />
+        )}
+      </If>
+      <If when={workspace.themeEditorSeed()}>
+        {(seed) => (
+          <ThemeEditorOverlay
+            workspace={workspace}
+            seed={seed()}
+            onClose={() => workspace.closeThemeEditor()}
+            onSaved={applyThemeChoice}
+            onDeleted={(id) => {
+              if (config().theme === id) {
+                applyThemeChoice("phosphor");
+              } else {
+                workspace.themeApplyFailed.set(false);
+              }
+            }}
           />
         )}
       </If>

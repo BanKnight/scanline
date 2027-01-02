@@ -3,6 +3,7 @@ import {
   appInfo,
   computed,
   effect,
+  horizontalSizeClass,
   keymap,
   locale,
   openUrl,
@@ -60,13 +61,29 @@ import {
 } from "../settings/shortcuts";
 import { Button } from "../ui/Button";
 import { Icon, type IconName } from "../ui/Icon";
+import { IconButton } from "../ui/IconButton";
 import { isMobilePlatform } from "../ui/platform";
 import { Segmented } from "../ui/Segmented";
 import { Select, type SelectOption } from "../ui/Select";
 import { ShortcutInput } from "../ui/ShortcutInput";
 import { Switch } from "../ui/Switch";
 import { TextField } from "../ui/TextField";
-import type { SettingsGroupId, TerminalWorkspace } from "./workspace";
+import {
+  MAX_THEME_FILE_BYTES,
+  parseThemeFile,
+  type ThemeImportError,
+} from "./themeImport";
+import {
+  isCustomThemeId,
+  MAX_CUSTOM_THEMES,
+  type ThemeEditorSeed,
+} from "./themeStorage";
+import { newCustomThemeSeed } from "./ThemeEditor";
+import {
+  CUSTOM_THEME_OWNER,
+  type SettingsGroupId,
+  type TerminalWorkspace,
+} from "./workspace";
 
 /** Prototype `.samp` accent per theme (`--pv`): brand / warning / primary. */
 const THEME_PREVIEW: Record<ThemeAccent, { text: string; bg: string }> = {
@@ -150,6 +167,8 @@ function errorText(cause: unknown): string {
 export interface SettingsViewProps {
   workspace: TerminalWorkspace;
   config: Accessor<AppConfig>;
+  /** Opens the root-mounted theme editor overlay with a create/edit seed. */
+  onOpenThemeEditor: (seed: ThemeEditorSeed) => void;
 }
 
 /**
@@ -173,7 +192,10 @@ export function SettingsView(props: SettingsViewProps) {
   });
   const themeLabel = computed(() => {
     const current = themes().find((theme) => theme.id === config().theme);
-    return current === undefined ? config().theme : themeLabelText(current);
+    if (current !== undefined) return themeLabelText(current);
+    return isCustomThemeId(config().theme)
+      ? t("settings.themeCustomName")
+      : config().theme;
   });
   const scanlinesLabel = computed(() =>
     config().scanlines ? t("settings.on") : t("settings.off"),
@@ -281,6 +303,7 @@ export function SettingsView(props: SettingsViewProps) {
                 const current = workspace.settingsGroup();
                 return current === "" ? "appearance" : current;
               })}
+              onOpenThemeEditor={props.onOpenThemeEditor}
             />
           </Scroll>
         </If>
@@ -354,6 +377,7 @@ export function SettingsView(props: SettingsViewProps) {
               workspace={workspace}
               config={config}
               group={selected}
+              onOpenThemeEditor={props.onOpenThemeEditor}
             />
           </Scroll>
         </View>
@@ -366,6 +390,7 @@ interface SettingsGroupDetailProps {
   workspace: TerminalWorkspace;
   config: Accessor<AppConfig>;
   group: Accessor<SettingsGroupId>;
+  onOpenThemeEditor: (seed: ThemeEditorSeed) => void;
 }
 
 /** One settings group content page (shared by desktop nav and mobile push). */
@@ -412,7 +437,13 @@ function SettingsGroupDetail(props: SettingsGroupDetailProps) {
   return (
     <>
       <If when={props.group() === "appearance"}>
-        <AppearanceGroup config={config} save={save} themes={themes} />
+        <AppearanceGroup
+          workspace={workspace}
+          config={config}
+          save={save}
+          themes={themes}
+          onOpenThemeEditor={props.onOpenThemeEditor}
+        />
       </If>
       <If when={props.group() === "terminal"}>
         <TerminalGroup
@@ -484,10 +515,117 @@ interface GroupProps {
 }
 
 interface AppearanceGroupProps extends GroupProps {
+  workspace: TerminalWorkspace;
   themes: Accessor<ThemeInfo[]>;
+  onOpenThemeEditor: (seed: ThemeEditorSeed) => void;
 }
 
+type ThemeFileError = ThemeImportError | "unreadable";
+
 function AppearanceGroup(props: AppearanceGroupProps) {
+  const workspace = props.workspace;
+  const compact = computed(() => horizontalSizeClass() === "compact");
+  const importError = signal<"" | ThemeFileError>("");
+  const importBusy = signal(false);
+  const editableIds = computed(() => {
+    workspace.pluginRevision();
+    return new Set(workspace.customThemeList().map((record) => record.id));
+  });
+  const errorFor = (code: "" | ThemeFileError): string => {
+    switch (code) {
+      case "empty":
+        return t("settings.themeImportEmpty");
+      case "tooLarge":
+        return t("settings.themeImportTooLarge", {
+          max: String(Math.round(MAX_THEME_FILE_BYTES / 1024)),
+        });
+      case "unsupported":
+        return t("settings.themeImportUnsupported");
+      case "incomplete":
+        return t("settings.themeImportIncomplete");
+      case "invalidColor":
+        return t("settings.themeImportInvalidColor");
+      case "unreadable":
+        return t("settings.themeImportUnreadable");
+      default:
+        return "";
+    }
+  };
+  const importErrorText = computed(() => errorFor(importError()));
+  const importTheme = () => {
+    if (importBusy()) return;
+    importError.set("");
+    importBusy.set(true);
+    void (async () => {
+      try {
+        const picked = await Picker.pickFiles({
+          multiple: false,
+          filters: [
+            {
+              name: t("settings.themeImportFilter"),
+              extensions: [
+                "itermcolors",
+                "xresources",
+                "xrdb",
+                "json",
+                "txt",
+                "theme",
+              ],
+            },
+          ],
+          maxSize: MAX_THEME_FILE_BYTES,
+        });
+        const first = picked[0];
+        if (first === undefined) return;
+        if (first.status !== "read" || first.file === null) {
+          importError.set("tooLarge");
+          return;
+        }
+        let content: string;
+        try {
+          content = await first.file.text();
+        } catch {
+          importError.set("unreadable");
+          return;
+        }
+        const parsed = parseThemeFile(first.name, content);
+        if (!parsed.ok) {
+          importError.set(parsed.error);
+          return;
+        }
+        // Preview the imported palette in the theme editor; it is saved and
+        // applied only after explicit confirmation (design spec §3.2/§6.3).
+        props.onOpenThemeEditor({
+          mode: "import",
+          id: "",
+          label: parsed.theme.label || t("settings.themeCustomName"),
+          accent: "brand",
+          cursorSlot: 2,
+          background: parsed.theme.palette.background,
+          ansi: [...parsed.theme.palette.ansi],
+        });
+      } catch {
+        importError.set("unreadable");
+      } finally {
+        importBusy.set(false);
+      }
+    })();
+  };
+  const editTheme = (id: string) => {
+    const record = workspace
+      .customThemeList()
+      .find((entry) => entry.id === id);
+    if (record === undefined) return;
+    props.onOpenThemeEditor({
+      mode: "edit",
+      id: record.id,
+      label: record.label,
+      accent: record.accent,
+      cursorSlot: record.cursorSlot,
+      background: record.background,
+      ansi: [...record.ansi],
+    });
+  };
   return (
     <>
       <SettingGroup
@@ -496,62 +634,138 @@ function AppearanceGroup(props: AppearanceGroupProps) {
       >
         <Each of={props.themes()} key={(theme) => theme.id}>
           {(theme) => (
-            <BaseButton
-              accessibilityLabel={themeLabelText(theme())}
-              selected={props.config().theme === theme().id}
-              onPress={() =>
-                props.save({ appearance: { theme: theme().id } })
-              }
-              testID={`settings-theme-row-${theme().id}`}
-              class={`min-h-[56px] flex-row items-center gap-3 border-b border-sep-row px-3 py-2 transition-colors duration-[120ms] focus-visible:ring-2 focus-visible:ring-primary motion-reduce:transition-none ${
+            <View
+              class={`flex-row items-center border-b border-sep-row transition-colors duration-[120ms] motion-reduce:transition-none ${
                 props.config().theme === theme().id
                   ? "bg-tint"
-                  : "hover:bg-tint active:bg-fill-search"
+                  : "hover:bg-tint"
               }`}
             >
-              <View class="h-[30px] w-[72px] shrink-0 flex-row items-center gap-1 rounded-[8px] bg-term px-2">
-                <Text
-                  class={`text-(length:--text-caption) font-bold ${THEME_PREVIEW[theme().accent].text}`}
-                >
-                  ❯
-                </Text>
-                <Text class="text-(length:--text-caption) text-term-ink-2">
-                  ls
-                </Text>
-                <View
-                  class={`h-[10px] w-[5px] opacity-70 ${THEME_PREVIEW[theme().accent].bg}`}
-                />
-              </View>
-              <View class="min-w-0 flex-1 flex-col gap-0.5">
-                <Text class="text-(length:--text-caption) font-semibold text-ink-1">
-                  {themeLabelText(theme())}
-                </Text>
-                <Text class="text-(length:--text-micro) text-ink-3">
-                  {themeHintText(theme())}
-                </Text>
-              </View>
-              <If when={props.config().theme === theme().id}>
-                <View class="shrink-0 rounded-(--r-chip) border border-sep bg-elevated px-2 py-0.5">
+              <BaseButton
+                accessibilityLabel={themeLabelText(theme())}
+                selected={props.config().theme === theme().id}
+                onPress={() =>
+                  props.save({ appearance: { theme: theme().id } })
+                }
+                testID={`settings-theme-row-${theme().id}`}
+                class={`min-h-[56px] min-w-0 flex-1 flex-row items-center gap-3 px-3 py-2 transition-colors duration-[120ms] focus-visible:ring-2 focus-visible:ring-primary motion-reduce:transition-none ${
+                  props.config().theme === theme().id
+                    ? "bg-tint"
+                    : "hover:bg-tint active:bg-fill-search"
+                }`}
+              >
+                <View class="h-[30px] w-[72px] shrink-0 flex-row items-center gap-1 rounded-[8px] bg-term px-2">
                   <Text
-                    class="text-(length:--text-micro) text-ink-2"
-                    testID="settings-theme-value"
+                    class={`text-(length:--text-caption) font-bold ${THEME_PREVIEW[theme().accent].text}`}
                   >
+                    ❯
+                  </Text>
+                  <Text class="text-(length:--text-caption) text-term-ink-2">
+                    ls
+                  </Text>
+                  <View
+                    class={`h-[10px] w-[5px] opacity-70 ${THEME_PREVIEW[theme().accent].bg}`}
+                  />
+                </View>
+                <View class="min-w-0 flex-1 flex-col gap-0.5">
+                  <Text class="text-(length:--text-caption) font-semibold text-ink-1">
                     {themeLabelText(theme())}
                   </Text>
+                  <Text class="text-(length:--text-micro) text-ink-3">
+                    {themeHintText(theme())}
+                  </Text>
+                </View>
+                <If when={props.config().theme === theme().id}>
+                  <View class="shrink-0 rounded-(--r-chip) border border-sep bg-elevated px-2 py-0.5">
+                    <Text
+                      class="text-(length:--text-micro) text-ink-2"
+                      testID="settings-theme-value"
+                    >
+                      {themeLabelText(theme())}
+                    </Text>
+                  </View>
+                </If>
+              </BaseButton>
+              <If
+                when={
+                  isCustomThemeId(theme().id) && editableIds().has(theme().id)
+                }
+              >
+                <View class="shrink-0 pr-2">
+                  <IconButton
+                    icon="sliders"
+                    label={t("settings.themeEditNamed", {
+                      name: themeLabelText(theme()),
+                    })}
+                    size="sm"
+                    variant="ghost"
+                    onPress={() => editTheme(theme().id)}
+                    testID={`settings-theme-edit-${theme().id}`}
+                  />
                 </View>
               </If>
-            </BaseButton>
+            </View>
           )}
         </Each>
         <SettingButtonRow
+          label={t("settings.themeCreate")}
+          hint={t("settings.themeCreateHint")}
+          icon="plus"
+          touch={compact()}
+          onPress={() =>
+            props.onOpenThemeEditor(
+              newCustomThemeSeed(workspace, props.config().theme),
+            )
+          }
+          testID="settings-theme-create"
+        />
+        <SettingButtonRow
           label={t("settings.themeImport")}
           hint={t("settings.themeImportHint")}
-          icon="palette"
-          disabled
+          icon="import"
+          touch={compact()}
+          disabled={importBusy()}
+          onPress={importTheme}
           testID="settings-theme-import"
           last
         />
       </SettingGroup>
+      <If when={importError() !== ""}>
+        <View
+          role="alert"
+          accessibilityLiveRegion="polite"
+          class="rounded-(--r-input) border border-danger/35 bg-danger/10 px-3.5 py-2.5"
+          testID="settings-theme-import-error"
+        >
+          <Text class="text-(length:--text-footnote) text-ink-1">
+            {importErrorText()}
+          </Text>
+        </View>
+      </If>
+      <If when={workspace.themeStorageFailed()}>
+        <View
+          role="status"
+          accessibilityLiveRegion="polite"
+          class="rounded-(--r-input) border border-warning/35 bg-warning/10 px-3.5 py-2.5"
+          testID="settings-theme-storage-warning"
+        >
+          <Text class="text-(length:--text-footnote) text-warning-text">
+            {t("settings.themeStorageFailed")}
+          </Text>
+        </View>
+      </If>
+      <If when={workspace.themeApplyFailed()}>
+        <View
+          role="alert"
+          accessibilityLiveRegion="polite"
+          class="rounded-(--r-input) border border-warning/35 bg-warning/10 px-3.5 py-2.5"
+          testID="settings-theme-apply-warning"
+        >
+          <Text class="text-(length:--text-footnote) text-warning-text">
+            {t("settings.themeApplyFailed")}
+          </Text>
+        </View>
+      </If>
       <SettingGroup
         title={t("settings.interfaceAppearance")}
         testID="settings-appearance-interface"
@@ -1704,6 +1918,7 @@ function PluginGroup(props: { workspace: TerminalWorkspace; mobile: boolean }) {
       diagnostics: entry.contributions.diagnostics,
     }));
     for (const owner of snapshot.owners) {
+      if (owner.id === CUSTOM_THEME_OWNER) continue;
       if (seen.has(owner.id)) continue;
       rows.push({
         id: owner.id,
@@ -2724,6 +2939,7 @@ interface SettingButtonRowProps {
   icon?: IconName;
   mono?: boolean;
   disabled?: boolean;
+  touch?: boolean;
   chevron?: boolean;
   last?: boolean;
   accessibilityLabel?: string;
@@ -2738,7 +2954,7 @@ function SettingButtonRow(props: SettingButtonRowProps) {
       disabled={props.disabled}
       onPress={() => props.onPress?.()}
       testID={props.testID}
-      class={`min-h-[42px] flex-row items-center gap-3 px-3 py-2 text-left transition-colors duration-[120ms] focus-visible:ring-2 focus-visible:ring-primary motion-reduce:transition-none disabled:opacity-40 ${
+      class={`${props.touch ? "min-h-[44px]" : "min-h-[42px]"} flex-row items-center gap-3 px-3 py-2 text-left transition-colors duration-[120ms] focus-visible:ring-2 focus-visible:ring-primary motion-reduce:transition-none disabled:opacity-40 ${
         props.disabled ? "" : "hover:bg-tint active:bg-fill-search"
       } ${props.last ? "" : "border-b border-sep-row"}`}
     >

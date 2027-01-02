@@ -695,9 +695,11 @@ test("diagnostics are bounded and sanitized; snapshot reflects active state", ()
 test("workspace owns a plugin host with the trusted core owner and disposes it", () => {
   const workspace = new TerminalWorkspace({
     trustPersistence: { read: () => null, write: async () => null },
+    themePersistence: null,
   });
   expect(workspace.plugins.kernel.owners()).toEqual([
     { id: "core", trusted: true },
+    { id: "scanline.themes", trusted: false },
   ]);
   // First-party Ctrl+K commands are contributed by core through the public API.
   const coreCommands = workspace.plugins.kernel
