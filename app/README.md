@@ -395,6 +395,18 @@ nsh test --target web .visual/WebCapture.test.tsx --browser /path/to/chrome-head
   以合成 OSC 133 标记驱动的 UI 测试通过 `terminal/testSupport.ts` 的 `open()` 以
   `ShellIntegration.writeBashRc: () => null` stand-in 保持无 rc 的 shell 行为，真实集成由
   `Blocks.test.tsx` 的 `BlocksFixture`（私有 0700 随机 HOME + 数组形式 `PROMPT_COMMAND`）覆盖。
+- **数据目录隔离回归（Nex 建议 6）**：`terminal/DataIsolationFixture.tsx` 用真实默认持久化写入
+  `scanline.toml`（配置与插件设置）、原生 vault/trust/shell integration、NSH Storage 主题/历史，
+  并读取 `Extensions.list()`；夹具带硬门槛，仅当 `process.dataDir` 为全新（初始为空）、仅属主
+  可读写的 `nsh-headless-<pid>-<n>` 临时目录时才执行写入，否则只报告 `skipped`，不会在桌面或
+  `nsh run` 宿主触碰真实应用数据目录。`terminal/DataIsolation.test.tsx` 2 项断言无 `dataDir`
+  的主机（`configFilePath()`/默认主题/历史为空，原生 vault/trust/shell 与配置/插件设置写入失败
+  或返回 `null`、不回退真实 HOME/用户目录）与 headless app 全部路径/内容位于独立
+  `process.dataDir` 下、两个 app 实例 dataDir 与 NSH Storage 互不共享；真实 `~/.ssh` 只由生产
+  原生扫描读取，测试与 demo 夹具注入确定性 `SshSource`/`AgentKeySource`。Rust `vault.rs` 另补
+  `missing_scan_roots_return_empty_without_creating_directories` 与
+  `ssh_and_other_source_scans_leave_user_files_untouched`，快照含类型/权限/mtime/链接目标与根目录，
+  逐来源验证可扫描且既有 `~/.ssh`/PuTTY/MobaXterm/SecureCRT 文件只读不被改写。
 
 ## 命令块抽屉与操作（M2 特性 13）
 

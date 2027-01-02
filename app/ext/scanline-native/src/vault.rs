@@ -918,6 +918,158 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
+    type SnapshotEntry = (
+        String,
+        &'static str,
+        u32,
+        Option<std::time::SystemTime>,
+        Vec<u8>,
+    );
+
+    fn entry_mode(meta: &fs::Metadata) -> u32 {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            meta.permissions().mode()
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = meta;
+            0
+        }
+    }
+
+    fn snapshot(dir: &Path) -> Vec<SnapshotEntry> {
+        fn walk(base: &Path, root: &Path, out: &mut Vec<SnapshotEntry>) {
+            let rel = if root == base {
+                ".".to_string()
+            } else {
+                root.strip_prefix(base)
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned()
+            };
+            let meta = fs::symlink_metadata(root).unwrap();
+            let (kind, content) = if meta.file_type().is_symlink() {
+                (
+                    "symlink",
+                    fs::read_link(root)
+                        .unwrap()
+                        .to_string_lossy()
+                        .as_bytes()
+                        .to_vec(),
+                )
+            } else if meta.is_dir() {
+                ("dir", Vec::new())
+            } else if meta.is_file() {
+                ("file", fs::read(root).unwrap())
+            } else {
+                ("other", Vec::new())
+            };
+            out.push((
+                rel,
+                kind,
+                entry_mode(&meta),
+                meta.modified().ok(),
+                content,
+            ));
+            if meta.is_dir() {
+                let mut entries: Vec<_> = fs::read_dir(root)
+                    .unwrap()
+                    .map(|entry| entry.unwrap().path())
+                    .collect();
+                entries.sort();
+                for path in entries {
+                    walk(base, &path, out);
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(dir, dir, &mut out);
+        out
+    }
+
+    #[test]
+    fn missing_scan_roots_return_empty_without_creating_directories() {
+        let root = temp_root("scan-missing");
+        let absent_home = root.join("absent-home");
+        let absent_ssh = absent_home.join(".ssh");
+        let scan = scan_ssh_in(&absent_ssh).unwrap();
+        assert!(scan.contains("\"supported\":true"));
+        assert!(scan.contains("\"available\":false"));
+        assert_eq!(read_ssh_key_in(&absent_ssh, "id_ed25519").unwrap(), None);
+        let absent_appdata = root.join("absent-appdata");
+        let other = scan_other_sources_at(&absent_home, Some(&absent_appdata));
+        assert!(other.contains("\"available\":false"));
+        assert!(!other.contains("\"config\":\""));
+        assert!(!absent_home.exists());
+        assert!(!absent_ssh.exists());
+        assert!(!absent_appdata.exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn ssh_and_other_source_scans_leave_user_files_untouched() {
+        let root = temp_root("scan-read-only");
+        let ssh = root.join(".ssh");
+        fs::create_dir_all(&ssh).unwrap();
+        fs::write(
+            ssh.join("config"),
+            "Host web\n  HostName 203.0.113.10\n  User deploy\n",
+        )
+        .unwrap();
+        fs::write(ssh.join("known_hosts"), "203.0.113.10 ssh-ed25519 AAAA\n").unwrap();
+        let key_text = concat!(
+            "-----BEGIN ",
+            "OPENSSH PRIVATE KEY-----\nabc\n",
+            "-----END ",
+            "OPENSSH PRIVATE KEY-----\n"
+        );
+        fs::write(ssh.join("id_ed25519"), key_text).unwrap();
+        let putty = root.join(".putty").join("sessions");
+        fs::create_dir_all(&putty).unwrap();
+        fs::write(
+            putty.join("web-prod.ini"),
+            "HostName=203.0.113.20\nProtocol=ssh\n",
+        )
+        .unwrap();
+        let moba = root.join(".mobaxterm");
+        fs::create_dir_all(&moba).unwrap();
+        fs::write(
+            moba.join("MobaXterm.ini"),
+            "[Bookmarks]\nprod-db = #109#0%198.51.100.30%22%ops%-1\n",
+        )
+        .unwrap();
+        let crt = root.join(".securecrt").join("Sessions");
+        fs::create_dir_all(&crt).unwrap();
+        fs::write(
+            crt.join("bastion.ini"),
+            "Hostname=192.0.2.55\nProtocol=SSH2\n",
+        )
+        .unwrap();
+
+        let before = snapshot(&root);
+        let scan = scan_ssh_in(&ssh).unwrap();
+        assert!(scan.contains("\"available\":true"));
+        assert_eq!(
+            read_ssh_key_in(&ssh, "id_ed25519").unwrap().as_deref(),
+            Some(key_text)
+        );
+        let other = scan_other_sources_at(&root, None);
+        for needle in [
+            "\"id\":\"putty\",\"supported\":true,\"available\":true",
+            "203.0.113.20",
+            "\"id\":\"mobaxterm\",\"supported\":true,\"available\":true",
+            "prod-db",
+            "\"id\":\"securecrt\",\"supported\":true,\"available\":true",
+            "bastion",
+        ] {
+            assert!(other.contains(needle), "missing {needle:?} in {other}");
+        }
+        assert_eq!(snapshot(&root), before);
+        let _ = fs::remove_dir_all(&root);
+    }
+
     #[test]
     fn generates_openssh_rsa4096() {
         let out = generate_rsa4096_sync().unwrap();
