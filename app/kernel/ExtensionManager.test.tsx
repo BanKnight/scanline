@@ -289,6 +289,18 @@ test("extension modules receive an owner-bound api facade", async () => {
   expect(codeOf(() => bound.transports.status("ext-b"))).toBe(
     "ERR_KERNEL_DENIED",
   );
+  expect(
+    codeOf(() =>
+      bound.transports.requestRule("ext-b", "h1", {
+        name: "web-local",
+        kind: "local",
+        bindHost: "localhost",
+        bindPort: "8080",
+        targetHost: "web",
+        targetPort: "80",
+      }),
+    ),
+  ).toBe("ERR_KERNEL_DENIED");
   expect(codeOf(() => bound.ai.status("ext-b"))).toBe("ERR_KERNEL_DENIED");
   expect(codeOf(() => bound.plugins.list("ext-b"))).toBe("ERR_KERNEL_DENIED");
   expect(codeOf(() => manager.host.apiFor("../bad"))).toBe("ERR_KERNEL_INVALID");

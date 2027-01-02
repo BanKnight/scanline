@@ -6,6 +6,7 @@ import {
   View,
 } from "nsh";
 import { t } from "nsh/i18n";
+import { hostErrorKey } from "./errors";
 
 import {
   identityReferences,
@@ -18,7 +19,6 @@ import { Segmented } from "../ui/Segmented";
 import { Select } from "../ui/Select";
 import { TextField } from "../ui/TextField";
 import {
-  hostErrorKey,
   HostsCard,
   HostsPushHeader,
   HostsSectionLabel,

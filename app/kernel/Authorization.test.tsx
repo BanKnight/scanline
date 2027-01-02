@@ -266,3 +266,49 @@ test("host exposes authorization checks, audits decisions and clears grants on l
   expect(host3.authorization.policiesList()).toEqual([]);
   expect(host3.authorization.audit()).toEqual([]);
 });
+
+test("evaluate checks policy without auditing and hasOwner reports loaded owners", () => {
+  let loaded = true;
+  const kernel = new AuthorizationKernel({
+    ownerExists: (owner) => loaded && owner === "core",
+  });
+  kernel.allow("core", "transports.write", "host:h1");
+  expect(kernel.audit().length).toBe(0);
+  expect(kernel.evaluate("core", "transports.write", "host:h1")).toEqual({
+    allowed: true,
+    decision: "allow",
+    reason: "policy-allow",
+  });
+  expect(kernel.evaluate("core", "transports.write", "host:h2")).toEqual({
+    allowed: false,
+    decision: "deny",
+    reason: "default-deny",
+  });
+  expect(kernel.evaluate("ext-a", "blocks.read")).toEqual({
+    allowed: false,
+    decision: "deny",
+    reason: "unknown-owner",
+  });
+  expect(kernel.evaluate("../bad", "blocks.read").reason).toBe("invalid");
+  expect(kernel.evaluate("core", "not a capability").reason).toBe("invalid");
+  expect(kernel.evaluate("core", "blocks.read", "bad\u0000res").reason).toBe(
+    "invalid",
+  );
+  // evaluate never adds rows to the authorization audit ring.
+  expect(kernel.audit()).toEqual([]);
+
+  kernel.deny("core", "transports.write");
+  expect(kernel.evaluate("core", "transports.write", "host:h1").reason).toBe(
+    "policy-deny",
+  );
+  expect(kernel.audit()).toEqual([]);
+
+  expect(kernel.hasOwner("core")).toBe(true);
+  expect(kernel.hasOwner("ext-a")).toBe(false);
+  expect(kernel.hasOwner("../bad")).toBe(false);
+  loaded = false;
+  expect(kernel.hasOwner("core")).toBe(false);
+  expect(kernel.evaluate("core", "transports.write", "host:h1").reason).toBe(
+    "unknown-owner",
+  );
+});

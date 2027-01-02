@@ -83,9 +83,20 @@ import { historyCompletion, type InputUpdate } from "./inputLine";
 import {
   VaultController,
   type VaultPersistence,
+  type VaultTunnelRuleResult,
 } from "../vault/store";
-import type { AuthMethod, HostProtocol, HostService } from "../vault/model";
-import { HOST_SERVICES, hostServiceLabels } from "../vault/model";
+import type {
+  AuthMethod,
+  HostProtocol,
+  HostService,
+  TunnelRuleKind,
+  VaultErrorCode,
+} from "../vault/model";
+import {
+  HOST_SERVICES,
+  hostServiceLabels,
+  validateTunnelRuleDraft,
+} from "../vault/model";
 import {
   canConnectNative,
   createNativeHostConnector,
@@ -125,7 +136,7 @@ import {
 } from "./search";
 import { TerminalSession } from "./session";
 import { SftpSession, type SftpHostInfo, type SftpLocalFs } from "./sftp";
-import { TunnelSession, type TunnelHostInfo } from "./tunnel";
+import { isWildcardHost, TunnelSession, type TunnelHostInfo } from "./tunnel";
 import { PluginHost } from "../kernel/hostApi";
 import type { ThemeInfo } from "../kernel/registry";
 import { ExtensionControl } from "../kernel/extensionControl";
@@ -150,6 +161,8 @@ import type {
   HostSessionCloseRequest,
   HostSessionSummary,
   HostTerminalStatus,
+  HostTransportRuleOutcome,
+  HostTransportRuleRequest,
   HostTransportStatus,
   HostTrustRuleOutcome,
   HostTrustRuleRemovalRequest,
@@ -354,6 +367,55 @@ export interface SessionCloseRequest {
   requestedAt: number;
   /** Set when approving failed (e.g. panel closed meanwhile); overlay stays open. */
   error?: "unavailable";
+}
+
+/** Error shown on the tunnel rule request overlay. */
+export type TransportRuleError =
+  | VaultErrorCode
+  | "unavailable"
+  | "unavailableStore"
+  | "revoked"
+  | "hostChanged";
+
+/** One open tunnel tab affected by a global-library rule request. */
+export interface TransportRuleAffectedHost {
+  hostId: string;
+  /** Sanitized host name (falls back to the address). */
+  label: string;
+  connected: boolean;
+}
+
+/** Pending extension request to save one tunnel rule after confirmation. */
+export interface TransportRuleRequest {
+  /** Target host id; empty string = the global tunnel rule library. */
+  hostId: string;
+  scope: "host" | "global";
+  /** Declared owner id used to re-check authorization at approval time. */
+  owner: string;
+  /** Authorization resource: `scope:global` or `host:<hostId>`. */
+  resource: string;
+  /** Sanitized host name or the localized global library label. */
+  hostLabel: string;
+  /** Open tunnel tabs that would adopt a global-library rule. */
+  affectedHosts: TransportRuleAffectedHost[];
+  name: string;
+  kind: TunnelRuleKind;
+  bindHost: string;
+  bindPort: string;
+  targetHost: string;
+  targetPort: string;
+  wildcard: boolean;
+  dynamic: boolean;
+  actor: string;
+  task: string;
+  taskTruncated: boolean;
+  requestedAt: number;
+  /** True while the approved vault write is in flight. */
+  saving?: boolean;
+  /** Set when approving failed (host/rule conflict or vault write); overlay stays open. */
+  error?: TransportRuleError;
+  /** True when approving again can succeed (storage/vault/host-change errors). */
+  retryable?: boolean;
 }
 
 /** Pending extension request to delete one finished block after confirmation. */
@@ -623,6 +685,7 @@ export class TerminalWorkspace {
   readonly sessionCloseRequest = signal<SessionCloseRequest | null>(null);
   readonly blockDeleteRequest = signal<BlockDeleteRequest | null>(null);
   readonly aiExplainRequest = signal<AiExplainRequest | null>(null);
+  readonly transportRuleRequest = signal<TransportRuleRequest | null>(null);
   /** Pending first-connection / changed host-key prompt; null when none. */
   readonly hostKeyRequest = signal<HostKeyRequest | null>(null);
   /** Pending password/passphrase prompt for a host connection; null when none. */
@@ -802,6 +865,11 @@ export class TerminalWorkspace {
    */
   private aiCall: AbortController | null = null;
   private aiExplainPhase: "idle" | "pending" = "idle";
+  /** Bumped whenever the pending tunnel rule request is cleared so an
+   * in-flight approved save never writes UI state back after dismissal or
+   * dispose. A save that already persisted a rule always records its
+   * approval audit, even when disposed (a written rule must stay audited). */
+  private transportRuleSeq = 0;
 
   constructor(options: TerminalWorkspaceOptions = {}) {
     this.pluginSettingSave =
@@ -828,6 +896,7 @@ export class TerminalWorkspace {
       requestBlockRerun: (request) => this.hostRequestBlockRerun(request),
       requestBlockDelete: (request) => this.hostRequestBlockDelete(request),
       requestAiExplain: (request) => this.hostRequestAiExplain(request),
+      requestTransportRule: (request) => this.hostRequestTransportRule(request),
       requestTrustRule: (request) => this.hostRequestTrustRule(request),
       requestTrustRuleRemoval: (request) =>
         this.hostRequestTrustRuleRemoval(request),
@@ -850,6 +919,7 @@ export class TerminalWorkspace {
       loader: this.nshExtensions,
       onChange: () => {
         if (!this.disposed) {
+          this.clearTransportRuleForRemovedOwner();
           this.pluginRevision.update((revision) => revision + 1);
         }
       },
@@ -857,7 +927,10 @@ export class TerminalWorkspace {
     this.unsubscribePluginUi = this.plugins.kernel.subscribe(() => {
       this.hydratePluginSettings();
       this.refreshPluginStatus();
-      if (!this.disposed) this.pluginRevision.update((revision) => revision + 1);
+      if (!this.disposed) {
+        this.clearTransportRuleForRemovedOwner();
+        this.pluginRevision.update((revision) => revision + 1);
+      }
     });
     this.unsubscribePluginSettings = this.plugins.kernel.onSettingChange(
       (change) => {
@@ -1449,6 +1522,11 @@ export class TerminalWorkspace {
       this.dismissAiExplain();
       return true;
     }
+    if (this.transportRuleRequest() !== null) {
+      // Android back on a tunnel rule request denies it (never saves the rule).
+      this.dismissTransportRule();
+      return true;
+    }
     if (this.hasGlobalApproval()) {
       // Android back on a pending approval denies it (never executes).
       this.dismissApproval();
@@ -2000,6 +2078,7 @@ export class TerminalWorkspace {
       this.sessionCloseRequest() !== null ||
       this.blockDeleteRequest() !== null ||
       this.aiExplainRequest() !== null ||
+      this.transportRuleRequest() !== null ||
       this.hostKeyRequest() !== null ||
       this.hostCredentialRequest() !== null
     );
@@ -4024,6 +4103,266 @@ export class TerminalWorkspace {
     if (this.aiExplainRequest() !== null) this.aiExplainRequest.set(null);
   }
 
+  /**
+   * Records the user's choice for a pending extension tunnel rule request.
+   * Approval re-checks that the owner is still loaded and still authorized
+   * for `transports.write` on the request resource, that the vault is usable,
+   * that the target host still exists with an unchanged label, and that the
+   * draft has no rule conflict. It then saves the rule through the vault
+   * (updating a connected tunnel tab for the host when one is open, which
+   * starts the forward) and records an `approval` audit entry with the new
+   * rule id. A rule that reached the vault is always audited, even when the
+   * workspace was disposed while the write was in flight. Retryable failures
+   * (storage, unavailable vault, renamed host) keep the overlay open and let
+   * the user approve again; permanent failures keep it open until Deny.
+   * Deny / Esc / back record `deny`. While the approved save is in flight,
+   * decisions are ignored. Tunnel rules are never allowlisted.
+   */
+  resolveTransportRule(decision: "allow" | "deny"): boolean {
+    const request = this.transportRuleRequest();
+    if (request === null) return false;
+    if (this.disposed) {
+      this.clearTransportRule();
+      return false;
+    }
+    if (request.saving === true) return false;
+    const now = Date.now();
+    const detail =
+      request.task.length > 0 ? request.task : request.hostLabel;
+    const auditCommand = this.transportRuleAuditCommand(request);
+    const auditScope = {
+      scope: request.scope,
+      ...(request.hostId === "" ? {} : { hostId: request.hostId }),
+      ruleName: request.name,
+    };
+    if (decision === "deny") {
+      this.clearTransportRule();
+      this.recordAudit({
+        kind: "deny",
+        blockId: null,
+        command: auditCommand,
+        decision: "deny",
+        source: "plugin",
+        actor: request.actor,
+        detail,
+        ...auditScope,
+        at: now,
+      });
+      this.scheduleRefocus(this.focusedPanel());
+      return true;
+    }
+    const fail = (
+      error: TransportRuleError,
+      retryable: boolean,
+      patch: Partial<TransportRuleRequest> = {},
+    ): false => {
+      this.transportRuleRequest.set({
+        ...request,
+        ...patch,
+        error,
+        retryable,
+        saving: false,
+      });
+      return false;
+    };
+    // Approval-time re-check (TOCTOU): the extension may have been disabled,
+    // removed or lost its policy while the overlay was open.
+    if (
+      !this.plugins.kernel.hasOwner(request.owner) ||
+      !this.plugins.authorization.evaluate(
+        request.owner,
+        "transports.write",
+        request.resource,
+      ).allowed
+    ) {
+      return fail("revoked", false);
+    }
+    const data = this.vault.data();
+    if (!this.vault.ready() || this.vault.loadError().length > 0) {
+      return fail("unavailableStore", true);
+    }
+    if (request.scope === "host") {
+      const host = data.hosts.find((item) => item.id === request.hostId);
+      if (
+        host === undefined ||
+        host.protocol !== "ssh" ||
+        !hostServiceLabels(host.services).includes("tunnel")
+      ) {
+        return fail("unavailable", false);
+      }
+      const hostLabel =
+        sanitizeInlineText(host.name).trim() ||
+        sanitizeInlineText(host.address).trim();
+      if (hostLabel !== request.hostLabel) {
+        // The target host was renamed while the overlay was open; show the
+        // new label and ask the user to confirm again.
+        return fail("hostChanged", true, { hostLabel });
+      }
+    }
+    const draft = {
+      name: request.name,
+      kind: request.kind,
+      bindHost: request.bindHost,
+      bindPort: request.bindPort,
+      targetHost: request.targetHost,
+      targetPort: request.targetPort,
+      paused: false,
+    };
+    const validated = validateTunnelRuleDraft(draft, data.tunnelRules, {
+      hostId: request.hostId,
+    });
+    if (!validated.ok) {
+      return fail(validated.error, false);
+    }
+    const saving: TransportRuleRequest = {
+      ...request,
+      saving: true,
+      error: undefined,
+      retryable: undefined,
+    };
+    this.transportRuleRequest.set(saving);
+    this.transportRuleSeq += 1;
+    const seq = this.transportRuleSeq;
+    const tunnel = this.tunnelForRuleScope(request);
+    let save: Promise<VaultTunnelRuleResult>;
+    try {
+      save = tunnel !== null
+        ? tunnel.saveRule(null, request.scope, validated.value)
+        : this.vault.saveTunnelRule(null, request.hostId, validated.value);
+    } catch {
+      this.transportRuleRequest.set({
+        ...saving,
+        saving: false,
+        error: "storage",
+        retryable: true,
+      });
+      return false;
+    }
+    const onFailure = () => {
+      if (this.disposed || seq !== this.transportRuleSeq) return;
+      if (this.transportRuleRequest() !== saving) return;
+      this.transportRuleRequest.set({
+        ...saving,
+        saving: false,
+        error: "storage",
+        retryable: true,
+      });
+    };
+    void save.then((result) => {
+      if (!result.ok) {
+        onFailure();
+        return;
+      }
+      // A rule that reached the vault must stay audited even if the pending
+      // request was dismissed or the workspace disposed mid-write.
+      this.recordAudit({
+        kind: "approval",
+        blockId: null,
+        command: auditCommand,
+        decision: "allow",
+        source: "plugin",
+        actor: request.actor,
+        ruleId: result.rule.id,
+        detail,
+        ...auditScope,
+        at: now,
+      });
+      if (this.disposed) {
+        this.flushTrust();
+        return;
+      }
+      if (seq !== this.transportRuleSeq) return;
+      if (this.transportRuleRequest() !== saving) return;
+      this.clearTransportRule();
+      this.scheduleRefocus(this.focusedPanel());
+    }, onFailure);
+    return true;
+  }
+
+  /** Esc / back / dismiss of the tunnel rule overlay counts as a deny. */
+  dismissTransportRule() {
+    this.resolveTransportRule("deny");
+  }
+
+  /** Drops a pending tunnel rule request without auditing (approval / dispose). */
+  private clearTransportRule() {
+    this.transportRuleSeq += 1;
+    if (this.transportRuleRequest() !== null) {
+      this.transportRuleRequest.set(null);
+    }
+  }
+
+  /**
+   * Drops a pending tunnel rule request when its declared owner is no longer
+   * loaded (extension disabled, removed, blocked by safe mode or removed
+   * from the profile). The request cannot be attributed to a live owner and
+   * approval would be refused as `revoked`, so the overlay closes silently;
+   * no approval is recorded and no rule is written.
+   */
+  private clearTransportRuleForRemovedOwner() {
+    if (this.disposed) return;
+    const request = this.transportRuleRequest();
+    if (request === null || request.saving === true) return;
+    if (!this.plugins.kernel.hasOwner(request.owner)) {
+      this.clearTransportRule();
+    }
+  }
+
+  private transportRuleAuditCommand(request: TransportRuleRequest): string {
+    // Language-independent and matching the overlay preview: an empty listen
+    // host binds loopback (the native side maps empty/remote bind hosts to
+    // 127.0.0.1), remote auto ports print `auto`, dynamic targets print
+    // `dynamic`. Scope/host/rule name live in structured audit fields.
+    const bindHost = request.bindHost.length > 0
+      ? request.bindHost
+      : "127.0.0.1";
+    const bindPort = request.kind === "remote" &&
+        (request.bindPort === "0" || request.bindPort.length === 0)
+      ? "auto"
+      : request.bindPort;
+    const target = request.dynamic
+      ? "dynamic"
+      : `${request.targetHost}:${request.targetPort}`;
+    return clipAuditCommand(
+      `${request.kind} ${bindHost}:${bindPort} → ${target}`,
+    );
+  }
+
+  /**
+   * Tunnel tab that should adopt a newly approved rule (null when none).
+   * Connected tabs win: a disconnected active tab stays visible but cannot
+   * start forwards, so a connected tab for the same host (or any connected
+   * tab for a global rule) adopts the rule instead; a disconnected tab is
+   * still updated as a fallback.
+   */
+  private tunnelForRuleScope(request: TransportRuleRequest): TunnelSession | null {
+    const active = this.activeTunnel();
+    if (request.scope === "host") {
+      if (
+        active !== null &&
+        active.hostId === request.hostId &&
+        active.status() === "connected"
+      ) {
+        return active;
+      }
+      let fallback: TunnelSession | null =
+        active !== null && active.hostId === request.hostId ? active : null;
+      for (const tunnel of this.tunnels.values()) {
+        if (tunnel.hostId !== request.hostId) continue;
+        if (tunnel.status() === "connected") return tunnel;
+        fallback ??= tunnel;
+      }
+      return fallback;
+    }
+    if (active !== null && active.status() === "connected") return active;
+    let fallback: TunnelSession | null = active;
+    for (const tunnel of this.tunnels.values()) {
+      if (tunnel.status() === "connected") return tunnel;
+      fallback ??= tunnel;
+    }
+    return fallback;
+  }
+
   private sendApproved(
     panelId: string,
     session: TerminalSession,
@@ -4216,6 +4555,7 @@ export class TerminalWorkspace {
     if (this.sessionCloseRequest() !== null) this.sessionCloseRequest.set(null);
     if (this.blockDeleteRequest() !== null) this.blockDeleteRequest.set(null);
     this.clearAiExplain();
+    this.clearTransportRule();
     const request = this.approvalRequest();
     if (request === null) return;
     this.approvalRequest.set(null);
@@ -4425,6 +4765,7 @@ export class TerminalWorkspace {
       this.sessionCloseRequest() !== null ||
       this.blockDeleteRequest() !== null ||
       this.aiExplainRequest() !== null ||
+      this.transportRuleRequest() !== null ||
       this.approvalRequest() !== null ||
       this.pasteConfirmPanel() !== "" ||
       this.searchPanel() !== "" ||
@@ -5395,6 +5736,91 @@ export class TerminalWorkspace {
       requestedAt: Date.now(),
       provider: aiProviderName(resolved.provider),
       local: isLocalAiConfig(ai),
+    });
+    return "pending";
+  }
+
+  /**
+   * Opens the confirmation overlay for an extension-originated tunnel rule
+   * request. The extension only gets `pending`/`refused`; the rule is saved
+   * to the vault exclusively by `resolveTransportRule` after the user
+   * approves. Busy overlays, an unready/failed vault, a missing or
+   * non-SSH/non-tunnel host (host scope) and invalid or conflicting drafts
+   * are refused. Global-library rules are accepted even without an open
+   * tunnel tab (they are saved to the vault only).
+   */
+  private hostRequestTransportRule(
+    request: HostTransportRuleRequest,
+  ): HostTransportRuleOutcome {
+    if (this.disposed || this.transientHostOverlayOpen()) return "refused";
+    if (!this.vault.ready() || this.vault.loadError().length > 0) {
+      return "refused";
+    }
+    const data = this.vault.data();
+    const hostId = request.hostId;
+    let hostLabel: string;
+    if (hostId === "") {
+      hostLabel = t("tunnel.scopeGlobal");
+    } else {
+      const host = data.hosts.find((item) => item.id === hostId);
+      if (
+        host === undefined ||
+        host.protocol !== "ssh" ||
+        !hostServiceLabels(host.services).includes("tunnel")
+      ) {
+        return "refused";
+      }
+      hostLabel =
+        sanitizeInlineText(host.name).trim() ||
+        sanitizeInlineText(host.address).trim();
+    }
+    const validated = validateTunnelRuleDraft(request.draft, data.tunnelRules, {
+      hostId,
+    });
+    if (!validated.ok) return "refused";
+    const value = validated.value;
+    // A global-library rule is adopted by open tunnel tabs immediately on
+    // approval, so the overlay lists every open tunnel host with its live
+    // connection state; host-scoped rules only affect their own host.
+    const affectedHosts: TransportRuleAffectedHost[] = [];
+    if (hostId === "") {
+      const seen = new Map<string, TransportRuleAffectedHost>();
+      for (const tunnel of this.tunnels.values()) {
+        const label =
+          sanitizeInlineText(tunnel.host.name).trim() ||
+          sanitizeInlineText(tunnel.host.address).trim();
+        const existing = seen.get(tunnel.hostId);
+        const connected = tunnel.status() === "connected";
+        if (existing === undefined) {
+          const entry = { hostId: tunnel.hostId, label, connected };
+          seen.set(tunnel.hostId, entry);
+          affectedHosts.push(entry);
+        } else if (connected) {
+          existing.connected = true;
+        }
+      }
+    }
+    if (this.agentRadarOpen()) this.agentRadarOpen.set(false);
+    this.resetGhost();
+    this.transportRuleRequest.set({
+      hostId,
+      scope: hostId === "" ? "global" : "host",
+      owner: request.owner,
+      resource: hostId === "" ? "scope:global" : `host:${hostId}`,
+      hostLabel,
+      affectedHosts,
+      name: value.name,
+      kind: value.kind,
+      bindHost: value.bindHost,
+      bindPort: String(value.bindPort),
+      targetHost: value.targetHost,
+      targetPort: String(value.targetPort),
+      wildcard: isWildcardHost(value.bindHost),
+      dynamic: value.kind === "dynamic",
+      actor: pluginActor(request.owner),
+      task: request.task,
+      taskTruncated: request.taskTruncated,
+      requestedAt: Date.now(),
     });
     return "pending";
   }

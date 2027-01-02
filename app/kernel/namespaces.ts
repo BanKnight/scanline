@@ -15,6 +15,10 @@ import {
 } from "./authorization";
 import { KernelError } from "./registry";
 import {
+  MAX_TUNNEL_HOST_CHARS,
+  validCanonicalTunnelHost,
+} from "./tunnelHost";
+import {
   clipTextEnd,
   CONTROL_OR_INVISIBLE_BODY_SOURCE,
   hasControlOrInvisible,
@@ -45,6 +49,8 @@ export const NAMESPACE_LIMITS = {
   plugins: 32,
   modelChars: 128,
   platformChars: 32,
+  transportNameChars: 64,
+  transportHostChars: MAX_TUNNEL_HOST_CHARS,
   aiTimeoutMin: 1_000,
   aiTimeoutMax: 120_000,
   aiTimeoutDefault: 20_000,
@@ -90,6 +96,10 @@ export interface HostAuditEvent {
   actor?: string;
   ruleId?: string;
   rulePattern?: string;
+  /** Tunnel rule request fields (`transports.requestRule`). */
+  scope?: string;
+  hostId?: string;
+  ruleName?: string;
   detail?: string;
   channel?: string;
   host?: string;
@@ -114,6 +124,38 @@ export interface HostTransportStatus {
   kind: "pty" | "web";
   platform: string;
   remote: boolean;
+}
+
+export type HostTransportRuleKind = "local" | "remote" | "dynamic";
+
+/** Tunnel rule draft requested by an extension; never saved before consent. */
+export interface HostTransportRuleDraft {
+  name: string;
+  kind: HostTransportRuleKind;
+  bindHost: string;
+  bindPort: string | number;
+  targetHost: string;
+  targetPort: string | number;
+}
+
+/**
+ * Outcome of an extension-originated tunnel rule request: `pending` means
+ * the host confirmation overlay opened (the rule is written to the vault
+ * only after the user approves); `refused` means busy overlays, an
+ * unavailable vault/host, an invalid or conflicting rule or a missing host
+ * provider rejected it. Tunnel rules are never allowlisted.
+ */
+export type HostTransportRuleOutcome = "pending" | "refused";
+
+export interface HostTransportRuleRequest {
+  owner: string;
+  /** Target host id; empty string = the global tunnel rule library. */
+  hostId: string;
+  draft: HostTransportRuleDraft;
+  /** Optional task label shown in the confirmation overlay and audit detail. */
+  task: string;
+  /** True when the task label was clipped to the 160-char bound. */
+  taskTruncated: boolean;
 }
 
 /** Host runtime summary for the focused terminal view. */
@@ -260,6 +302,8 @@ export interface HostNamespaceProvider {
   requestBlockRerun?(request: HostBlockRerunRequest): HostExecOutcome;
   /** Ask the user to confirm deleting one finished block; never deletes directly. */
   requestBlockDelete?(request: HostBlockDeleteRequest): HostBlockDeleteOutcome;
+  /** Ask the user to confirm saving one tunnel rule; never writes the vault directly. */
+  requestTransportRule?(request: HostTransportRuleRequest): HostTransportRuleOutcome;
   /** Ask the user to confirm sending one finished block to the configured AI provider. */
   requestAiExplain?(request: HostAiExplainRequest): HostAiExplainOutcome;
   /** Ask the user to confirm adding an allowlist rule; never writes directly. */
@@ -321,6 +365,7 @@ const AUDIT_SOURCES = new Set(["agent", "plugin", "ai"]);
 const HOST_KEY_DECISIONS = new Set(["accept", "remember", "update", "reject"]);
 const AI_PROVIDERS = new Set(["ollama", "openai", "anthropic"]);
 const TRANSPORT_KINDS = new Set(["pty", "web"]);
+const TRANSPORT_RULE_KINDS = new Set(["local", "remote", "dynamic"]);
 const TRANSPORT_PLATFORMS = new Set([
   "linux",
   "windows",
@@ -667,6 +712,20 @@ export class NamespaceHost {
           NAMESPACE_LIMITS.patternChars,
         );
       }
+      if (entry.scope === "global" || entry.scope === "host") {
+        next.scope = entry.scope;
+      }
+      if (typeof entry.hostId === "string") {
+        const hostId = cleanLine(entry.hostId, NAMESPACE_LIMITS.idChars);
+        if (hostId.length > 0) next.hostId = hostId;
+      }
+      if (typeof entry.ruleName === "string") {
+        const ruleName = cleanLine(
+          entry.ruleName,
+          NAMESPACE_LIMITS.transportNameChars,
+        );
+        if (ruleName.length > 0) next.ruleName = ruleName;
+      }
       if (typeof entry.detail === "string") {
         next.detail = cleanLine(entry.detail, NAMESPACE_LIMITS.detailChars);
       }
@@ -757,6 +816,142 @@ export class NamespaceHost {
           : DEFAULT_TRANSPORT_STATUS.platform,
       remote: raw.remote === true,
     };
+  }
+
+  /**
+   * Requests saving one tunnel rule from an extension. Requires
+   * `transports.write` for the target resource (`scope:global` for the
+   * global library, `host:<id>` for a host-scoped rule; default deny,
+   * audited). The provider only opens the host confirmation overlay and
+   * returns `pending`, so the extension never writes the vault directly and
+   * tunnel rules are never allowlisted. The host id and draft shape/chars
+   * are validated here; missing hosts, unavailable tunnel support, conflicts
+   * and provider failures settle as `refused`.
+   */
+  transportsRequestRule(
+    owner: string,
+    hostId: string,
+    draft: HostTransportRuleDraft,
+    task: string = "",
+  ): HostTransportRuleOutcome {
+    if (typeof hostId !== "string") {
+      throw new KernelError("ERR_KERNEL_INVALID", "host id must be a string");
+    }
+    // The host id shapes the authorization resource, so validate its format
+    // before the policy check (same order as `requireSessionId` in the
+    // terminals/blocks/ai namespaces); malformed ids fail without touching
+    // host state and without opening an overlay.
+    if (
+      hostId !== "" &&
+      (hostId.length > NAMESPACE_LIMITS.idChars || !SESSION_ID.test(hostId))
+    ) {
+      throw new KernelError(
+        "ERR_KERNEL_INVALID",
+        "host id must be a printable id within limits",
+      );
+    }
+    // Authorize before validating the draft so even malformed probes by an
+    // ungranted owner leave an audited deny decision.
+    this.require(
+      owner,
+      "transports.write",
+      hostId === "" ? "scope:global" : `host:${hostId}`,
+    );
+    const clean = this.cleanTransportRuleDraft(draft);
+    const label = typeof task === "string"
+      ? cleanLineBounded(task, NAMESPACE_LIMITS.detailChars)
+      : { text: "", truncated: false };
+    let outcome: unknown;
+    try {
+      outcome = this.provider.requestTransportRule?.({
+        owner,
+        hostId,
+        draft: clean,
+        task: label.text,
+        taskTruncated: label.truncated,
+      });
+    } catch {
+      outcome = undefined;
+    }
+    return outcome === "pending" ? "pending" : "refused";
+  }
+
+  private cleanTransportRuleDraft(draft: unknown): HostTransportRuleDraft {
+    if (typeof draft !== "object" || draft === null || Array.isArray(draft)) {
+      throw new KernelError("ERR_KERNEL_INVALID", "rule draft must be an object");
+    }
+    const raw = draft as Record<string, unknown>;
+    if (
+      typeof raw.name !== "string" ||
+      typeof raw.kind !== "string" ||
+      typeof raw.bindHost !== "string" ||
+      typeof raw.targetHost !== "string"
+    ) {
+      throw new KernelError(
+        "ERR_KERNEL_INVALID",
+        "rule draft fields must have valid types",
+      );
+    }
+    const name = raw.name.trim();
+    if (
+      name.length === 0 ||
+      name.length > NAMESPACE_LIMITS.transportNameChars ||
+      hasControlOrInvisible(name) ||
+      hasWriteUnsafe(name)
+    ) {
+      throw new KernelError(
+        "ERR_KERNEL_INVALID",
+        "rule name must be a single-line printable string within limits",
+      );
+    }
+    if (!TRANSPORT_RULE_KINDS.has(raw.kind)) {
+      throw new KernelError("ERR_KERNEL_INVALID", "invalid tunnel rule kind");
+    }
+    const bindHost = raw.bindHost.trim();
+    const targetHost = raw.targetHost.trim();
+    for (const host of [bindHost, targetHost]) {
+      if (
+        host.length > NAMESPACE_LIMITS.transportHostChars ||
+        hasControlOrInvisible(host) ||
+        hasWriteUnsafe(host) ||
+        (host.length > 0 && !validCanonicalTunnelHost(host))
+      ) {
+        throw new KernelError(
+          "ERR_KERNEL_INVALID",
+          "rule host must be a single-line printable string within limits",
+        );
+      }
+    }
+    const bindPort = this.cleanTransportRulePort(raw.bindPort);
+    const targetPort = this.cleanTransportRulePort(raw.targetPort);
+    return {
+      name,
+      kind: raw.kind as HostTransportRuleKind,
+      bindHost,
+      bindPort,
+      targetHost,
+      targetPort,
+    };
+  }
+
+  private cleanTransportRulePort(value: unknown): string {
+    if (typeof value === "number") {
+      if (!Number.isInteger(value) || value < 0 || value > 65535) {
+        throw new KernelError("ERR_KERNEL_INVALID", "invalid rule port");
+      }
+      return String(value);
+    }
+    if (typeof value !== "string") {
+      throw new KernelError("ERR_KERNEL_INVALID", "rule port must be a string or number");
+    }
+    const trimmed = value.trim();
+    if (trimmed.length > 0 && !/^\d{1,5}$/.test(trimmed)) {
+      throw new KernelError("ERR_KERNEL_INVALID", "invalid rule port");
+    }
+    if (trimmed.length > 0 && Number(trimmed) > 65535) {
+      throw new KernelError("ERR_KERNEL_INVALID", "invalid rule port");
+    }
+    return trimmed;
   }
 
   /** Authorized terminal view status: focused session and approval gate. */

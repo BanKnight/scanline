@@ -4,6 +4,11 @@
  * live in `store.ts` and `sshKey.ts`.
  */
 
+import {
+  isUnspecifiedHost,
+  validCanonicalTunnelHost,
+  validTunnelHostName,
+} from "../kernel/tunnelHost";
 import type { SshKeyAlgorithm } from "./sshKey";
 
 export type HostProtocol = "ssh" | "rdp";
@@ -333,7 +338,8 @@ export function parseVault(text: string): VaultData {
       !TUNNEL_RULE_KINDS.includes(kind) ||
       typeof entry.bindHost !== "string" ||
       (entry.bindHost.trim().length > 0 &&
-        !validTunnelHost(entry.bindHost.trim())) ||
+        (!validHostText(entry.bindHost.trim()) ||
+          !validTunnelBindHost(entry.bindHost.trim()))) ||
       !isFiniteNumber(entry.bindPort) ||
       !Number.isInteger(entry.bindPort) ||
       entry.bindPort < bindMin ||
@@ -345,7 +351,7 @@ export function parseVault(text: string): VaultData {
       entry.targetPort > 65535 ||
       (dynamic &&
         (entry.targetHost !== "" || entry.targetPort !== 0)) ||
-      (!dynamic && !validTunnelHost(entry.targetHost)) ||
+      (!dynamic && !validTunnelTargetHost(entry.targetHost.trim())) ||
       typeof entry.paused !== "boolean" ||
       !isFiniteNumber(entry.createdAt) ||
       !isFiniteNumber(entry.updatedAt)
@@ -721,14 +727,22 @@ export interface TunnelRuleDraft {
   paused?: boolean;
 }
 
-function validTunnelHost(host: string): boolean {
-  return (
-    host.length > 0 &&
-    host.length <= MAX_ADDRESS_CHARS &&
-    HOST_ADDRESS_PATTERN.test(host) &&
-    !host.startsWith("-") &&
-    !UNSAFE_INVISIBLE.test(host)
-  );
+/** Target/listen host without control or invisible characters. */
+function validHostText(host: string): boolean {
+  return validTunnelHostName(host) && !UNSAFE_INVISIBLE.test(host);
+}
+
+/** Listen host: canonical all-interface spellings only (no numeric bypass). */
+function validTunnelBindHost(host: string): boolean {
+  // `*`, `0`, `0.0`, `0x0`, expanded zero Ipv6 and other non-canonical
+  // all-interface spellings are rejected here (canonical `0.0.0.0`, `::`,
+  // `[::]` remain allowed).
+  return validHostText(host) && validCanonicalTunnelHost(host);
+}
+
+/** Target host: not an all-interface literal (targets go to connect()). */
+function validTunnelTargetHost(host: string): boolean {
+  return validHostText(host) && validCanonicalTunnelHost(host);
 }
 
 /**
@@ -740,6 +754,7 @@ function normalizedListenHost(host: string): string {
   if (value === "" || value === "localhost" || value === "127.0.0.1") {
     return "127.0.0.1";
   }
+  if (isUnspecifiedHost(value)) return "0.0.0.0";
   return value;
 }
 
@@ -776,7 +791,7 @@ export function validateTunnelRuleDraft(
     return { ok: false, error: "tunnelKind" };
   }
   const bindHost = draft.bindHost.trim();
-  if (bindHost.length > 0 && !validTunnelHost(bindHost)) {
+  if (bindHost.length > 0 && !validTunnelBindHost(bindHost)) {
     return { ok: false, error: "bindHost" };
   }
   const bindText = String(draft.bindPort).trim();
@@ -796,7 +811,7 @@ export function validateTunnelRuleDraft(
   const targetHost = isDynamic ? "" : draft.targetHost.trim();
   let targetPort = 0;
   if (!isDynamic) {
-    if (!validTunnelHost(targetHost)) {
+    if (!validTunnelTargetHost(targetHost)) {
       return { ok: false, error: "targetHost" };
     }
     const targetText = String(draft.targetPort).trim();
@@ -871,19 +886,15 @@ export function tunnelSshCommand(
   >,
   host: Pick<HostEntry, "address" | "port" | "username">,
   effectiveUsername?: string,
-  hostTitle?: string,
 ): string {
   const user =
     (effectiveUsername !== undefined && effectiveUsername.length > 0
       ? effectiveUsername
       : host.username
     ).trim();
-  // Remote rules without a listen host bind the server's own host name.
-  const bind =
-    rule.bindHost.trim() ||
-    (rule.kind === "remote"
-      ? hostTitle?.trim() || "localhost"
-      : "localhost");
+  // Empty listen hosts bind loopback in the Rust engine (remote forwards pass
+  // `127.0.0.1` to `tcpip_forward`), so the copyable command matches that.
+  const bind = rule.bindHost.trim() || "127.0.0.1";
   const address =
     host.address.includes(":") && !host.address.startsWith("[")
       ? `[${host.address}]`

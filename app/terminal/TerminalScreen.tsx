@@ -64,6 +64,7 @@ import { TerminalWriteOverlay } from "./TerminalWriteOverlay";
 import { SessionCloseOverlay } from "./SessionCloseOverlay";
 import { BlockDeleteOverlay } from "./BlockDeleteOverlay";
 import { AiExplainOverlay } from "./AiExplainOverlay";
+import { TransportRuleOverlay } from "./TransportRuleOverlay";
 import { TrustRuleOverlay } from "./TrustRuleOverlay";
 import { HostKeyOverlay } from "./HostKeyOverlay";
 import { HostCredentialOverlay } from "./HostCredentialOverlay";
@@ -849,6 +850,9 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
       </If>
       <If when={workspace.aiExplainRequest() !== null}>
         <AiExplainOverlay workspace={workspace} />
+      </If>
+      <If when={workspace.transportRuleRequest() !== null}>
+        <TransportRuleOverlay workspace={workspace} />
       </If>
       <If when={workspace.hostKeyRequest() !== null}>
         <HostKeyOverlay workspace={workspace} />

@@ -9,6 +9,8 @@ import {
 } from "nsh";
 import { t, type TranslationKey } from "nsh/i18n";
 
+import { hostErrorKey } from "./errors";
+
 import {
   algorithmLabel,
   defaultKeyName,
@@ -22,7 +24,6 @@ import { isMobilePlatform } from "../ui/platform";
 import { Switch } from "../ui/Switch";
 import { TextField } from "../ui/TextField";
 import {
-  hostErrorKey,
   HostsCard,
   HostsChip,
   HostsPushHeader,

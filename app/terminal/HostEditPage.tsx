@@ -7,6 +7,7 @@ import {
   type JSX,
 } from "nsh";
 import { t } from "nsh/i18n";
+import { hostErrorKey } from "./errors";
 
 import {
   AUTH_METHODS,
@@ -27,7 +28,6 @@ import { Select } from "../ui/Select";
 import { Switch } from "../ui/Switch";
 import { TextField } from "../ui/TextField";
 import {
-  hostErrorKey,
   HostsCard,
   HostsPushHeader,
   HostsSectionLabel,

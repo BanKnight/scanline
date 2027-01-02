@@ -501,6 +501,46 @@ M4 trust views follow the existing design system and the HTML prototypes (`trust
   in-flight request); note `aiExplain.note` (`shrink-0 text-micro ink-2`); there is no allowlist button because
   AI explanation is never added to the allowlist and either choice is audited. Esc/back deny
   (`dismissAiExplain`).
+- **Transport rule request (`terminal/TransportRuleOverlay.tsx`)**: same overlay geometry as the other trust
+  confirmations (`absolute inset-0` centered at `pt-[110px]` desktop / `pt-[72px] pb-3` compact, `zIndex 20`,
+  `term` scrim at 0.45, `w-[560px]` desktop / `w-full h-full` compact so the body can scroll inside the
+  viewport, `bg-elevated`, `sep` border, `r-btn`, `role="alertdialog"` + `accessibilityDescription`
+  `transportRule.warning` / `transportRule.warningGlobal`). Header `shrink-0 bg-danger/10` with `warning` icon
+  (`ink-1` tone) + `transportRule.title` (`text-ink-title`) for AA contrast in both themes because saving
+  a tunnel rule opens a listener on the host. Body is a `Scroll` (`min-h-0 flex-1` compact, `flex-col` desktop):
+  source → destination → optional task (`transportRule.source` / `transportRule.target` /
+  `transportRule.task`, `text-footnote ink-2`, each `px-4 pb-2` row; source shows `plugin:<owner>`,
+  destination shows the host label or `tunnel.scopeGlobal` for the global library); a task-length hint
+  (`transportRule.taskTruncated`, `text-caption ink-2`, `testID="transport-rule-task-truncated"`) appears
+  when `taskTruncated` is set; a global-library request also lists the open tunnel tabs that would adopt
+  the rule (`transportRule.affectedHosts` / `affectedHostConnected` / `affectedHostDisconnected`, or
+  `transportRule.affectedHostsNone` when none are open, `testID="transport-rule-affected"`); the rule preview sits in a `border-sep bg-term` mono box (`mx-4 mb-2
+  rounded-(--r-seg) px-3 py-2.5`, `testID="transport-rule-box"`) with label/value pairs for rule name
+  (`tunnel.ruleNameLabel`), type (`tunnel.ruleKind` + localized `TUNNEL_KIND_LABEL`), and path
+  (`tunnel.colPath` + `tunnel.rulePath`: an empty listen host binds loopback in every kind and renders
+  `127.0.0.1` in the preview; remote automatic port `0`/empty renders `transportRule.portAuto`; dynamic
+  targets render `tunnel.targetDynamic`); conditional
+  warning strips inside the scroll: wildcard bind addresses (`border-warning/40 bg-warning/10`, `warning`
+  icon `ink-1`, `tunnel.wildcardWarning` `text-ink-1`, `testID="transport-rule-wildcard"`) and dynamic
+  SOCKS5 (`tunnel.socksUnauthNote`, `text-caption ink-2`, `testID="transport-rule-dynamic"`). Fixed below the
+  scroll (always visible): an error strip (`role="alert"` `accessibilityLiveRegion="polite"`, `border-danger/40
+  bg-danger/10`, `text-ink-1`, `testID="transport-rule-error"`) when approval fails (`transportRule.unavailable`
+  when the host is gone, `transportRule.unavailableStore` when the vault is unavailable, `transportRule.revoked`
+  when the owner's `transports.write` permission was revoked, `transportRule.hostChanged` when the host was
+  renamed while the request was open, otherwise the localized tunnel rule error such as conflict or vault
+  storage failure). Retryable failures (`storage`, `unavailableStore`, `hostChanged`) keep approval enabled
+  with `transportRule.retry`; permanent failures disable approval until Deny; warning box
+  (`shrink-0 mx-4 mb-3 border-warning/40 bg-warning/10`, `transportRule.warning` for host scope /
+  `transportRule.warningGlobal` for the global library) states the rule is only saved after approval and a
+  connected tunnel tab will start the forward (the global copy notes affected and later tunnel tabs adopt it).
+  Action row has two equal columns: Save rule (`success lg`, `check`, busy and disabled while saving or after a
+  permanent error; shows `transportRule.retry` on retryable failures) and Deny (`secondary lg`, `close`,
+  disabled while saving); a wildcard listen address requires a second confirming press, turning the primary
+  button into the danger `tunnel.wildcardConfirm` (armed state bound to the request state so a new request or
+  a failed save re-arms it); note `transportRule.note` (`shrink-0 text-micro ink-2`); there is no allowlist
+  button because tunnel rule requests are never added to the allowlist and either choice is audited. Esc/back
+  deny (`dismissTransportRule`), but decisions are ignored while a vault write is in flight; removing the
+  requesting owner closes the pending overlay silently.
 - **Trust rules push view (`terminal/TrustRules.tsx`)**: full-content push view `absolute left-0 right-0
   top-(--captionbar-h) bottom-(--statusbar-h) bg-base` (`zIndex 15`). 44px header (`border-b border-sep px-4
   gap-2.5`): `‹ Back` (`chevron-left` `primary` + `rules.back` `text-subhead` 600 `primary`, `r-seg` hover/active
@@ -683,6 +723,7 @@ request still passes the feature-20 trust gate. The surfaces follow the design a
 | Session close request overlay open / close / decision | Global overlay and card mount/unmount in place over the dimmed terminal; error strip swaps in place when the session is gone; approve closes the session only while it is still open, deny/Esc/back closes without closing | instant (`If` mount/unmount); scrim `term` at 0.45; buttons share `Button` transitions; reduced motion unaffected |
 | Block delete request overlay open / close / decision | Global overlay and card mount/unmount in place over the dimmed terminal; error strip swaps in place when the block/session is gone or no longer finished; approve deletes the block only while it is still finished, deny/Esc/back closes without deleting | instant (`If` mount/unmount); scrim `term` at 0.45; buttons share `Button` transitions; reduced motion unaffected |
 | AI explain request overlay open / close / decision | Global overlay and card mount/unmount in place over the dimmed terminal; task/command/output truncation hints and working/error strips swap in place while the host-side request runs or fails; approve starts the host AI request and closes once the explanation is stored (or keeps the overlay with a localized error and a `Retry` label for retry; a config change while pending shows `aiExplain.configChanged` and disables approval), deny/Esc/back closes without sending, and the Deny button swaps to `Cancel request` with a `close` icon while an approved call is in flight | instant (`If` mount/unmount); scrim `term` at 0.45; buttons share `Button` transitions; reduced motion unaffected |
+| Tunnel rule request overlay open / close / decision | Global overlay and card mount/unmount in place over the dimmed terminal; wildcard/dynamic/affected-hosts strips and task/error strips swap in place with the request state; approve saves the rule, closes the overlay and starts the forward; deny/Esc/back record a deny; wildcard first press swaps the primary action to the danger confirm label in place; retryable errors swap the label to Retry and keep the card open | instant (`If` mount/unmount); scrim `term` at 0.45; buttons share `Button` transitions; `motion-reduce:transition-none` |
 | Host key overlay open / close / decision | Global overlay and card mount/unmount in place over the dimmed terminal (zIndex 21); new vs changed key swaps title, fingerprint card and action rows in place; remember/update/reject closes the overlay and records the decision | instant (`If` mount/unmount); scrim `term` at 0.45; buttons share `Button` transitions; reduced motion unaffected |
 | Host credential overlay open / close / error | Global overlay and card mount/unmount in place (zIndex 22); password vs passphrase swaps title/label/note/placeholder in place; wrong passphrase shows the error line and keeps the mask focused; submit/cancel/Esc/back closes it | instant (`If` mount/unmount); scrim `term` at 0.45; inputs are native; buttons share `Button` transitions; reduced motion unaffected |
 | Host library connect pending / error strip | Connect clears the previous error; the error strip mounts in place at the list end and Dismiss removes it; Connect disables while pending or unavailable | instant (`If` bindings); strip/button hover/active `transition-colors`/`transition-opacity duration-[120ms]`; `motion-reduce:transition-none` |
@@ -873,7 +914,7 @@ app bar/list/selection/queue/FAB states are covered by `SftpUi.test.tsx` (no And
   progress bar `primary` (or `warning`/`danger`/`success` by OSC 9;4 state) on `sep` track; block
   progress on `term-sep`; theme-slot cursor (`ansi-2`/`ansi-3`/`ansi-6`) and brand title-bar tile with
   `on-success` glyph; no raw hex in TSX presentation code (`terminal/crt.ts` is a theme-data mirror of
-  `tokens.json`, see Known follow-ups; approval/trust rule/terminal write/toast/radar/inline card/tunnel rule form/host key/credential/SFTP conflict box shadows use prototype rgba; no shadow token exists yet).
+  `tokens.json`, see Known follow-ups; approval/trust rule/terminal write/toast/radar/inline card/tunnel rule form/tunnel rule request/host key/credential/SFTP conflict box shadows use prototype rgba; no shadow token exists yet).
 - States: running/exited/failed states; hover/active/focus/disabled on controls and menu items; focused
   vs unfocused pane; at-limit disabled split/mirror; selected/hover tab; search open/closed, selected
   `Aa`/`.*`, prev/next disabled with no matches, invalid regex, no-match row, preview row; block drawer
@@ -1083,6 +1124,23 @@ native `ShellIntegration` (no TSX `fs.write` capability).
   chars with an explicit `…` marker so it fits the audit budget; the preview and provider payload use the
   2000/4000-char prompt bounds instead. Trust rule patterns reject lookalike blanks so the preview and stored
   pattern cannot differ by a visually identical space.
+- Tunnel rule request limits: the plugin only gets `pending`/`refused`; only approval saves a rule (always a
+  new rule — no update/delete/pause through this API) and records an `approval` audit with the new `ruleId`;
+  rules are never allowlisted and there is no `rule-hit`. Authorization is `transports.write` on `host:<id>`
+  or `scope:global` (kernel validates `hostId` first and audits the deny even for malformed ids); the host
+  refuses before prompting when the vault is not ready or failed to load, the host is missing/not ssh/without
+  the tunnel service, the draft conflicts with an existing rule, or another transient overlay/approval is
+  open. Approval re-checks the host and vault before writing; when no tunnel tab is open the rule is written
+  to the vault only, and global-scope rules only update the runtime when a tunnel is already active. The
+  audit `command` normalizes remote automatic ports (`0`/empty) to `auto` and the global label to
+  `tunnel.scopeGlobal` through the shared `clipAuditCommand` sanitizer; task hints are clipped to 160 chars
+  with an explicit `taskTruncated` flag. The preview localizes remote automatic ports as `transportRule.portAuto`
+  and renders an empty listen host as `127.0.0.1` in every kind (matching the Rust forward engine), never
+  treating the global-library label as a bind host; the audit `command` renders the same canonical
+  `auto` / `127.0.0.1` form. Non-canonical all-interface spellings (`*`, `0`, `0.0`, `0x0`, expanded zero
+  IPv6) are rejected so the wildcard warning and second confirm cannot be bypassed through another spelling
+  (`kernel/tunnelHost.ts`); wildcard confirmations are bound to the request state (requestedAt + error +
+  retryable).
 - Terminal write request preview: the write limit is 256 code points (not an arbitrary display truncation) so
   the injective `terminalWritePreview` (worst case 2× expansion = 512) shows every byte the user can approve and
   matches the audit `command` cap; the preview scrolls inside a 140px box rather than clipping the tail.

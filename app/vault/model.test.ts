@@ -484,6 +484,11 @@ test("tunnel rules round-trip and reject malformed entries", () => {
     { name: "bad‮name" },
     { bindHost: 5 },
     { bindHost: "h​ost" },
+    { bindHost: "0" },
+    { bindHost: "0x0" },
+    { bindHost: "0:0:0:0:0:0:0:0" },
+    { targetHost: "0.0" },
+    { targetHost: "0::0" },
     { targetHost: "bad host" },
     { createdAt: "1" },
     { id: "" },
@@ -607,12 +612,28 @@ test("validateTunnelRuleDraft enforces fields, scopes and conflicts", () => {
     "bad\u0001",
     "host​",
     "-nohost",
+    // Non-canonical all-interface spellings are rejected; canonical forms
+    // (`0.0.0.0`, `::`, `[::]`) stay allowed below.
+    "*",
+    "0",
+    "0.0",
+    "0x0",
+    "00.0.0.0",
+    "0:0:0:0:0:0:0:0",
+    "0::0",
   ]) {
     expect(
       validateTunnelRuleDraft({ ...base, bindHost }, existing, {
         hostId: "h1",
       }),
     ).toEqual({ ok: false, error: "bindHost" });
+  }
+  for (const bindHost of ["0.0.0.0", "::", "[::]"]) {
+    expect(
+      validateTunnelRuleDraft({ ...base, bindHost }, existing, {
+        hostId: "h1",
+      }),
+    ).toMatchObject({ ok: true, value: { bindHost } });
   }
 
   // Listen port: 1–65535 for local/dynamic; remote also allows 0 (auto).
@@ -639,7 +660,17 @@ test("validateTunnelRuleDraft enforces fields, scopes and conflicts", () => {
   ).toMatchObject({ ok: true, value: { bindPort: 0 } });
 
   // Target host and port: required for local/remote, cleared for dynamic.
-  for (const targetHost of ["", "bad host", "a/b", "a@b", "a‮b"]) {
+  for (const targetHost of [
+    "",
+    "bad host",
+    "a/b",
+    "a@b",
+    "a‮b",
+    "*",
+    "0",
+    "0x0",
+    "0:0:0:0:0:0:0:0",
+  ]) {
     expect(
       validateTunnelRuleDraft({ ...base, targetHost }, existing, {
         hostId: "h1",
@@ -814,7 +845,7 @@ test("tunnelSshCommand renders equivalent -L/-R/-D commands", () => {
       },
       { address: "192.0.2.10", port: 22, username: "root" },
     ),
-  ).toBe("ssh -N -L localhost:8080:web:80 root@192.0.2.10");
+  ).toBe("ssh -N -L 127.0.0.1:8080:web:80 root@192.0.2.10");
   expect(
     tunnelSshCommand(
       {
@@ -863,7 +894,8 @@ test("tunnelSshCommand renders equivalent -L/-R/-D commands", () => {
       { address: "[2001:db8::2]", port: 22, username: "root" },
     ),
   ).toBe("ssh -N -R bastion:0:db:5432 root@[2001:db8::2]");
-  // Remote rules without a listen host use the host title, matching the UI.
+  // Remote rules without a listen host bind server loopback, matching the
+  // native forward engine (`validate_bind_host`) and the overlay preview.
   expect(
     tunnelSshCommand(
       {
@@ -874,10 +906,8 @@ test("tunnelSshCommand renders equivalent -L/-R/-D commands", () => {
         targetPort: 5432,
       },
       target,
-      undefined,
-      "bastion",
     ),
-  ).toBe("ssh -N -R bastion:5432:db:5432 deploy@203.0.113.20 -p 2222");
+  ).toBe("ssh -N -R 127.0.0.1:5432:db:5432 deploy@203.0.113.20 -p 2222");
   // Host data that reaches the shell as a token is single-quoted; embedded
   // quote characters cannot break out of the token.
   expect(

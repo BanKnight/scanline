@@ -4,6 +4,8 @@ import { PluginHost } from "./hostApi";
 import {
   NAMESPACE_LIMITS,
   type HostNamespaceProvider,
+  type HostTransportRuleDraft,
+  type HostTransportRuleRequest,
 } from "./namespaces";
 import { KernelError } from "./registry";
 
@@ -1371,4 +1373,331 @@ test("AI explain requests require policy, validate input and only return pending
   missing.kernel.syncOwners([{ id: "demo" }]);
   missing.authorization.allow("demo", "ai.explain");
   expect(missing.api.ai.explain("demo", "s1", 7)).toBe("refused");
+});
+
+test("transport rule requests require policy, validate input and only return pending or refused", () => {
+  const calls: HostTransportRuleRequest[] = [];
+  const provider: HostNamespaceProvider = {
+    listSessions: () => [],
+    readBlocks: () => undefined,
+    requestTransportRule: (request) => {
+      calls.push(request);
+      return request.draft.name === "web-local" ? "pending" : "refused";
+    },
+  };
+  const host = new PluginHost(undefined, undefined, undefined, provider);
+  host.kernel.syncOwners([
+    { id: "core", trusted: true },
+    { id: "demo" },
+    { id: "other" },
+  ]);
+  const draft: HostTransportRuleDraft = {
+    name: "web-local",
+    kind: "local",
+    bindHost: "localhost",
+    bindPort: "8080",
+    targetHost: "web",
+    targetPort: "80",
+  };
+
+  expect(codeOf(() => host.api.transports.requestRule("demo", "h1", draft))).toBe(
+    "ERR_KERNEL_DENIED",
+  );
+  const denied = host.authorization.audit("demo").at(-1)!;
+  expect(denied.capability).toBe("transports.write");
+  expect(denied.resource).toBe("host:h1");
+  expect(denied.decision).toBe("deny");
+  expect(calls).toEqual([]);
+
+  // Global library requests use the `scope:global` resource.
+  expect(codeOf(() => host.api.transports.requestRule("demo", "", draft))).toBe(
+    "ERR_KERNEL_DENIED",
+  );
+  expect(host.authorization.audit("demo").at(-1)?.resource).toBe("scope:global");
+
+  // An ungranted owner probing with a malformed draft is still audited.
+  expect(
+    codeOf(() =>
+      host.api.transports.requestRule("demo", "h1", { ...draft, kind: "bogus" } as never),
+    ),
+  ).toBe("ERR_KERNEL_DENIED");
+  expect(host.authorization.audit("demo").at(-1)?.resource).toBe("host:h1");
+
+  host.authorization.allow("demo", "transports.write", "host:h1");
+  host.authorization.allow("demo", "transports.write", "scope:global");
+  expect(codeOf(() => host.api.transports.requestRule("demo", "h2", draft))).toBe(
+    "ERR_KERNEL_DENIED",
+  );
+  expect(codeOf(() => host.api.transports.requestRule("demo", "bad id", draft))).toBe(
+    "ERR_KERNEL_INVALID",
+  );
+  expect(codeOf(() => host.api.transports.requestRule("demo", "../x", draft))).toBe(
+    "ERR_KERNEL_INVALID",
+  );
+  expect(
+    codeOf(() => host.api.transports.requestRule("demo", "h".repeat(65), draft)),
+  ).toBe("ERR_KERNEL_INVALID");
+  expect(
+    codeOf(() => host.api.transports.requestRule("demo", 42 as never, draft)),
+  ).toBe("ERR_KERNEL_INVALID");
+  const badDrafts: unknown[] = [
+    null,
+    "draft",
+    [],
+    { ...draft, name: "" },
+    { ...draft, name: "   " },
+    { ...draft, name: "n".repeat(65) },
+    { ...draft, name: "web\nlocal" },
+    { ...draft, name: "web\u0007" },
+    { ...draft, name: "web local" },
+    { ...draft, name: 7 },
+    { ...draft, kind: "socks" },
+    { ...draft, bindHost: 7 },
+    { ...draft, bindHost: "local host" },
+    { ...draft, bindHost: "localhost‮" },
+    { ...draft, bindHost: "h".repeat(254) },
+    { ...draft, targetHost: "web\nlocal" },
+    { ...draft, bindPort: "80a" },
+    { ...draft, bindPort: "-1" },
+    { ...draft, bindPort: "65536" },
+    { ...draft, bindPort: 1.5 },
+    { ...draft, bindPort: 70000 },
+    { ...draft, bindPort: true },
+    { ...draft, targetPort: "1.5" },
+    { ...draft, targetPort: "99999" },
+    { ...draft, targetPort: null },
+  ];
+  for (const bad of badDrafts) {
+    expect(
+      codeOf(() => host.api.transports.requestRule("demo", "h1", bad as never)),
+    ).toBe("ERR_KERNEL_INVALID");
+  }
+  expect(calls).toEqual([]);
+
+  const isolate = String.fromCharCode(0x2066);
+  expect(
+    host.api.transports.requestRule(
+      "demo",
+      "h1",
+      { ...draft, name: " web-local ", bindPort: 8080, targetPort: "80" },
+      ` task\u0007${isolate} label `,
+    ),
+  ).toBe("pending");
+  expect(host.api.transports.requestRule("demo", "h1", { ...draft, name: "other" })).toBe(
+    "refused",
+  );
+  // Global library requests use hostId "" and the scope:global policy.
+  expect(host.api.transports.requestRule("demo", "", draft)).toBe("pending");
+  expect(calls).toEqual([
+    {
+      owner: "demo",
+      hostId: "h1",
+      draft: {
+        name: "web-local",
+        kind: "local",
+        bindHost: "localhost",
+        bindPort: "8080",
+        targetHost: "web",
+        targetPort: "80",
+      },
+      task: "task label",
+      taskTruncated: false,
+    },
+    {
+      owner: "demo",
+      hostId: "h1",
+      draft: {
+        name: "other",
+        kind: "local",
+        bindHost: "localhost",
+        bindPort: "8080",
+        targetHost: "web",
+        targetPort: "80",
+      },
+      task: "",
+      taskTruncated: false,
+    },
+    {
+      owner: "demo",
+      hostId: "",
+      draft: {
+        name: "web-local",
+        kind: "local",
+        bindHost: "localhost",
+        bindPort: "8080",
+        targetHost: "web",
+        targetPort: "80",
+      },
+      task: "",
+      taskTruncated: false,
+    },
+  ]);
+  // A task longer than the 160-char bound is clipped and flagged for the host.
+  expect(
+    host.api.transports.requestRule("demo", "h1", draft, ` ${"t".repeat(180)} `),
+  ).toBe("pending");
+  expect(calls[3]!.task.length).toBe(NAMESPACE_LIMITS.detailChars);
+  expect(calls[3]!.taskTruncated).toBe(true);
+
+  host.authorization.allow("other", "transports.write", "host:h1");
+  expect(
+    codeOf(() => host.apiFor("demo").transports.requestRule("other", "h1", draft)),
+  ).toBe("ERR_KERNEL_DENIED");
+  expect(codeOf(() => host.api.transports.requestRule("ghost", "h1", draft))).toBe(
+    "ERR_KERNEL_UNKNOWN_OWNER",
+  );
+
+  const throwing = new PluginHost(undefined, undefined, undefined, {
+    listSessions: () => [],
+    readBlocks: () => undefined,
+    requestTransportRule: () => {
+      throw new Error("boom");
+    },
+  });
+  throwing.kernel.syncOwners([{ id: "demo" }]);
+  throwing.authorization.allow("demo", "transports.write");
+  expect(throwing.api.transports.requestRule("demo", "h1", draft)).toBe("refused");
+
+  const missing = new PluginHost(undefined, undefined, undefined, {
+    listSessions: () => [],
+    readBlocks: () => undefined,
+  });
+  missing.kernel.syncOwners([{ id: "demo" }]);
+  missing.authorization.allow("demo", "transports.write");
+  expect(missing.api.transports.requestRule("demo", "h1", draft)).toBe("refused");
+});
+
+test("transport rule hosts reject non-canonical wildcard literals and audit fields stay bounded", () => {
+  const calls: HostTransportRuleRequest[] = [];
+  const host = new PluginHost(undefined, undefined, undefined, {
+    listSessions: () => [],
+    readBlocks: () => undefined,
+    requestTransportRule: (request) => {
+      calls.push(request);
+      return "pending";
+    },
+  });
+  host.kernel.syncOwners([{ id: "demo" }]);
+  host.authorization.allow("demo", "transports.write");
+  const draft: HostTransportRuleDraft = {
+    name: "web-local",
+    kind: "local",
+    bindHost: "localhost",
+    bindPort: "8080",
+    targetHost: "web",
+    targetPort: "80",
+  };
+  // Non-canonical all-interface spellings that glibc would still bind every
+  // interface are rejected at the kernel gate (canonical forms pass).
+  for (const bindHost of [
+    "*",
+    "0",
+    "0.0",
+    "0x0",
+    "00.0.0.0",
+    "0:0:0:0:0:0:0:0",
+    "0::0",
+    "::0",
+    "::ffff:0.0.0.0",
+    "0.0.0.0%eth0",
+  ]) {
+    expect(
+      codeOf(() =>
+        host.api.transports.requestRule("demo", "h1", { ...draft, bindHost }),
+      ),
+    ).toBe("ERR_KERNEL_INVALID");
+  }
+  for (const targetHost of ["0", "0:0:0:0:0:0:0:0", "0x0"]) {
+    expect(
+      codeOf(() =>
+        host.api.transports.requestRule("demo", "h1", { ...draft, targetHost }),
+      ),
+    ).toBe("ERR_KERNEL_INVALID");
+  }
+  for (const bindHost of ["0.0.0.0", "::", "[::]"]) {
+    expect(
+      host.api.transports.requestRule("demo", "h1", { ...draft, bindHost }),
+    ).toBe("pending");
+  }
+  expect(calls.map((call) => call.draft.bindHost)).toEqual([
+    "0.0.0.0",
+    "::",
+    "[::]",
+  ]);
+  calls.length = 0;
+
+  // Kernel errors never echo untrusted raw input (kind/port values).
+  let message = "";
+  try {
+    host.api.transports.requestRule("demo", "h1", {
+      ...draft,
+      kind: "evil\u0007kind".repeat(20),
+    } as never);
+  } catch (error) {
+    message = error instanceof Error ? error.message : String(error);
+  }
+  expect(message).toBe("invalid tunnel rule kind");
+  try {
+    host.api.transports.requestRule("demo", "h1", {
+      ...draft,
+      bindPort: "evil\u0007port".repeat(20),
+    });
+  } catch (error) {
+    message = error instanceof Error ? error.message : String(error);
+  }
+  expect(message).toBe("invalid rule port");
+
+  // Structured tunnel rule audit fields are whitelisted and cleaned on their
+  // way back to extensions.
+  const noisy = new PluginHost(undefined, undefined, undefined, {
+    listSessions: () => [],
+    readBlocks: () => undefined,
+    readTrustAudit: () => [
+      {
+        id: "a1",
+        at: 10,
+        kind: "approval",
+        blockId: null,
+        decision: "allow",
+        source: "plugin",
+        command: "local 0.0.0.0:9002 → web:80",
+        scope: "host",
+        hostId: " h1\u0007 ",
+        ruleName: " rule\u200b name ",
+        ruleId: "r1",
+      },
+      {
+        id: "a2",
+        at: 11,
+        kind: "deny",
+        blockId: null,
+        scope: "bogus" as never,
+        hostId: 7 as never,
+        ruleName: "n".repeat(100),
+      },
+    ],
+  });
+  noisy.kernel.syncOwners([{ id: "demo" }]);
+  noisy.authorization.allow("demo", "audit.read");
+  const events = noisy.api.audit.recent("demo");
+  expect(events[0]).toEqual({
+    id: "a1",
+    at: 10,
+    kind: "approval",
+    blockId: null,
+    decision: "allow",
+    source: "plugin",
+    command: "local 0.0.0.0:9002 → web:80",
+    ruleId: "r1",
+    scope: "host",
+    hostId: "h1",
+    ruleName: "rule name",
+  });
+  expect(events[1]).toEqual({
+    id: "a2",
+    at: 11,
+    kind: "deny",
+    blockId: null,
+    ruleName: "n".repeat(64),
+  });
 });

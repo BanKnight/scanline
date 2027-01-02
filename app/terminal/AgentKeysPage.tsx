@@ -1,13 +1,14 @@
 import { computed, Scroll, signal, Text, View } from "nsh";
 import { t, type TranslationKey } from "nsh/i18n";
 
+import { hostErrorKey } from "./errors";
+
 import type { LiveAgentKey } from "../vault/agentKeys";
 import { shortFingerprint } from "../vault/sshKey";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { isMobilePlatform } from "../ui/platform";
 import {
-  hostErrorKey,
   HostsCard,
   HostsChip,
   HostsPushHeader,

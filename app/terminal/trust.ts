@@ -30,6 +30,7 @@ export const MAX_AUDIT_EVENTS = 200;
 export const MAX_RULE_COMMAND_CHARS = 1024;
 export const MAX_AUDIT_COMMAND_CHARS = 512;
 const MAX_RULE_ID_CHARS = 64;
+const MAX_RULE_NAME_CHARS = 64;
 const MAX_DETAIL_CHARS = 160;
 const MAX_FINGERPRINT_CHARS = 128;
 
@@ -64,6 +65,11 @@ export interface AuditEvent {
   actor?: string;
   ruleId?: string;
   rulePattern?: string;
+  /** Tunnel rule request scope (`host` / `global`) and target host id. */
+  scope?: "host" | "global";
+  hostId?: string;
+  /** Tunnel rule display name for plugin tunnel rule requests. */
+  ruleName?: string;
   /** Free-form bounded label, e.g. the AI provider source. */
   detail?: string;
   /** Set when the request arrived as untrusted in-band terminal output. */
@@ -629,6 +635,13 @@ export function parseAuditEvent(value: unknown): AuditEvent | null {
   if (ruleId !== undefined) event.ruleId = ruleId;
   const rulePattern = boundedString(value.rulePattern, MAX_RULE_PATTERN_CHARS);
   if (rulePattern !== undefined) event.rulePattern = rulePattern;
+  if (value.scope === "host" || value.scope === "global") {
+    event.scope = value.scope;
+  }
+  const hostId = boundedString(value.hostId, MAX_RULE_ID_CHARS);
+  if (hostId !== undefined) event.hostId = hostId;
+  const ruleName = boundedString(value.ruleName, MAX_RULE_NAME_CHARS);
+  if (ruleName !== undefined) event.ruleName = ruleName;
   const detail = boundedString(value.detail, MAX_DETAIL_CHARS);
   if (detail !== undefined) event.detail = detail;
   if (value.channel === "in-band") event.channel = "in-band";
@@ -713,6 +726,13 @@ export function boundAuditEvent(event: AuditEvent): AuditEvent {
   if (ruleId !== undefined) bounded.ruleId = ruleId;
   const rulePattern = boundedString(event.rulePattern, MAX_RULE_PATTERN_CHARS);
   if (rulePattern !== undefined) bounded.rulePattern = rulePattern;
+  if (event.scope === "host" || event.scope === "global") {
+    bounded.scope = event.scope;
+  }
+  const hostId = boundedString(event.hostId, MAX_RULE_ID_CHARS);
+  if (hostId !== undefined) bounded.hostId = hostId;
+  const ruleName = boundedString(event.ruleName, MAX_RULE_NAME_CHARS);
+  if (ruleName !== undefined) bounded.ruleName = ruleName;
   const detail = boundedString(event.detail, MAX_DETAIL_CHARS);
   if (detail !== undefined) bounded.detail = detail;
   if (event.channel === "in-band") bounded.channel = "in-band";

@@ -6,6 +6,7 @@ import {
   View,
 } from "nsh";
 import { t } from "nsh/i18n";
+import { hostErrorKey } from "./errors";
 
 import { formatHostAddress } from "../vault/model";
 import {
@@ -26,7 +27,6 @@ import { isMobilePlatform } from "../ui/platform";
 import { Segmented } from "../ui/Segmented";
 import { Switch } from "../ui/Switch";
 import {
-  hostErrorKey,
   HostsCard,
   HostsChip,
   HostsPushHeader,

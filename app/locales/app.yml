@@ -876,6 +876,82 @@ aiExplain.cancel:
   en: Cancel request
   zh-CN: 取消请求
 
+transportRule.title:
+  en: Tunnel rule · plugin asks to save
+  zh-CN: 隧道规则 · 插件请求保存
+
+transportRule.source:
+  en: "Request source: %{actor}"
+  zh-CN: "请求来源：%{actor}"
+
+transportRule.target:
+  en: "Saved to: %{target}"
+  zh-CN: "保存到：%{target}"
+
+transportRule.task:
+  en: "Task: %{task}"
+  zh-CN: "任务说明：%{task}"
+
+transportRule.taskTruncated:
+  en: Task hint clipped to its length limit.
+  zh-CN: 任务说明已按长度上限截断。
+
+transportRule.warning:
+  en: The tunnel rule is written to the vault only after you approve. A connected tunnel tab for this host is updated and the forward starts immediately; the extension never writes rules directly.
+  zh-CN: 仅在批准后才会把该隧道规则写入 vault；若该主机有已连接的隧道标签页，会立即更新并启动转发。扩展无法直接写入规则。
+
+transportRule.warningGlobal:
+  en: The tunnel rule is written to the vault only after you approve. Affected tunnel tabs adopt the global rule and start the forward immediately; every tunnel opened later also adopts it. The extension never writes rules directly.
+  zh-CN: 仅在批准后才会把该隧道规则写入 vault；受影响及之后打开的隧道标签页都会立即采用该全局规则并启动转发。扩展无法直接写入规则。
+
+transportRule.affectedHosts:
+  en: "Open tunnel tabs affected: %{hosts}"
+  zh-CN: "会立即生效的隧道标签页：%{hosts}"
+
+transportRule.affectedHostConnected:
+  en: "%{host} (connected)"
+  zh-CN: "%{host}（已连接）"
+
+transportRule.affectedHostDisconnected:
+  en: "%{host} (disconnected)"
+  zh-CN: "%{host}（未连接）"
+
+transportRule.affectedHostsNone:
+  en: No tunnel tab is open right now; the rule stays in the global library until a tunnel opens.
+  zh-CN: 当前没有打开的隧道标签页；规则会保留在全局库中，待隧道打开时生效。
+
+transportRule.portAuto:
+  en: auto
+  zh-CN: 自动
+
+transportRule.approve:
+  en: Save rule
+  zh-CN: 保存规则
+
+transportRule.retry:
+  en: Retry
+  zh-CN: 重试
+
+transportRule.note:
+  en: Tunnel rules are never added to the allowlist; approve or deny is recorded in the trust audit log.
+  zh-CN: 隧道规则永远不会加入白名单；批准或拒绝都会写入信任审计。
+
+transportRule.unavailable:
+  en: The host is no longer available for tunnel rules; nothing was saved.
+  zh-CN: 该主机已不可用于隧道规则；未保存任何内容。
+
+transportRule.unavailableStore:
+  en: Tunnel rules cannot be saved right now (the vault is unavailable); nothing was saved.
+  zh-CN: 当前无法保存隧道规则（vault 不可用）；未保存任何内容。
+
+transportRule.revoked:
+  en: The extension is no longer loaded or no longer holds `transports.write` for this scope; the rule was not saved.
+  zh-CN: 该扩展已不再加载，或已不再拥有此作用域的 `transports.write` 权限；规则未保存。
+
+transportRule.hostChanged:
+  en: The host was renamed while this request was open; review the updated target and approve again.
+  zh-CN: 请求打开期间该主机已被改名；请核对更新后的目标后再次批准。
+
 trust.toastAllowlist:
   en: Added to allowlist
   zh-CN: 已加入白名单

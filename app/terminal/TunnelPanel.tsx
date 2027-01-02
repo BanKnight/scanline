@@ -11,11 +11,7 @@ import {
 } from "nsh";
 import { t, type TranslationKey } from "nsh/i18n";
 
-import {
-  TUNNEL_RULE_KINDS,
-  type TunnelRuleKind,
-  type VaultErrorCode,
-} from "../vault/model";
+import { TUNNEL_RULE_KINDS, type TunnelRuleKind } from "../vault/model";
 import { Button } from "../ui/Button";
 import { Icon, type IconName } from "../ui/Icon";
 import { IconButton } from "../ui/IconButton";
@@ -23,23 +19,20 @@ import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../ui/Menu";
 import { isMobilePlatform } from "../ui/platform";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
 import { TextField } from "../ui/TextField";
-import { hostErrorKey, HostsChip } from "./HostsShared";
+import { ruleErrorMessage } from "./errors";
+import { HostsChip } from "./HostsShared";
 import { sanitizeInlineText } from "./safeText";
 import {
   formatDuration,
   formatTraffic,
+  isWildcardHost,
+  TUNNEL_KIND_LABEL as KIND_LABEL,
   type TunnelRuleRuntime,
   type TunnelRuleState,
   type TunnelSession,
 } from "./tunnel";
 import { clockTime } from "./trust";
 import type { TerminalWorkspace } from "./workspace";
-
-const KIND_LABEL: Record<TunnelRuleKind, TranslationKey> = {
-  local: "tunnel.kindLocal",
-  remote: "tunnel.kindRemote",
-  dynamic: "tunnel.kindDynamic",
-};
 
 const STATE_LABEL: Record<TunnelRuleState, TranslationKey> = {
   starting: "tunnel.stateStarting",
@@ -58,19 +51,6 @@ const STATE_CHIP: Record<TunnelRuleState, { bg: string; text: string; dot: strin
 };
 
 type RuleScope = "host" | "global";
-
-/**
- * Listen hosts that bind every interface (wildcard warning + confirm). An
- * empty listen host binds loopback (or the server's own name for remote
- * rules), so it is not a wildcard.
- */
-function isWildcardHost(host: string): boolean {
-  const value = host
-    .trim()
-    .toLowerCase()
-    .replace(/^\[|\]$/g, "");
-  return value === "0.0.0.0" || value === "::" || value === "::0" || value === "*";
-}
 
 function rulePathLabel(row: TunnelRuleRuntime): string {
   const target =
@@ -308,13 +288,6 @@ function TunnelEventLog(props: TunnelEventLogProps) {
       </Scroll>
     </View>
   );
-}
-
-function ruleErrorMessage(error: VaultErrorCode): string {
-  if (error === "storage") {
-    return t("tunnel.ruleDraftSaveFailed", { error: t(hostErrorKey(error)) });
-  }
-  return t(hostErrorKey(error));
 }
 
 export interface TunnelRuleFormProps {

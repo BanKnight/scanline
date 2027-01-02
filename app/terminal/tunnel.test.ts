@@ -190,7 +190,7 @@ test("TunnelSession starts unpaused rules, tracks stats and stops on dispose", a
   expect(rows.length).toBe(2);
   expect(rows[0]!.state).toBe("active");
   expect(rows[1]!.state).toBe("paused");
-  expect(rows[1]!.bind).toBe("localhost:1080");
+  expect(rows[1]!.bind).toBe("127.0.0.1:1080");
   expect(calls).toEqual(["start:r-a:localhost:9001"]);
   expect(session.title()).toBe("bastion");
   expect(session.sshCommand("r-a")).toBe(

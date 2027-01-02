@@ -47,6 +47,8 @@ import {
   type HostSessionSummary,
   type HostTerminalStatus,
   type HostTerminalWriteOutcome,
+  type HostTransportRuleDraft,
+  type HostTransportRuleOutcome,
   type HostTransportStatus,
   type HostTrustRule,
   type HostTrustRuleOutcome,
@@ -235,6 +237,21 @@ export interface ExtensionApi {
   };
   readonly transports: {
     status(owner: string): HostTransportStatus;
+    /**
+     * Request saving one tunnel rule into the vault through the host
+     * confirmation overlay (authorization `transports.write` on
+     * `scope:global` for the global library or `host:<id>` for a host rule
+     * + trust audit). The extension never writes the vault directly; the
+     * host saves the rule only after the user approves, and tunnel rules are
+     * never allowlisted. Returns `pending` when the overlay opened and
+     * `refused` otherwise.
+     */
+    requestRule(
+      owner: string,
+      hostId: string,
+      draft: HostTransportRuleDraft,
+      task?: string,
+    ): HostTransportRuleOutcome;
   };
   readonly ai: {
     status(owner: string): HostAiStatus;
@@ -547,6 +564,16 @@ export function createExtensionApi(
         requireOwnerMatch(owner);
         requireLoadedOwner(kernel, owner);
         return namespaces.transportStatus(owner);
+      },
+      requestRule(
+        owner: string,
+        hostId: string,
+        draft: HostTransportRuleDraft,
+        task?: string,
+      ): HostTransportRuleOutcome {
+        requireOwnerMatch(owner);
+        requireLoadedOwner(kernel, owner);
+        return namespaces.transportsRequestRule(owner, hostId, draft, task);
       },
     }),
     ai: Object.freeze({

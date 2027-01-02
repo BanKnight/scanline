@@ -8,6 +8,7 @@ import {
   View,
 } from "nsh";
 import { t } from "nsh/i18n";
+import { hostErrorKey } from "./errors";
 
 import {
   algorithmLabel,
@@ -21,7 +22,6 @@ import { Icon } from "../ui/Icon";
 import { isMobilePlatform } from "../ui/platform";
 import { TextField } from "../ui/TextField";
 import {
-  hostErrorKey,
   HostsCard,
   HostsChip,
   HostsPushHeader,

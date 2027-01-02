@@ -1,6 +1,8 @@
 import { computed, Picker, Scroll, signal, Text, View } from "nsh";
 import { t, type TranslationKey } from "nsh/i18n";
 
+import { hostErrorKey } from "./errors";
+
 import { algorithmLabel, type VaultErrorCode } from "../vault/model";
 import { keyNameFromFile } from "../vault/sshImport";
 import {
@@ -14,7 +16,6 @@ import { Icon } from "../ui/Icon";
 import { isMobilePlatform } from "../ui/platform";
 import { TextField } from "../ui/TextField";
 import {
-  hostErrorKey,
   HostsCard,
   HostsPushHeader,
   HostsSectionLabel,

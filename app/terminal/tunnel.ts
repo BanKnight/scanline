@@ -1,17 +1,19 @@
 import { Clipboard, signal } from "nsh";
-import { t } from "nsh/i18n";
+import { t, type TranslationKey } from "nsh/i18n";
 
 import {
   tunnelSshCommand,
   validateTunnelRuleDraft,
   type TunnelRuleDraft,
   type TunnelRuleEntry,
+  type TunnelRuleKind,
   type VaultErrorCode,
 } from "../vault/model";
 import type {
   VaultController,
   VaultTunnelRuleResult,
 } from "../vault/store";
+import { isUnspecifiedHost } from "../kernel/tunnelHost";
 import {
   parseForwardStart,
   parseForwardStats,
@@ -22,6 +24,23 @@ import { sanitizeInlineText } from "./safeText";
 
 /** Connection state of a tunnel session (design spec §6.1). */
 export type TunnelStatus = "connected" | "disconnected";
+
+/** Localized label for each tunnel rule kind (form, table and overlays). */
+export const TUNNEL_KIND_LABEL: Record<TunnelRuleKind, TranslationKey> = {
+  local: "tunnel.kindLocal",
+  remote: "tunnel.kindRemote",
+  dynamic: "tunnel.kindDynamic",
+};
+
+/**
+ * Listen hosts that bind every interface (wildcard warning + confirm),
+ * including POSIX numeric IPv4/IPv6 spellings such as `0`, `0.0`, `0x0` or
+ * expanded `0:0:0:0:0:0:0:0`. An empty listen host binds loopback, so it is
+ * not a wildcard.
+ */
+export function isWildcardHost(host: string): boolean {
+  return isUnspecifiedHost(host);
+}
 
 /** Live state of one rule (persisted rules only carry `paused`). */
 export type TunnelRuleState =
@@ -339,7 +358,6 @@ export class TunnelSession {
       row.rule,
       this.host,
       this.effectiveUsername,
-      this.title(),
     );
   }
 
@@ -472,8 +490,9 @@ export class TunnelSession {
   }
 
   private configuredBind(rule: TunnelRuleEntry): string {
-    const host =
-      rule.bindHost.trim() || (rule.kind === "remote" ? this.title() : "localhost");
+    // The Rust engine maps an empty listen host to 127.0.0.1 for every kind
+    // (remote forwards pass it to tcpip_forward), so previews match reality.
+    const host = rule.bindHost.trim() || "127.0.0.1";
     const port = rule.bindPort === 0 ? "auto" : String(rule.bindPort);
     return `${host}:${port}`;
   }

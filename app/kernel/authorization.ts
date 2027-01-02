@@ -261,35 +261,52 @@ export class AuthorizationKernel {
     resource?: string,
     context?: AuthorizationContext,
   ): AuthorizationResult {
+    const result = this.evaluate(owner, capability, resource);
+    this.recordAudit(owner, capability, resource, context, result);
+    return result;
+  }
+
+  /**
+   * Evaluates the same policy decision without writing to the audit ring.
+   * Host-side re-checks (for example when an approval overlay settles) use
+   * this so an unrelated pending request does not add a second audit row.
+   */
+  evaluate(
+    owner: string,
+    capability: string,
+    resource?: string,
+  ): AuthorizationResult {
     const validOwner = typeof owner === "string" && OWNER_ID.test(owner);
     const validCapability = typeof capability === "string" && CAPABILITY.test(capability);
     const validResource =
       resource === undefined ||
       (typeof resource === "string" && isValidResource(resource));
-    let result: AuthorizationResult;
     if (!validOwner || !validCapability || !validResource) {
-      result = { allowed: false, decision: "deny", reason: "invalid" };
-    } else if (!this.ownerExists(owner)) {
-      result = { allowed: false, decision: "deny", reason: "unknown-owner" };
-    } else {
-      const wildcard = this.policies.get(policyKey(owner, capability));
-      const exact =
-        resource === undefined
-          ? undefined
-          : this.policies.get(policyKey(owner, capability, resource));
-      const decisions = [wildcard?.decision, exact?.decision].filter(
-        (entry): entry is AuthorizationDecision => entry !== undefined,
-      );
-      if (decisions.includes("deny")) {
-        result = { allowed: false, decision: "deny", reason: "policy-deny" };
-      } else if (decisions.includes("allow")) {
-        result = { allowed: true, decision: "allow", reason: "policy-allow" };
-      } else {
-        result = { allowed: false, decision: "deny", reason: "default-deny" };
-      }
+      return { allowed: false, decision: "deny", reason: "invalid" };
     }
-    this.recordAudit(owner, capability, resource, context, result);
-    return result;
+    if (!this.ownerExists(owner)) {
+      return { allowed: false, decision: "deny", reason: "unknown-owner" };
+    }
+    const wildcard = this.policies.get(policyKey(owner, capability));
+    const exact =
+      resource === undefined
+        ? undefined
+        : this.policies.get(policyKey(owner, capability, resource));
+    const decisions = [wildcard?.decision, exact?.decision].filter(
+      (entry): entry is AuthorizationDecision => entry !== undefined,
+    );
+    if (decisions.includes("deny")) {
+      return { allowed: false, decision: "deny", reason: "policy-deny" };
+    }
+    if (decisions.includes("allow")) {
+      return { allowed: true, decision: "allow", reason: "policy-allow" };
+    }
+    return { allowed: false, decision: "deny", reason: "default-deny" };
+  }
+
+  /** Whether an owner is currently loaded according to the host hook. */
+  hasOwner(owner: string): boolean {
+    return typeof owner === "string" && OWNER_ID.test(owner) && this.ownerExists(owner);
   }
 
   // ---- Audit ----
