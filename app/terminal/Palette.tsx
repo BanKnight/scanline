@@ -1,5 +1,6 @@
 import {
   cleanup,
+  colorScheme,
   computed,
   effect,
   horizontalSizeClass,
@@ -41,7 +42,13 @@ import {
 } from "./blockView";
 import type { CommandBlock } from "./blocks";
 import { BUILTIN_COMMANDS, type BuiltinCommand } from "./commands";
+import { fuzzyFilter, highlightSegments } from "./fuzzy";
 import { RECENT_BLOCKS_LIMIT } from "./session";
+import {
+  SESSION_ICON,
+  sessionEntryLabel,
+  sessionTypeLabel,
+} from "./sessionEntry";
 import { clipTextEnd, isRerunAllowed, sanitizeInlineText } from "./safeText";
 import type { TerminalWorkspace } from "./workspace";
 
@@ -88,6 +95,15 @@ type PaletteItem =
       subtitle: string;
     }
   | {
+      kind: "tab";
+      id: string;
+      title: string;
+      subtitle: string;
+      panelId: string;
+      icon: IconName;
+      active: boolean;
+    }
+  | {
       kind: "ai";
       id: string;
       title: string;
@@ -97,7 +113,25 @@ type PaletteItem =
 
 type PaletteRow =
   | { kind: "header"; id: string; title: string }
-  | { kind: "item"; id: string; index: number; item: PaletteItem };
+  | {
+      kind: "item";
+      id: string;
+      index: number;
+      item: PaletteItem;
+      /** Character indices in the item title matched by the fuzzy query. */
+      matches: number[];
+    };
+
+interface PaletteCandidate {
+  item: PaletteItem;
+  /** Primary label first (highlighted), then secondary search fields. */
+  fields: string[];
+}
+
+interface PaletteSectionEntry {
+  item: PaletteItem;
+  matches: number[];
+}
 
 interface BlockDisplay {
   source: CommandBlock;
@@ -212,7 +246,34 @@ export function Palette(props: PaletteProps) {
   const built = computed<PaletteSections>(() => {
     // Rebuild while open when plugins register/unregister commands.
     workspace.pluginRevision();
-    const q = query().trim().toLowerCase();
+    const rawQuery = query().trim();
+    const queryTokens = rawQuery
+      .toLowerCase()
+      .split(/\s+/)
+      .filter((token) => token.length > 0);
+    const rank = (
+      candidates: PaletteCandidate[],
+      prefilter = false,
+    ): PaletteSectionEntry[] => {
+      // Optional cheap necessary-condition prefilter before the fuzzy scorer:
+      // each query token must be a subsequence of a single field, so the
+      // token's first character must appear in some field. This avoids
+      // scoring every long block preview on each keystroke.
+      const pool =
+        prefilter && queryTokens.length > 0
+          ? candidates.filter((candidate) => {
+              const fields = candidate.fields.map((field) => field.toLowerCase());
+              return queryTokens.every((token) =>
+                fields.some((field) => field.includes(token[0]!)),
+              );
+            })
+          : candidates;
+      const filtered = fuzzyFilter(rawQuery, pool, (candidate) => candidate.fields);
+      return filtered.map(({ item, indices }) => ({
+        item: item.item,
+        matches: indices,
+      }));
+    };
     const config = props.config();
     // First-party commands are contributed by the `core` owner through the
     // public commands API; the catalog adds localized captions, icons and
@@ -220,7 +281,7 @@ export function Palette(props: PaletteProps) {
     const kernelCommands = workspace.plugins.kernel.listCommands();
     const coreCommands = kernelCommands.filter((def) => def.owner === "core");
     const coreIds = new Set(coreCommands.map((def) => def.id));
-    const commandItems: PaletteItem[] = [];
+    const commandCandidates: PaletteCandidate[] = [];
     const ordered: Array<{ id: string; title: string; meta?: BuiltinCommand }> = [];
     for (const def of BUILTIN_COMMANDS) {
       if (!coreIds.has(def.id)) continue;
@@ -232,73 +293,62 @@ export function Palette(props: PaletteProps) {
       ordered.push({ id: def.id, title: title.length > 0 ? title : def.id });
     }
     for (const entry of ordered) {
-      if (
-        q.length > 0 &&
-        !entry.title.toLowerCase().includes(q) &&
-        !entry.id.toLowerCase().includes(q)
-      ) {
-        continue;
-      }
       const meta = entry.meta;
-      commandItems.push({
-        kind: "command",
-        id: `cmd-${entry.id}`,
-        title: entry.title,
-        subtitle: "",
-        shortcut: meta?.actionId
-          ? resolveShortcut(config.shortcuts, meta.actionId)
-          : meta?.shortcutKey ?? "",
-        icon: meta?.icon ?? "terminal",
-        commandId: entry.id,
-        revealFocus: meta?.revealFocus === true,
+      commandCandidates.push({
+        item: {
+          kind: "command",
+          id: `cmd-${entry.id}`,
+          title: entry.title,
+          subtitle: "",
+          shortcut: meta?.actionId
+            ? resolveShortcut(config.shortcuts, meta.actionId)
+            : meta?.shortcutKey ?? "",
+          icon: meta?.icon ?? "terminal",
+          commandId: entry.id,
+          revealFocus: meta?.revealFocus === true,
+        },
+        fields: [entry.title, entry.id, meta?.keywords ?? ""],
       });
     }
-    const pluginItems: PaletteItem[] = [];
+    const commandEntries = rank(commandCandidates);
+    const pluginCandidates: PaletteCandidate[] = [];
     for (const def of kernelCommands) {
       if (def.owner === "core") continue;
       const title = sanitizeInlineText(clipTextEnd(def.title, 120)).trim();
       const displayTitle = title.length > 0 ? title : def.id;
-      if (
-        q.length > 0 &&
-        !displayTitle.toLowerCase().includes(q) &&
-        !def.id.toLowerCase().includes(q) &&
-        !def.owner.toLowerCase().includes(q)
-      ) {
-        continue;
-      }
-      pluginItems.push({
-        kind: "plugin",
-        id: `plugin-${def.id}`,
-        title: displayTitle,
-        subtitle: t("palette.pluginCommand", { owner: def.owner }),
-        commandId: def.id,
+      pluginCandidates.push({
+        item: {
+          kind: "plugin",
+          id: `plugin-${def.id}`,
+          title: displayTitle,
+          subtitle: t("palette.pluginCommand", { owner: def.owner }),
+          commandId: def.id,
+        },
+        fields: [displayTitle, def.id, def.owner],
       });
     }
-    const snippetItems: PaletteItem[] = [];
+    const pluginEntries = rank(pluginCandidates);
+    const snippetCandidates: PaletteCandidate[] = [];
     for (const snippet of config.snippets) {
-      if (snippetItems.length >= MAX_PALETTE_SNIPPETS) break;
       const title = sanitizeInlineText(clipTextEnd(snippet.name, 128));
-      if (
-        q.length > 0 &&
-        !title.toLowerCase().includes(q) &&
-        !snippet.id.toLowerCase().includes(q) &&
-        !snippet.command.toLowerCase().includes(q)
-      ) {
-        continue;
-      }
-      snippetItems.push({
-        kind: "snippet",
-        id: `snippet-${snippet.id}`,
-        title,
-        subtitle: sanitizeInlineText(clipTextEnd(snippet.command, 160)),
-        snippet,
+      snippetCandidates.push({
+        item: {
+          kind: "snippet",
+          id: `snippet-${snippet.id}`,
+          title,
+          subtitle: sanitizeInlineText(clipTextEnd(snippet.command, 160)),
+          snippet,
+        },
+        fields: [title, snippet.id, snippet.command],
       });
     }
-    const blockItems: PaletteItem[] = [];
-    if (q.length > 0) {
+    const snippetEntries = rank(snippetCandidates).slice(0, MAX_PALETTE_SNIPPETS);
+    const blockEntries: PaletteSectionEntry[] = [];
+    if (rawQuery.length > 0) {
       const recent = blocks();
       const fallback = t("blocks.untitled");
-      for (let i = recent.length - 1; i >= 0 && blockItems.length < MAX_PALETTE_BLOCKS; i -= 1) {
+      const blockCandidates: PaletteCandidate[] = [];
+      for (let i = recent.length - 1; i >= 0; i -= 1) {
         const block = recent[i]!;
         let display = blockDisplayCache.get(block.id);
         if (
@@ -320,24 +370,47 @@ export function Palette(props: PaletteProps) {
           if (blockDisplayCache.size >= 256) blockDisplayCache.clear();
           blockDisplayCache.set(block.id, display);
         }
-        if (
-          !display.command.toLowerCase().includes(q) &&
-          !display.preview.toLowerCase().includes(q)
-        ) {
-          continue;
-        }
         const subtitle =
           display.preview.length > 0
             ? display.preview
             : block.exitCode !== null
               ? t("blocks.exitCode", { code: block.exitCode })
               : t("blocks.running");
-        blockItems.push({
-          kind: "block",
-          id: `block-${block.id}`,
-          title: display.title,
-          subtitle: sanitizeInlineText(clipTextEnd(subtitle, 120)),
+        blockCandidates.push({
+          item: {
+            kind: "block",
+            id: `block-${block.id}`,
+            title: display.title,
+            subtitle: sanitizeInlineText(clipTextEnd(subtitle, 120)),
+          },
+          fields: [display.title, display.command, display.preview],
         });
+      }
+      for (const entry of rank(blockCandidates, true).slice(0, MAX_PALETTE_BLOCKS)) {
+        blockEntries.push(entry);
+      }
+    }
+    const tabEntries: PaletteSectionEntry[] = [];
+    if (rawQuery.length > 0) {
+      const entries = workspace.sessionEntries();
+      if (entries.length > 1) {
+        const tabCandidates: PaletteCandidate[] = entries.map((entry) => {
+          const title = sessionEntryLabel(entry);
+          const typeLabel = sessionTypeLabel(entry.type);
+          return {
+            item: {
+              kind: "tab",
+              id: `tab-${entry.panelId}`,
+              title,
+              subtitle: title === typeLabel ? "" : typeLabel,
+              panelId: entry.panelId,
+              icon: SESSION_ICON[entry.type],
+              active: entry.active,
+            },
+            fields: [title, entry.title, entry.type],
+          };
+        });
+        for (const entry of rank(tabCandidates)) tabEntries.push(entry);
       }
     }
     let aiItem: PaletteItem;
@@ -359,25 +432,31 @@ export function Palette(props: PaletteProps) {
         guidance: true,
       };
     }
-    const sections: Array<{ key: string; title: string; items: PaletteItem[] }> = [
-      { key: "ai", title: t("palette.sectionAi"), items: [aiItem] },
-      { key: "commands", title: t("palette.sectionCommands"), items: commandItems },
-      { key: "plugins", title: t("palette.sectionPlugins"), items: pluginItems },
-      { key: "snippets", title: t("palette.sectionSnippets"), items: snippetItems },
-      { key: "blocks", title: t("palette.sectionBlocks"), items: blockItems },
+    const sections: Array<{ key: string; title: string; entries: PaletteSectionEntry[] }> = [
+      {
+        key: "ai",
+        title: t("palette.sectionAi"),
+        entries: [{ item: aiItem, matches: [] }],
+      },
+      { key: "commands", title: t("palette.sectionCommands"), entries: commandEntries },
+      { key: "plugins", title: t("palette.sectionPlugins"), entries: pluginEntries },
+      { key: "snippets", title: t("palette.sectionSnippets"), entries: snippetEntries },
+      { key: "tabs", title: t("palette.sectionTabs"), entries: tabEntries },
+      { key: "blocks", title: t("palette.sectionBlocks"), entries: blockEntries },
     ];
     const flat: PaletteItem[] = [];
     const rows: PaletteRow[] = [];
     for (const section of sections) {
-      if (section.items.length === 0) continue;
+      if (section.entries.length === 0) continue;
       rows.push({ kind: "header", id: `header-${section.key}`, title: section.title });
-      for (const item of section.items) {
-        flat.push(item);
+      for (const entry of section.entries) {
+        flat.push(entry.item);
         rows.push({
           kind: "item",
-          id: `row-${item.id}`,
+          id: `row-${entry.item.id}`,
           index: flat.length - 1,
-          item,
+          item: entry.item,
+          matches: entry.matches,
         });
       }
     }
@@ -653,6 +732,16 @@ export function Palette(props: PaletteProps) {
       case "block":
         workspace.closePalette(true);
         workspace.toggleBlocksPanel();
+        break;
+      case "tab":
+        // Switch views first so a refused switch (disposed workspace) leaves
+        // the palette open instead of vanishing with nothing selected.
+        if (workspace.view() !== "terminal" && !workspace.setView("terminal")) {
+          break;
+        }
+        workspace.closePalette(false);
+        workspace.selectPanel(item.panelId);
+        props.onFocusChanged();
         break;
       case "ai":
         if (!item.guidance) runAi();
@@ -983,6 +1072,16 @@ function PaletteRowView(props: PaletteRowViewProps) {
   });
   const title = computed(() => item()?.title ?? "");
   const subtitle = computed(() => item()?.subtitle ?? "");
+  const matches = computed<number[]>(() => {
+    const row = props.row();
+    return row.kind === "item" ? row.matches : [];
+  });
+  const segments = computed(() =>
+    highlightSegments(title(), matches()).map((segment, index) => ({
+      ...segment,
+      key: `${index}:${segment.hit ? "h" : "p"}`,
+    })),
+  );
   const shortcut = computed(() => {
     const current = item();
     return current !== null && current.kind === "command" ? current.shortcut : "";
@@ -993,16 +1092,27 @@ function PaletteRowView(props: PaletteRowViewProps) {
     if (current.kind === "command") return current.icon;
     if (current.kind === "snippet") return "command";
     if (current.kind === "block") return "blocks";
+    if (current.kind === "tab") return current.icon;
     return "sparkles";
   });
   const iconTone = computed<IconTone>(() => {
     const current = item();
+    if (current !== null && current.kind === "tab") {
+      if (!current.active) return "ink-2";
+      // Light brand on the selected tint row is 2.68:1 (< 3:1); the title
+      // ink keeps the active icon at 15:1 in light while dark keeps brand.
+      return colorScheme() === "light" ? "ink-title" : "brand";
+    }
     if (current !== null && current.kind === "ai" && !current.guidance) return "brand";
     return current !== null && current.kind === "ai" ? "ink-3" : "ink-2";
   });
   const rowSelected = computed(() => {
     const row = props.row();
     return row.kind === "item" && props.selected() === row.index;
+  });
+  const tabActive = computed(() => {
+    const current = item();
+    return current !== null && current.kind === "tab" && current.active;
   });
   const guidance = computed(() => {
     const current = item();
@@ -1016,13 +1126,28 @@ function PaletteRowView(props: PaletteRowViewProps) {
       ? `${base} bg-tint`
       : `${base} bg-transparent hover:bg-tint active:bg-fill-search transition-colors duration-[120ms] motion-reduce:transition-none`;
   });
+
   const rowLabel = computed(() => {
     const current = item();
     if (current === null) return "";
-    return current.subtitle.length > 0
+    const base = current.subtitle.length > 0
       ? `${current.title} — ${current.subtitle}`
       : current.title;
+    return tabActive() ? `${base} — ${t("palette.tabCurrent")}` : base;
   });
+  // Light brand text on brand-tint is below AA (2.4–3.1:1); use the ink
+  // title token in light and keep brand in dark (8–11:1). The tint fill
+  // still carries the brand cue in both themes.
+  const hitClass = computed(() =>
+    colorScheme() === "light"
+      ? "bg-brand-tint text-ink-title"
+      : "bg-brand-tint text-brand",
+  );
+  const currentClass = computed(() =>
+    colorScheme() === "light"
+      ? "shrink-0 rounded-(--r-chip) bg-brand-tint px-1.5 py-0.5 text-(length:--text-micro) text-ink-title"
+      : "shrink-0 rounded-(--r-chip) bg-brand-tint px-1.5 py-0.5 text-(length:--text-micro) text-brand",
+  );
   const press = () => {
     const current = item();
     if (current !== null) props.onActivate(current);
@@ -1042,14 +1167,26 @@ function PaletteRowView(props: PaletteRowViewProps) {
         <View
           role="button"
           accessibilityLabel={rowLabel()}
+          accessibilityState={{ selected: tabActive() }}
           class={rowClass()}
           testID={testId()}
           onPress={press}
         >
           <Icon name={icon()} size={14} tone={iconTone()} />
           <View class="flex-1 flex-col" style={{ minWidth: 0 }}>
-            <Text class="truncate text-(length:--text-caption) text-ink-1">
-              {title()}
+            <Text
+              class="truncate text-(length:--text-caption) text-ink-1"
+              testID={`${testId()}-title`}
+            >
+              <Each of={segments()} key={(segment) => segment.key}>
+                {(segment) =>
+                  segment().hit ? (
+                    <Text class={hitClass()}>{segment().text}</Text>
+                  ) : (
+                    <Text>{segment().text}</Text>
+                  )
+                }
+              </Each>
             </Text>
             <If when={subtitle().length > 0}>
               <Text class="truncate text-(length:--text-micro) text-ink-3">
@@ -1057,6 +1194,11 @@ function PaletteRowView(props: PaletteRowViewProps) {
               </Text>
             </If>
           </View>
+          <If when={tabActive()}>
+            <Text class={currentClass()}>
+              {t("palette.tabCurrent")}
+            </Text>
+          </If>
           <If when={shortcut().length > 0}>
             <Text class="shrink-0 rounded-(--r-chip) border border-sep bg-card px-1.5 py-0.5 text-(length:--text-micro) text-ink-3">
               {keymap.label(shortcut())}

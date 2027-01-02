@@ -16,6 +16,8 @@ export interface BuiltinCommand {
   /** Fixed key chord shown as a hint, passed to `keymap.label`. */
   shortcutKey?: string;
   icon: IconName;
+  /** Extra space-separated aliases matched by the palette's fuzzy search. */
+  keywords?: string;
   /** Whether the palette re-selects the focused pane after running. */
   revealFocus?: boolean;
   /** Performs the command on the focused pane; the palette closes first. */
@@ -28,6 +30,7 @@ export const BUILTIN_COMMANDS: readonly BuiltinCommand[] = [
     titleKey: "palette.cmd.newTab",
     actionId: "new-tab",
     icon: "plus",
+    keywords: "open create add session shell",
     revealFocus: true,
     run(workspace) {
       workspace.newTab();
@@ -38,6 +41,7 @@ export const BUILTIN_COMMANDS: readonly BuiltinCommand[] = [
     titleKey: "palette.cmd.splitRight",
     actionId: "split-right",
     icon: "split",
+    keywords: "pane vertical columns",
     revealFocus: true,
     run(workspace) {
       workspace.split(undefined, "right", false);
@@ -48,6 +52,7 @@ export const BUILTIN_COMMANDS: readonly BuiltinCommand[] = [
     titleKey: "palette.cmd.splitDown",
     actionId: "split-down",
     icon: "split",
+    keywords: "pane horizontal rows",
     revealFocus: true,
     run(workspace) {
       workspace.split(undefined, "down", false);
@@ -58,6 +63,7 @@ export const BUILTIN_COMMANDS: readonly BuiltinCommand[] = [
     titleKey: "palette.cmd.agentPane",
     actionId: "agent-pane",
     icon: "sparkles",
+    keywords: "ai assistant side panel",
     run(workspace) {
       workspace.toggleAgentPane();
     },
@@ -66,6 +72,7 @@ export const BUILTIN_COMMANDS: readonly BuiltinCommand[] = [
     id: "blocks",
     titleKey: "palette.cmd.blocks",
     icon: "blocks",
+    keywords: "history outputs drawer",
     revealFocus: true,
     run(workspace) {
       workspace.toggleBlocksPanel();
@@ -75,6 +82,7 @@ export const BUILTIN_COMMANDS: readonly BuiltinCommand[] = [
     id: "trust-rules",
     titleKey: "palette.cmd.trustRules",
     icon: "shield",
+    keywords: "allow rules allowlist security approval",
     run(workspace) {
       workspace.openTrustRules();
     },
@@ -84,6 +92,7 @@ export const BUILTIN_COMMANDS: readonly BuiltinCommand[] = [
     titleKey: "palette.cmd.search",
     actionId: "search",
     icon: "search",
+    keywords: "find query",
     run(workspace) {
       workspace.openSearch();
     },

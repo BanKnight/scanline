@@ -39,7 +39,7 @@ import {
   resolveShortcut,
   type ShortcutActionId,
 } from "../settings/shortcuts";
-import { Icon, type IconName } from "../ui/Icon";
+import { Icon } from "../ui/Icon";
 import { isMobilePlatform } from "../ui/platform";
 import { IconButton } from "../ui/IconButton";
 import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../ui/Menu";
@@ -91,6 +91,7 @@ import { TrustRules } from "./TrustRules";
 import { TrustToastView } from "./TrustToast";
 import { SftpConflictOverlay, SftpPanel } from "./SftpPanel";
 import { SessionPlaceholder, TunnelPanel, TunnelRuleForm } from "./TunnelPanel";
+import { SESSION_ICON } from "./sessionEntry";
 import { MAX_PANES, TerminalWorkspace, type SessionType } from "./workspace";
 
 const ANSI_TOKENS = [
@@ -1109,13 +1110,6 @@ interface SessionTabProps {
 }
 
 /** A tab's content: terminal icon, title, number badge and mirror chip. */
-const SESSION_TYPE_ICON: Record<SessionType, IconName> = {
-  terminal: "terminal",
-  sftp: "folder",
-  tunnel: "tunnel",
-  rdp: "monitor",
-};
-
 function SessionTab(props: SessionTabProps) {
   const tabType = props.workspace.panelSessionType(props.tab.panel);
   const session = computed(() => props.workspace.sessionFor(props.tab.panel));
@@ -1174,7 +1168,7 @@ function SessionTab(props: SessionTabProps) {
       style={{ minWidth: 0 }}
       testID={`session-tab-${props.tab.panel}`}
     >
-      <Icon name={SESSION_TYPE_ICON[tabType]} size={14} tone="ink-2" />
+      <Icon name={SESSION_ICON[tabType]} size={14} tone="ink-2" />
       <Text
         class="truncate text-(length:--text-caption)"
         style={{ minWidth: 0, maxWidth: 180 }}

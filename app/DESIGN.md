@@ -351,11 +351,32 @@ The M3 surfaces extend the terminal chrome without replacing the design system: 
   (`min-h-[44px] px-3 py-2`); the `mod+k` chip and `palette.navigateHint` are hidden. Top row: `TextField` with `command` icon (`fill-input`, `r-seg`,
   `autoFocus`), `mod+k` keycap chip (`r-chip`), close `IconButton sm`. List: `Scroll` `max-h-[360px]` with
   AI pinned first (the NL row stays visible even with an empty query), then section headers Commands /
-  Snippets / Blocks (`text-micro` 600 `ink-3`); rows `rounded-(--r-seg)` with icon, title (`text-caption`
-  `ink-1`), optional subtitle (`text-micro` `ink-3`), shortcut keycap (`r-chip`, `border-sep`, `bg-card`,
-  `text-micro` `ink-3`); selected row `border-transparent bg-tint` (no brand border, per prototype),
-  unselected row hover `bg-tint`, active `bg-fill-search` (`transition-colors duration-[120ms]`,
-  reduced-motion class). Snippet form: `bg-card`, `border-sep`, `r-seg`, `p-2`, param fields
+  Plugins / Snippets / Tabs / Blocks (`text-micro` 600 `ink-3`; Plugins and Tabs appear only when they have
+  rows, Tabs only for multiple sessions with a non-empty query); rows `rounded-(--r-seg)` with icon, title
+  (`text-caption` `ink-1`), optional subtitle (`text-micro` `ink-3`), shortcut keycap (`r-chip`,
+  `border-sep`, `bg-card`, `text-micro` `ink-3`); selected row `border-transparent bg-tint` (no brand
+  border, per prototype), unselected row hover `bg-tint`, active `bg-fill-search`
+  (`transition-colors duration-[120ms]`, reduced-motion class).
+  Filtering and ranking are fuzzy (`terminal/fuzzy.ts`): every whitespace token must match within one
+  candidate field (case-insensitive contiguous substring, word-start acronym such as `nwtb` → New terminal
+  tab, or cross-field across separate tokens), preferring earlier/shorter matches; scattered mid-word
+  coincidences are rejected; empty query keeps catalog order. Matched characters in the visible title are
+  rendered as nested `Text` spans with `bg-brand-tint` tint plus theme-adaptive ink: light `text-ink-title`,
+  dark `text-brand` (the prototype's brand-colored `<b>` highlight; tint + text color instead of bold to
+  avoid layout jitter). Light brand on `brand-tint` is 2.4–3.1:1 (< AA 4.5:1), so light uses `ink-title`
+  (≈15:1) while dark keeps brand (8–11:1); the tint fill carries the brand cue in both themes. Segment
+  spans are keyed by `${index}:${hit ? "h" : "p"}` so a character flipping between plain and hit as the
+  query changes rebuilds its `If` branch instead of reusing the first render's style (NSH `Each` keys
+  reuse rows by key; positional index keys kept the old plain/hit branch after a query update). Tab rows
+  use `SESSION_ICON` and `sessionEntryLabel`/`sessionTypeLabel` from `terminal/sessionEntry.ts` (shared
+  with `MobileAppBar`), `ink-2` icon (active tab `ink-title` in light / `brand` in dark — same AA reason
+  as hit text), `accessibilityState={{ selected: tabActive() }}`, `rowLabel` appending `palette.tabCurrent`,
+  and the active tab carries a trailing `palette.tabCurrent` badge (`r-chip`, `bg-brand-tint`,
+  `text-ink-title` in light / `text-brand` in dark, `text-micro`). Activating a tab row closes the
+  palette, switches to the terminal view if needed and `selectPanel`s the tab. Tabs are a fifth scope
+  alongside the spec's four-in-one input (commands / NL / blocks / snippets, `scanline-uiux/src/design_spec.md` §6)
+  — a documented deviation pending spec/user ruling; they appear only when multiple sessions exist and
+  the query is non-empty, after Snippets. Snippet form: `bg-card`, `border-sep`, `r-seg`, `p-2`, param fields
   `ui/TextField`, preview box `bg-term` + `border-sep` + `r-seg` `px-2.5 py-2` (label `text-micro` `ink-3`,
   command `text-caption` mono `term-ink`), inline validation `text-micro` (`ink-3` for incomplete params,
   `danger-text` for over-limit or insert refusal), primary Insert button. AI card: `bg-card` +

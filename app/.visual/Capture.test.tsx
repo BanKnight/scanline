@@ -65,6 +65,7 @@ const CLEAN_PROMPT =
 async function cleanPrompt(
   app: Awaited<ReturnType<typeof open>>,
   keepIntegration = false,
+  panel = "",
 ) {
   // Let the terminal mount and take keyboard focus before sending keys.
   await app.wait(300);
@@ -76,10 +77,11 @@ async function cleanPrompt(
     ? "PS1='scanline$ ';printf '\\033]0;Scanline\\007';clear\n"
     : CLEAN_PROMPT;
   await typeKeys(app, script);
+  const selector = panel === "" ? null : `id:${panel}`;
   await app.waitUntil(
     () =>
-      app.texts().some((text) => /^scanline\$\s*$/.test(text)) &&
-      !app.texts().some((text) => text.includes("PROMPT_COMMAND")),
+      app.texts(selector).some((text) => /^scanline\$\s*$/.test(text)) &&
+      !app.texts(selector).some((text) => text.includes("PROMPT_COMMAND")),
     { timeout: 5000 },
   );
   await app.wait(200);
@@ -395,6 +397,56 @@ test(
     await app.waitUntil(() => app.shows("id:palette"), { timeout: 5000 });
     await app.wait(250);
     await app.screenshot("../docs/screenshots/current-palette.png");
+  },
+  120_000,
+);
+
+test(
+  "refreshes docs/screenshots/current-palette-search.png",
+  async () => {
+    // PaletteSearchApp uses `/bin/sh` (dash) so bash's OSC 133 integration rc
+    // does not record a startup block with the builder's prompt; the only
+    // block in this shot is the deterministic fake below.
+    const app = await open("./PaletteSearchApp.tsx", {
+      width: 1240,
+      height: 710,
+      colorScheme: "light",
+      locale: "en-US",
+      localeSettings: { languages: ["en-US"] },
+    });
+    await app.waitUntil(() => app.texts().includes("Running"), { timeout: 15000 });
+    await cleanPrompt(app);
+    const setTitle = (title: string) =>
+      `printf '\\033]0;${title}\\007'\n`;
+    await typeKeys(app, setTitle("Deploy staging"));
+    await app.waitUntil(
+      () => app.texts().some((text) => text === "Deploy staging"),
+      { timeout: 5000 },
+    );
+    await app.keyboard.press("mod+t");
+    await app.waitUntil(() => app.shows("id:terminal-2"), { timeout: 5000 });
+    await cleanPrompt(app, false, "terminal-2");
+    await typeKeys(app, setTitle("Tail logs"));
+    await app.waitUntil(
+      () => app.texts().some((text) => text === "Tail logs"),
+      { timeout: 5000 },
+    );
+    // A deterministic captured block matching "tail" (its command is in the
+    // palette search fields, its preview is the output); clear it off screen.
+    await typeKeys(app, fakeBlock("tail -n 50 app.log", "GET /health 200", 0));
+    await typeKeys(app, "clear\n");
+    await app.wait(300);
+    await app.keyboard.press("mod+k");
+    await app.waitUntil(() => app.shows("id:palette"), { timeout: 5000 });
+    await typeKeys(app, "tail");
+    await app.waitUntil(() => app.shows("id:palette-row-tab-terminal-2"), {
+      timeout: 5000,
+    });
+    await app.waitUntil(() => app.shows("id:palette-row-block-1"), {
+      timeout: 5000,
+    });
+    await app.wait(250);
+    await app.screenshot("../docs/screenshots/current-palette-search.png");
   },
   120_000,
 );

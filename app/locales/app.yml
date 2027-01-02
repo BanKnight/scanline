@@ -404,6 +404,14 @@ palette.sectionBlocks:
   en: Command blocks
   zh-CN: 命令块
 
+palette.sectionTabs:
+  en: Tabs
+  zh-CN: 标签
+
+palette.tabCurrent:
+  en: Current
+  zh-CN: 当前
+
 palette.sectionAi:
   en: AI
   zh-CN: AI
@@ -461,8 +469,8 @@ palette.insertFailed:
   zh-CN: 当前无法插入：请先清空提示符行并等待 shell 就绪。
 
 palette.empty:
-  en: No matching commands
-  zh-CN: 没有匹配的命令
+  en: No matching results
+  zh-CN: 没有匹配结果
 
 palette.navigateHint:
   en: ↑↓ select · Enter run · Esc close

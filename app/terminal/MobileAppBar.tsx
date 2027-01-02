@@ -2,10 +2,11 @@ import { Button as BaseButton } from "nsh/base";
 import { computed, Text, View } from "nsh";
 import { t } from "nsh/i18n";
 
-import { Icon, type IconName } from "../ui/Icon";
+import { Icon } from "../ui/Icon";
 import { IconButton } from "../ui/IconButton";
 import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../ui/Menu";
 import { sanitizeInlineText } from "./safeText";
+import { SESSION_ICON, sessionEntryLabel } from "./sessionEntry";
 import { SETTINGS_GROUP_TITLE } from "./SettingsView";
 import {
   MAX_PANES,
@@ -13,27 +14,6 @@ import {
   type SessionType,
   type TerminalWorkspace,
 } from "./workspace";
-
-const SESSION_ICON: Record<SessionType, IconName> = {
-  terminal: "terminal",
-  sftp: "folder",
-  tunnel: "tunnel",
-  rdp: "monitor",
-};
-
-function sessionEntryLabel(entry: SessionEntry): string {
-  if (entry.type === "tunnel") {
-    const title = sanitizeInlineText(entry.title).trim();
-    return title.length > 0 ? title : t("tunnel.title");
-  }
-  if (entry.type === "sftp") {
-    const title = sanitizeInlineText(entry.title).trim();
-    return title.length > 0 ? title : t("session.typeSftp");
-  }
-  if (entry.type === "rdp") return t("session.typeRdp");
-  const title = sanitizeInlineText(entry.title).trim();
-  return title.length > 0 ? title : t("terminal.label");
-}
 
 /** Session switcher rows shared by the terminal, tunnel and placeholder drawers. */
 function SessionMenuItems(props: {

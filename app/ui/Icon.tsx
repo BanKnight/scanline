@@ -91,6 +91,7 @@ export type IconTone =
   | "danger-text"
   | "success-text"
   | "chevron"
+  | "ink-title"
   | "ink-1"
   | "ink-2"
   | "ink-3"
@@ -152,6 +153,7 @@ const TONES: Record<IconTone, () => string> = {
   "danger-text": () => token("danger-text"),
   "success-text": () => token("success-text"),
   chevron: () => token("chevron"),
+  "ink-title": () => token("ink-title"),
   "ink-1": () => token("ink-1"),
   "ink-2": () => token("ink-2"),
   "ink-3": () => token("ink-3"),

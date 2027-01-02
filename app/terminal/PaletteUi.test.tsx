@@ -1,9 +1,42 @@
 import { expect, test } from "nsh/test";
+
+import baseTheme from "../theme.json";
 import { open } from "./testSupport";
 
+type ThemeVars = Record<string, string>;
+const THEME_VARS = (baseTheme as { cssVars: { light: ThemeVars; dark: ThemeVars } })
+  .cssVars;
+/** Resolves a theme token to the `#rrggbbaa` form `spanStyle` reports. */
+function themeColor(scheme: "light" | "dark", name: string): string {
+  const value = THEME_VARS[scheme][name]!;
+  if (value.startsWith("#")) {
+    const hex = value.length === 4
+      ? value.slice(1).split("").map((c) => c + c).join("")
+      : value.slice(1);
+    return `#${hex.toLowerCase()}ff`.slice(0, 9);
+  }
+  const match = /^rgba\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*\)$/i.exec(value);
+  if (match === null) throw new Error(`unexpected theme color: ${value}`);
+  const channels = [1, 2, 3].map((i) => Math.round(Number(match[i])));
+  const alpha = Math.round(Number(match[4]) * 255);
+  return `#${channels.map((c) => c.toString(16).padStart(2, "0")).join("")}${alpha.toString(16).padStart(2, "0")}`;
+}
+
 const DESKTOP = { width: 1240, height: 710, platform: "linux" as const };
+const ANDROID = {
+  platform: "android" as const,
+  locale: "en-US",
+  localeSettings: { languages: ["en-US"] },
+};
 const NL = String.fromCharCode(10);
+const BS = String.fromCharCode(92);
 const mark = (payload: string) => `\\033]${payload}\\007`;
+
+function setTitle(title: string): string {
+  // A plain prompt stops the shell's PS1 from overwriting the title after
+  // the command returns.
+  return `PS1='$ '; printf '${BS}033]0;${title}${BS}007'${NL}`;
+}
 
 function fakeBlock(command: string, output: string, code: number): string {
   const body =
@@ -533,4 +566,269 @@ test("palette refreshes live when a plugin registers a command while open", asyn
   );
   await app.press("id:palette-close");
   await app.waitUntil(() => !app.shows("id:palette"), { timeout: 5000 });
+});
+
+test("palette fuzzy matches acronyms and highlights hits in the label", async () => {
+  const app = await open("./AiFixture.tsx", DESKTOP);
+  await app.waitUntil(() => app.texts().includes("Running"), { timeout: 10000 });
+
+  await app.keyboard.press("mod+k");
+  await app.waitUntil(() => app.shows("id:palette"), { timeout: 5000 });
+  // "nwtb" is not a substring of "New terminal tab": it only matches as a
+  // fuzzy acronym (N, w, t, b at word starts).
+  await app.type("id:palette-input", "nwtb");
+  await app.waitUntil(() => app.shows("id:palette-row-cmd-new-tab"), {
+    timeout: 5000,
+  });
+  expect(app.shows("id:palette-row-cmd-search")).toBe(false);
+  expect(app.shows("id:palette-row-snippet-greet")).toBe(false);
+  expect(app.texts("id:palette-row-cmd-new-tab").join("")).toContain(
+    "New terminal tab",
+  );
+  const hit = app.spanStyle("id:palette-row-cmd-new-tab-title >> text:N");
+  // Light uses the title ink on brand-tint for AA contrast (brand text on
+  // brand-tint is only ~2.4–3.1:1 in light); both schemes keep the tint fill.
+  expect(hit.color).toBe(themeColor("light", "ink-title"));
+  expect(hit.backgroundColor).toBe(themeColor("light", "brand-tint"));
+  // Unmatched letters keep the plain label color and no highlight fill.
+  const plain = app.spanStyle("id:palette-row-cmd-new-tab-title >> text:m");
+  expect(plain.backgroundColor ?? null).toBe(null);
+  expect(plain.color).not.toBe(hit.color);
+  // Dark keeps brand text on brand-tint (8–11:1).
+  await app.setColorScheme("dark");
+  await app.waitUntil(
+    () => app.spanStyle("id:palette-row-cmd-new-tab-title >> text:N").color === themeColor("dark", "brand"),
+    { timeout: 5000 },
+  );
+  const darkHit = app.spanStyle("id:palette-row-cmd-new-tab-title >> text:N");
+  expect(darkHit.backgroundColor).toBe(themeColor("dark", "brand-tint"));
+
+  // Rows reuse their span nodes as the query changes: a query that turns a
+  // character from hit to plain (or back) must restyle it instead of keeping
+  // the first render's plain/highlight branch.
+  await app.setColorScheme("light");
+  await app.waitUntil(
+    () => app.spanStyle("id:palette-row-cmd-new-tab-title >> text:N").color === themeColor("light", "ink-title"),
+    { timeout: 5000 },
+  );
+  await app.clear("id:palette-input");
+  await app.type("id:palette-input", "n");
+  await app.waitUntil(() => app.shows("id:palette-row-cmd-new-tab-title"), {
+    timeout: 5000,
+  });
+  await app.type("id:palette-input", "wtb");
+  await app.waitFor("id:palette-row-cmd-new-tab");
+  const increment = app.spanStyle("id:palette-row-cmd-new-tab-title >> text:N");
+  expect(increment.color).toBe(themeColor("light", "ink-title"));
+  expect(increment.backgroundColor).toBe(themeColor("light", "brand-tint"));
+  const plainAfter = app.spanStyle("id:palette-row-cmd-new-tab-title >> text:r");
+  expect(plainAfter.backgroundColor ?? null).toBe(null);
+
+  // Keyword aliases also match through the fuzzy filter ("open" is a
+  // keyword of New terminal tab, not part of its title).
+  await app.clear("id:palette-input");
+  await app.type("id:palette-input", "open");
+  await app.waitUntil(() => app.shows("id:palette-row-cmd-new-tab"), {
+    timeout: 5000,
+  });
+  await app.press("id:palette-close");
+  await app.waitUntil(() => !app.shows("id:palette"), { timeout: 5000 });
+});
+
+test("palette searches tabs by title and switches to the chosen tab", async () => {
+  const app = await open("./AiFixture.tsx", DESKTOP);
+  await app.waitUntil(() => app.texts().includes("Running"), { timeout: 10000 });
+  await app.type("id:terminal", setTitle("alpha"));
+  await app.waitUntil(
+    () => app.texts().some((text) => text.includes("alpha")),
+    { timeout: 5000 },
+  );
+
+  // A second tab appears as a searchable row with its type as subtitle.
+  await app.keyboard.press("mod+t");
+  await app.waitUntil(() => app.shows("id:terminal-2"), { timeout: 5000 });
+  await app.type("id:terminal-2", setTitle("beta"));
+  await app.waitUntil(
+    () => app.texts().some((text) => text.includes("beta")),
+    { timeout: 5000 },
+  );
+
+  await app.keyboard.press("mod+k");
+  await app.waitUntil(() => app.shows("id:palette"), { timeout: 5000 });
+  expect(app.shows("id:palette-header-tabs")).toBe(false);
+  await app.type("id:palette-input", "alp");
+  await app.waitUntil(() => app.shows("id:palette-row-tab-terminal"), {
+    timeout: 5000,
+  });
+  expect(app.shows("id:palette-header-tabs")).toBe(true);
+  expect(app.texts("id:palette-header-tabs").join("")).toBe("Tabs");
+  expect(app.texts("id:palette-row-tab-terminal").join("")).toContain("alpha");
+  expect(app.texts("id:palette-row-tab-terminal").join("")).toContain(
+    "Terminal",
+  );
+  // The active tab (beta) carries the Current badge and the selected state;
+  // alpha does not.
+  expect(app.texts("id:palette-row-tab-terminal").join("")).not.toContain(
+    "Current",
+  );
+  expect(app.accessibility("id:palette-row-tab-terminal")?.selected).toBe(
+    false,
+  );
+  expect(
+    app.accessibility("id:palette-row-tab-terminal")?.label ?? "",
+  ).not.toContain("Current");
+  await app.press("id:palette-row-tab-terminal");
+  await app.waitUntil(() => app.shows("id:terminal"), { timeout: 5000 });
+  expect(app.shows("id:terminal-2")).toBe(false);
+  expect(app.shows("id:palette")).toBe(false);
+
+  // Searching the now-active tab shows its Current badge; the inactive one
+  // does not carry it.
+  await app.keyboard.press("mod+k");
+  await app.waitUntil(() => app.shows("id:palette"), { timeout: 5000 });
+  await app.type("id:palette-input", "alpha");
+  await app.waitUntil(() => app.shows("id:palette-row-tab-terminal"), {
+    timeout: 5000,
+  });
+  expect(app.texts("id:palette-row-tab-terminal").join("")).toContain(
+    "Current",
+  );
+  expect(app.accessibility("id:palette-row-tab-terminal")?.selected).toBe(true);
+  expect(app.accessibility("id:palette-row-tab-terminal")?.label).toContain(
+    "Current",
+  );
+  await app.clear("id:palette-input");
+  await app.type("id:palette-input", "beta");
+  await app.waitUntil(() => app.shows("id:palette-row-tab-terminal-2"), {
+    timeout: 5000,
+  });
+  expect(app.texts("id:palette-row-tab-terminal-2").join("")).not.toContain(
+    "Current",
+  );
+  // Only tab rows matched "beta", so the first action is the tab itself;
+  // Enter switches back to it and returns focus to the terminal.
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => app.shows("id:terminal-2"), { timeout: 5000 });
+  expect(app.shows("id:terminal")).toBe(false);
+  expect(app.shows("id:palette")).toBe(false);
+});
+
+test("palette tab search is localized in zh-CN", async () => {
+  const app = await open("./AiFixture.tsx", {
+    ...DESKTOP,
+    locale: "zh-CN",
+  });
+  await app.waitUntil(
+    () => app.texts().some((text) => text === "运行中" || text === "Running"),
+    { timeout: 10000 },
+  );
+  await app.keyboard.press("mod+k");
+  await app.waitUntil(() => app.shows("id:palette"), { timeout: 5000 });
+  await app.type("id:palette-input", "标签");
+  // One tab only: the Tabs section stays hidden even for a matching query.
+  expect(app.shows("id:palette-header-tabs")).toBe(false);
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("id:palette"), { timeout: 5000 });
+  await app.keyboard.press("mod+t");
+  await app.waitUntil(() => app.shows("id:terminal-2"), { timeout: 5000 });
+  await app.type("id:terminal-2", setTitle("测试标签"));
+  await app.waitUntil(
+    () => app.texts().some((text) => text.includes("测试标签")),
+    { timeout: 5000 },
+  );
+  await app.keyboard.press("mod+k");
+  await app.waitUntil(() => app.shows("id:palette"), { timeout: 5000 });
+  await app.type("id:palette-input", "测试");
+  await app.waitUntil(() => app.shows("id:palette-row-tab-terminal-2"), {
+    timeout: 5000,
+  });
+  expect(app.texts("id:palette-header-tabs").join("")).toBe("标签");
+  expect(app.texts("id:palette-row-tab-terminal-2").join("")).toContain("当前");
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("id:palette"), { timeout: 5000 });
+});
+
+test("android palette sheet shows multi-session tab rows with long titles and Current badge", async () => {
+  const app = await open("./AiFixture.tsx", ANDROID);
+  await app.waitUntil(
+    () => app.texts().some((text) => text === "Running" || text === "运行中"),
+    { timeout: 10000 },
+  );
+  const longTitle = "Deploy staging cluster to production with rollback";
+  await app.type("id:terminal", setTitle(longTitle));
+  await app.waitUntil(
+    () => app.texts().some((text) => text.includes("Deploy staging")),
+    { timeout: 5000 },
+  );
+  await app.keyboard.press("mod+t");
+  await app.waitUntil(() => app.shows("id:terminal-2"), { timeout: 5000 });
+  await app.type("id:terminal-2", setTitle("Tail logs"));
+  await app.waitUntil(
+    () => app.texts().some((text) => text.includes("Tail logs")),
+    { timeout: 5000 },
+  );
+
+  await app.press("id:mobile-palette-fab");
+  await app.waitUntil(() => app.shows("id:palette"), { timeout: 5000 });
+
+  // Compact sheet: full width, bottom anchored, with a 44px search field and
+  // rows; the mod+k chip and keyboard navigation hint stay hidden on touch.
+  const sheet = app.layout("id:palette-card")!;
+  const viewport = app.layout("id:palette")!;
+  expect(sheet.x).toBeGreaterThanOrEqual(viewport.x - 0.5);
+  expect(sheet.x + sheet.width).toBeLessThanOrEqual(viewport.x + viewport.width + 0.5);
+  expect(sheet.y + sheet.height).toBeLessThanOrEqual(viewport.y + viewport.height + 0.5);
+  expect(sheet.height).toBeLessThanOrEqual(viewport.height * 0.75);
+  // `testID` sits on the inner Input (15px text glyph); its TextField shell
+  // carries the 44px touch target (`h-11` on size="lg").
+  const inputShell = (() => {
+    let found = 0;
+    const visit = (nodes: ReturnType<typeof app.layoutTree>): boolean => {
+      for (const node of nodes) {
+        if (node.children.some((child) => child.testID === "palette-input")) {
+          found = node.frame.height;
+          return true;
+        }
+        if (visit(node.children)) return true;
+      }
+      return false;
+    };
+    visit(app.layoutTree());
+    return found;
+  })();
+  expect(inputShell).toBeGreaterThanOrEqual(44);
+  expect(app.shows("label:Navigate")).toBe(false);
+  expect(texts(app)).not.toContain("↑↓ select · Enter run · Esc close");
+
+  await app.type("id:palette-input", "dep");
+  await app.waitUntil(() => app.shows("id:palette-row-tab-terminal"), {
+    timeout: 5000,
+  });
+  // Terminal 1 is inactive: no badge, not selected, long title truncated
+  // inside the sheet instead of pushing the row past its right edge.
+  const longRow = app.layout("id:palette-row-tab-terminal")!;
+  expect(longRow.height).toBeGreaterThanOrEqual(44);
+  expect(longRow.x + longRow.width).toBeLessThanOrEqual(viewport.x + viewport.width + 0.5);
+  expect(app.texts("id:palette-row-tab-terminal").join("")).toContain("Deploy staging");
+  expect(app.texts("id:palette-row-tab-terminal").join("")).not.toContain("Current");
+  expect(app.accessibility("id:palette-row-tab-terminal")?.selected).toBe(false);
+
+  // The active tab (Tail logs) carries the Current badge and selected state
+  // in the same compact sheet.
+  await app.clear("id:palette-input");
+  await app.type("id:palette-input", "logs");
+  await app.waitUntil(() => app.shows("id:palette-row-tab-terminal-2"), {
+    timeout: 5000,
+  });
+  const activeRow = app.layout("id:palette-row-tab-terminal-2")!;
+  expect(activeRow.height).toBeGreaterThanOrEqual(44);
+  expect(activeRow.x + activeRow.width).toBeLessThanOrEqual(
+    viewport.x + viewport.width + 0.5,
+  );
+  expect(app.texts("id:palette-row-tab-terminal-2").join("")).toContain("Current");
+  expect(app.accessibility("id:palette-row-tab-terminal-2")?.selected).toBe(true);
+  await app.press("id:palette-row-tab-terminal-2");
+  // Activating the tab closes the sheet and stays on tab 2.
+  await app.waitUntil(() => !app.shows("id:palette"), { timeout: 5000 });
+  expect(app.shows("id:terminal-2")).toBe(true);
 });
