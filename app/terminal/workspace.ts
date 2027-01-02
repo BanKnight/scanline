@@ -134,7 +134,7 @@ import {
   stepMatch,
   type SearchMatch,
 } from "./search";
-import { TerminalSession } from "./session";
+import { TerminalSession, type SessionActivityReason } from "./session";
 import { SftpSession, type SftpHostInfo, type SftpLocalFs } from "./sftp";
 import { isWildcardHost, TunnelSession, type TunnelHostInfo } from "./tunnel";
 import { PluginHost } from "../kernel/hostApi";
@@ -367,6 +367,21 @@ export interface SessionCloseRequest {
   requestedAt: number;
   /** Set when approving failed (e.g. panel closed meanwhile); overlay stays open. */
   error?: "unavailable";
+}
+
+/** Pending local confirmation before closing a terminal with active work. */
+export interface CloseConfirmRequest {
+  panelId: string;
+  sessionId: string;
+  /** Sanitized session title; empty until the shell/OSC sets one. */
+  sessionLabel: string;
+  /** Why the session is considered busy; chooses the warning copy. */
+  reason: SessionActivityReason;
+  /** Sanitized command running in the newest running block, if any. */
+  command: string;
+  /** The command was clipped to the display cap (overlay appends an ellipsis). */
+  commandTruncated: boolean;
+  requestedAt: number;
 }
 
 /** Error shown on the tunnel rule request overlay. */
@@ -683,6 +698,8 @@ export class TerminalWorkspace {
   readonly ruleApprovalRequest = signal<RuleApprovalRequest | null>(null);
   readonly terminalWriteRequest = signal<TerminalWriteRequest | null>(null);
   readonly sessionCloseRequest = signal<SessionCloseRequest | null>(null);
+  /** Local confirmation before closing a terminal with foreground/running work. */
+  readonly closeConfirmRequest = signal<CloseConfirmRequest | null>(null);
   readonly blockDeleteRequest = signal<BlockDeleteRequest | null>(null);
   readonly aiExplainRequest = signal<AiExplainRequest | null>(null);
   readonly transportRuleRequest = signal<TransportRuleRequest | null>(null);
@@ -1069,7 +1086,9 @@ export class TerminalWorkspace {
       return true;
     }
     if (view !== "terminal") {
-      if (this.hasGlobalApproval() || this.pasteConfirmPanel() !== "") return false;
+      if (this.modalOpen() || this.pasteConfirmPanel() !== "") {
+        return false;
+      }
       if (this.paletteOpen()) this.closePalette(false);
       if (this.searchPanel() !== "") this.closeSearch(false);
       if (this.blocksPanel() !== "") this.closeBlocksPanel(false);
@@ -1427,7 +1446,12 @@ export class TerminalWorkspace {
    */
   openKeybarEditor(origin: "terminal" | "settings" = "terminal"): boolean {
     if (this.disposed) return false;
-    if (this.hasGlobalApproval() || this.pasteConfirmPanel() !== "") return false;
+    if (
+      this.modalOpen() ||
+      this.pasteConfirmPanel() !== ""
+    ) {
+      return false;
+    }
     if (origin === "terminal" && this.view() !== "terminal") return false;
     if (origin === "settings" && this.view() !== "settings") return false;
     this.keybarEditorOrigin.set(origin);
@@ -1536,6 +1560,8 @@ export class TerminalWorkspace {
       this.cancelPaste();
       return true;
     }
+    // Tunnel rule forms and SFTP conflicts sit above the local close
+    // confirmation (zIndex 22 vs 20), so back dismisses them first.
     const tunnel = this.activeTunnel();
     if (tunnel !== null && tunnel.formOpen()) {
       tunnel.closeRuleForm();
@@ -1544,6 +1570,11 @@ export class TerminalWorkspace {
     const sftp = this.activeSftp();
     if (sftp !== null && sftp.conflict() !== null) {
       void sftp.skipConflict();
+      return true;
+    }
+    if (this.closeConfirmRequest() !== null) {
+      // Android back on the close confirmation keeps the session open.
+      this.dismissCloseConfirm();
       return true;
     }
     if (this.paletteOpen()) {
@@ -1638,7 +1669,9 @@ export class TerminalWorkspace {
    * the new session id, or null when the workspace is busy/disposed.
    */
   newTab(anchorPanel?: string): string | null {
-    if (this.disposed || this.hasGlobalApproval()) return null;
+    if (this.disposed || this.modalOpen()) {
+      return null;
+    }
     const sessionId = this.createSession();
     if (!this.addTab(sessionId, "terminal", anchorPanel, false)) {
       const session = this.sessions.get(sessionId);
@@ -1665,7 +1698,9 @@ export class TerminalWorkspace {
     anchorPanel: string | undefined,
     switchToTerminal: boolean,
   ): boolean {
-    if (this.disposed || this.hasGlobalApproval()) return false;
+    if (this.disposed || this.modalOpen()) {
+      return false;
+    }
     const layout = this.layout();
     if (layout === null) return false;
     const focused = this.focusedPanel();
@@ -1798,7 +1833,9 @@ export class TerminalWorkspace {
       return this.layout() !== before;
     }
     if (type === "tunnel") return false;
-    if (this.disposed || this.hasGlobalApproval()) return false;
+    if (this.disposed || this.modalOpen()) {
+      return false;
+    }
     if (type === "sftp") {
       // The SFTP tab shows a connect guide until a host session is opened.
       return this.addTab(`p${++this.sessionSeq}`, "sftp", anchorPanel, false);
@@ -1822,7 +1859,9 @@ export class TerminalWorkspace {
     direction: SplitDirection,
     mirror: boolean,
   ) {
-    if (this.disposed || this.hasGlobalApproval()) return;
+    if (this.disposed || this.modalOpen()) {
+      return;
+    }
     const layout = this.layout();
     if (layout === null) return;
     const anchor =
@@ -1871,8 +1910,88 @@ export class TerminalWorkspace {
 
   /** Closes one tab; the last panel spawns a fresh session so the app stays usable. */
   closePanel(panelId: string) {
-    if (this.disposed || this.hasGlobalApproval()) return;
+    if (this.disposed || this.modalOpen()) {
+      return;
+    }
+    if (this.requestTerminalClose(panelId)) return;
     this.removePanelNow(panelId);
+  }
+
+  /**
+   * Opens the local close confirmation when `panelId` is the last panel of a
+   * running terminal session with active work (foreground child, running
+   * block or a working program status). Returns true when the confirmation
+   * was opened instead of closing; non-terminal panels, shared sessions with
+   * other panels still showing them, and idle sessions close immediately.
+   */
+  private requestTerminalClose(panelId: string): boolean {
+    const session = this.sessionFor(panelId);
+    if (session === undefined || this.panelSessionType(panelId) !== "terminal") {
+      return false;
+    }
+    if (this.sessionPaneCount(panelId) > 1) return false;
+    const reason = session.closeActivity();
+    if (reason === null) return false;
+    const label = sanitizeInlineText(session.title().trim());
+    const newest =
+      session.blockState() === "running" ? session.recentBlocks(1)[0] : undefined;
+    const cleanCommand =
+      newest === undefined ? "" : sanitizeInlineText(newest.command);
+    const command = clipTextEnd(cleanCommand, 120);
+    if (this.searchPanel() !== "") this.closeSearch(false);
+    if (this.blocksPanel() !== "") this.closeBlocksPanel(false);
+    if (this.pasteConfirmPanel() !== "") this.cancelPaste(false);
+    // Tunnel rule forms and SFTP conflicts sit above the confirmation
+    // (zIndex 22); dismiss them so two modal surfaces never stack.
+    const tunnel = this.activeTunnel();
+    if (tunnel !== null && tunnel.formOpen()) tunnel.closeRuleForm();
+    const sftp = this.activeSftp();
+    if (sftp !== null && sftp.conflict() !== null) void sftp.skipConflict();
+    if (this.paletteOpen()) this.closePalette(false);
+    if (this.agentRadarOpen()) this.agentRadarOpen.set(false);
+    this.closePushViews();
+    this.resetGhost();
+    this.closeConfirmRequest.set({
+      panelId,
+      sessionId: session.id,
+      sessionLabel: label,
+      reason,
+      command,
+      commandTruncated: cleanCommand.length > command.length,
+      requestedAt: Date.now(),
+    });
+    return true;
+  }
+
+  /**
+   * Records the user's choice for the close confirmation overlay. Deny / Esc
+   * / back only closes the overlay; allow closes the panel directly without
+   * asking again (the user just confirmed).
+   */
+  resolveCloseConfirm(decision: "allow" | "deny"): boolean {
+    const request = this.closeConfirmRequest();
+    if (request === null) return false;
+    this.closeConfirmRequest.set(null);
+    if (this.disposed) return false;
+    if (this.panelSessions.get(request.panelId) === undefined) return false;
+    if (decision === "allow") {
+      const layout = this.layout();
+      const available =
+        this.sessions.has(request.sessionId) &&
+        this.panelSessions.get(request.panelId) === request.sessionId &&
+        layout !== null &&
+        allPanels(layout).includes(request.panelId);
+      if (!available) return false;
+      this.removePanelNow(request.panelId);
+      return true;
+    }
+    this.scheduleRefocus(request.panelId);
+    return true;
+  }
+
+  /** Esc / back / dismiss of the close confirmation keeps the session. */
+  dismissCloseConfirm() {
+    this.resolveCloseConfirm("deny");
   }
 
   /**
@@ -1888,7 +2007,9 @@ export class TerminalWorkspace {
    * into the neighbor (sessions survive); with one pane it closes that tab.
    */
   closePane(panelId: string) {
-    if (this.disposed || this.hasGlobalApproval()) return;
+    if (this.disposed || this.modalOpen()) {
+      return;
+    }
     const layout = this.layout();
     if (layout === null) return;
     const closingGroup = findGroup(layout.center, panelId);
@@ -1919,7 +2040,9 @@ export class TerminalWorkspace {
 
   /** Makes `panelId` its group's active tab and the focused pane. */
   selectPanel(panelId: string) {
-    if (this.disposed || this.hasGlobalApproval()) return;
+    if (this.disposed || this.modalOpen()) {
+      return;
+    }
     const layout = this.layout();
     if (layout === null || findGroup(layout.center, panelId) === null) return;
     const next = selectPanelInLayout(layout, panelId);
@@ -1929,7 +2052,9 @@ export class TerminalWorkspace {
 
   /** Alt+1..9: switches to 0-based tab `index` in the focused pane. */
   selectTabIndex(index: number) {
-    if (this.disposed || this.hasGlobalApproval()) return;
+    if (this.disposed || this.modalOpen()) {
+      return;
+    }
     const layout = this.layout();
     if (layout === null) return;
     const group = findGroup(layout.center, this.focusedPanel());
@@ -1941,7 +2066,9 @@ export class TerminalWorkspace {
 
   /** Ctrl+Tab: cycles the focused pane's tabs. */
   cycleTab(delta: 1 | -1) {
-    if (this.disposed || this.hasGlobalApproval()) return;
+    if (this.disposed || this.modalOpen()) {
+      return;
+    }
     const layout = this.layout();
     if (layout === null) return;
     const group = findGroup(layout.center, this.focusedPanel());
@@ -1957,7 +2084,9 @@ export class TerminalWorkspace {
 
   /** Alt+arrows: moves focus to the active panel of the pane in `direction`. */
   focusPane(direction: PaneDirection) {
-    if (this.disposed || this.hasGlobalApproval()) return;
+    if (this.disposed || this.modalOpen()) {
+      return;
+    }
     const layout = this.layout();
     if (layout === null || groupCount(layout) <= 1) return;
     const target = focusDirection(layout, this.focusedPanel(), direction);
@@ -1967,7 +2096,9 @@ export class TerminalWorkspace {
 
   /** Focuses a pane's active panel without changing the tab layout. */
   focusPanel(panelId: string) {
-    if (this.disposed || this.hasGlobalApproval()) return;
+    if (this.disposed || this.modalOpen()) {
+      return;
+    }
     if (!this.panelSessions.has(panelId)) return;
     if (this.searchPanel() !== "" && this.searchPanel() !== panelId) {
       this.closeSearch(false);
@@ -1993,7 +2124,7 @@ export class TerminalWorkspace {
   /** Ctrl+F: opens scrollback search on the focused pane. */
   openSearch() {
     if (this.disposed) return;
-    if (this.hasGlobalApproval()) return;
+    if (this.modalOpen()) return;
     const panel = this.focusedPanel();
     if (!this.panelSessions.has(panel)) return;
     if (this.sessionFor(panel) === undefined) return;
@@ -2019,7 +2150,7 @@ export class TerminalWorkspace {
   /** Toggles the command-block drawer on `panelId` (default: focused pane). */
   toggleBlocksPanel(panelId?: string) {
     if (this.disposed) return;
-    if (this.hasGlobalApproval()) return;
+    if (this.modalOpen()) return;
     const panel = panelId ?? this.focusedPanel();
     if (!this.panelSessions.has(panel)) return;
     if (this.sessionFor(panel) === undefined) return;
@@ -2084,10 +2215,15 @@ export class TerminalWorkspace {
     );
   }
 
+  /** Whether a modal confirmation (global approval or local close prompt) owns the screen. */
+  private modalOpen(): boolean {
+    return this.hasGlobalApproval() || this.closeConfirmRequest() !== null;
+  }
+
   /** Any modal/push surface that a global trust prompt must not stack over. */
   private transientHostOverlayOpen(): boolean {
     return (
-      this.hasGlobalApproval() ||
+      this.modalOpen() ||
       this.approvalRequest() !== null ||
       this.pasteConfirmPanel() !== "" ||
       this.searchPanel() !== "" ||
@@ -2125,7 +2261,9 @@ export class TerminalWorkspace {
 
   /** Opens the agent pane for `panelId` (default: focused pane). */
   openAgentPane(panelId?: string): boolean {
-    if (this.disposed || this.hasGlobalApproval()) return false;
+    if (this.disposed || this.modalOpen()) {
+      return false;
+    }
     if (
       this.pasteConfirmPanel() !== "" ||
       this.trustRulesOpen() ||
@@ -2149,7 +2287,7 @@ export class TerminalWorkspace {
   closeAgentPane(sessionId?: string) {
     if (
       this.disposed ||
-      this.hasGlobalApproval() ||
+      this.modalOpen() ||
       this.pasteConfirmPanel() !== "" ||
       this.trustRulesOpen() ||
       this.blockDetail() !== null
@@ -2201,7 +2339,7 @@ export class TerminalWorkspace {
   openAgentRadar(): boolean {
     if (this.disposed) return false;
     if (
-      this.hasGlobalApproval() ||
+      this.modalOpen() ||
       this.pasteConfirmPanel() !== "" ||
       this.trustRulesOpen() ||
       this.blockDetail() !== null
@@ -2310,7 +2448,12 @@ export class TerminalWorkspace {
     const panelId = this.panelForSession(sessionId);
     if (session === undefined || panelId === null) return false;
     if (this.agentRadarOpen()) this.agentRadarOpen.set(false);
-    if (this.hasGlobalApproval() || this.pasteConfirmPanel() !== "") return true;
+    if (
+      this.modalOpen() ||
+      this.pasteConfirmPanel() !== ""
+    ) {
+      return true;
+    }
     session.agentPaneOpen.set(true);
     if (this.paletteOpen()) this.closePalette(false);
     if (this.searchPanel() !== "") this.closeSearch(false);
@@ -3093,7 +3236,10 @@ export class TerminalWorkspace {
       this.hostConnectError.set(t("hosts.connectNoUsername"));
       return;
     }
-    if (this.hasGlobalApproval() || this.pasteConfirmPanel() !== "") {
+    if (
+      this.modalOpen() ||
+      this.pasteConfirmPanel() !== ""
+    ) {
       this.hostConnectError.set(
         t(
           purpose === "tunnel"
@@ -3283,7 +3429,9 @@ export class TerminalWorkspace {
     tunnelHost: TunnelHostInfo,
     effectiveUsername: string,
   ): boolean {
-    if (this.disposed || this.hasGlobalApproval()) return false;
+    if (this.disposed || this.modalOpen()) {
+      return false;
+    }
     if (this.layout() === null) return false;
     const sessionId = `t${++this.sessionSeq}`;
     const session = new TunnelSession({
@@ -3313,7 +3461,9 @@ export class TerminalWorkspace {
     connector: HostConnector,
     sftpHost: SftpHostInfo,
   ): boolean {
-    if (this.disposed || this.hasGlobalApproval()) return false;
+    if (this.disposed || this.modalOpen()) {
+      return false;
+    }
     if (this.layout() === null) return false;
     const sessionId = `s${++this.sessionSeq}`;
     const session = new SftpSession({
@@ -3340,7 +3490,9 @@ export class TerminalWorkspace {
    * layout edit failed (nothing leaks).
    */
   private openRemoteTab(transport: TerminalTransport): boolean {
-    if (this.disposed || this.hasGlobalApproval()) return false;
+    if (this.disposed || this.modalOpen()) {
+      return false;
+    }
     if (this.layout() === null) return false;
     const sessionId = this.createSession(transport);
     if (!this.addTab(sessionId, "terminal", undefined, true)) {
@@ -3793,8 +3945,10 @@ export class TerminalWorkspace {
       return false;
     }
     // Clear first: closePanel refuses while a global approval is pending.
+    // Approved extension closes never re-ask with the local busy-session
+    // confirmation; the user already approved closing this session.
     this.sessionCloseRequest.set(null);
-    this.closePanel(request.panelId);
+    this.removePanelNow(request.panelId);
     this.recordAudit({
       kind: "approval",
       blockId: null,
@@ -4432,7 +4586,10 @@ export class TerminalWorkspace {
   /** Opens the trust rules push view (closes other overlays). */
   openTrustRules() {
     if (this.disposed) return;
-    if (this.hasGlobalApproval() || this.pasteConfirmPanel() !== "") {
+    if (
+      this.modalOpen() ||
+      this.pasteConfirmPanel() !== ""
+    ) {
       return;
     }
     if (this.trustRulesOpen()) return;
@@ -4457,7 +4614,7 @@ export class TerminalWorkspace {
   openBlockDetail(panelId: string, blockId: number): boolean {
     if (this.disposed) return false;
     if (
-      this.hasGlobalApproval() ||
+      this.modalOpen() ||
       this.pasteConfirmPanel() !== "" ||
       this.trustRulesOpen()
     ) {
@@ -4603,7 +4760,7 @@ export class TerminalWorkspace {
   rerunBlock(panelId: string, command: string): boolean {
     if (
       this.disposed ||
-      this.hasGlobalApproval() ||
+      this.modalOpen() ||
       this.pasteConfirmPanel() !== "" ||
       this.searchPanel() !== "" ||
       this.trustRulesOpen() ||
@@ -4642,7 +4799,7 @@ export class TerminalWorkspace {
     if (this.searchPanel() !== "") return;
     if (this.pasteConfirmPanel() !== "") return;
     if (this.paletteOpen()) return;
-    if (this.hasGlobalApproval()) return;
+    if (this.modalOpen()) return;
     if (this.trustRulesOpen() || this.blockDetail() !== null) return;
     if (this.sessionFor(panel) === undefined) return;
     let text = "";
@@ -4659,7 +4816,7 @@ export class TerminalWorkspace {
     if (this.searchPanel() !== "") return;
     if (this.pasteConfirmPanel() !== "") return;
     if (this.paletteOpen()) return;
-    if (this.hasGlobalApproval()) return;
+    if (this.modalOpen()) return;
     if (this.trustRulesOpen() || this.blockDetail() !== null) return;
     if (this.focusedPanel() !== panel) return;
     if (!this.panelSessions.has(panel)) return;
@@ -4726,7 +4883,7 @@ export class TerminalWorkspace {
   openPalette() {
     if (this.disposed) return;
     if (this.pasteConfirmPanel() !== "") return;
-    if (this.hasGlobalApproval()) return;
+    if (this.modalOpen()) return;
     if (this.paletteOpen()) {
       this.paletteFocusTick.update((tick) => tick + 1);
       return;
@@ -4767,6 +4924,7 @@ export class TerminalWorkspace {
       this.aiExplainRequest() !== null ||
       this.transportRuleRequest() !== null ||
       this.approvalRequest() !== null ||
+      this.modalOpen() ||
       this.pasteConfirmPanel() !== "" ||
       this.searchPanel() !== "" ||
       this.trustRulesOpen() ||
@@ -4820,7 +4978,7 @@ export class TerminalWorkspace {
   injectCommand(panelId: string, command: string): boolean {
     if (
       this.disposed ||
-      this.hasGlobalApproval() ||
+      this.modalOpen() ||
       this.pasteConfirmPanel() !== "" ||
       this.searchPanel() !== ""
     ) {
@@ -4905,7 +5063,7 @@ export class TerminalWorkspace {
     if (this.disposed || data.length === 0) return false;
     if (this.view() !== "terminal") return false;
     if (
-      this.hasGlobalApproval() ||
+      this.modalOpen() ||
       this.pasteConfirmPanel() !== "" ||
       this.searchPanel() !== "" ||
       this.paletteOpen() ||
@@ -5048,7 +5206,7 @@ export class TerminalWorkspace {
       if (this.pasteConfirmPanel() !== "") return;
       if (this.searchPanel() === panel) return;
       if (this.paletteOpen()) return;
-      if (this.hasGlobalApproval()) return;
+      if (this.modalOpen()) return;
       if (this.trustRulesOpen()) return;
       if (this.blockDetail() !== null) return;
       this.sessionFor(panel)?.focus(panel);
@@ -5259,6 +5417,7 @@ export class TerminalWorkspace {
     this.clearSearchResults();
     this.blocksPanel.set("");
     this.paletteOpen.set(false);
+    if (this.closeConfirmRequest() !== null) this.closeConfirmRequest.set(null);
     this.clearApproval();
     this.clearHostKeyRequest();
     this.dismissHostCredential();
@@ -5303,7 +5462,7 @@ export class TerminalWorkspace {
       this.searchPanel() === "" &&
       this.pasteConfirmPanel() === "" &&
       this.blocksPanel() === "" &&
-      !this.hasGlobalApproval() &&
+      !this.modalOpen() &&
       !this.agentRadarOpen() &&
       !this.trustRulesOpen() &&
       this.blockDetail() === null
@@ -6445,6 +6604,9 @@ export class TerminalWorkspace {
     }
     if (this.sessionCloseRequest()?.panelId === panelId) {
       this.dismissSessionClose();
+    }
+    if (this.closeConfirmRequest()?.panelId === panelId) {
+      this.closeConfirmRequest.set(null);
     }
     if (this.blockDeleteRequest()?.panelId === panelId) {
       this.dismissBlockDelete();

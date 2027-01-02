@@ -768,6 +768,50 @@ sessionClose.unavailable:
   en: The session is no longer open; nothing was closed.
   zh-CN: 会话已不存在；未关闭任何会话。
 
+closeConfirm.title:
+  en: Close running terminal?
+  zh-CN: 关闭正在运行的终端？
+
+closeConfirm.target:
+  en: "Terminal: %{session}"
+  zh-CN: "终端：%{session}"
+
+closeConfirm.targetUntitled:
+  en: Terminal
+  zh-CN: 终端
+
+closeConfirm.command:
+  en: Running command
+  zh-CN: 正在运行的命令
+
+closeConfirm.warningForeground:
+  en: A program is running in the foreground. Closing this terminal ends it and its shell.
+  zh-CN: 前台有程序正在运行。关闭此终端会结束该程序及其 shell。
+
+closeConfirm.warningRunning:
+  en: A command is still running. Closing this terminal stops it and discards its output.
+  zh-CN: 命令仍在运行。关闭此终端会终止该命令并丢失其输出。
+
+closeConfirm.warningWorking:
+  en: A program reports it is still working. Closing this terminal ends it and its shell.
+  zh-CN: 程序报告仍在处理中。关闭此终端会结束该程序及其 shell。
+
+closeConfirm.warningWaiting:
+  en: A program is waiting for your input. Closing this terminal ends it and its shell.
+  zh-CN: 程序正在等待你的输入。关闭此终端会结束该程序及其 shell。
+
+closeConfirm.approve:
+  en: Close anyway
+  zh-CN: 仍然关闭
+
+closeConfirm.deny:
+  en: Cancel
+  zh-CN: 取消
+
+closeConfirm.note:
+  en: Nothing closes unless you confirm. This prompt appears only while the terminal has active work.
+  zh-CN: 只有确认后才会关闭。此提示仅在终端有正在运行的工作时出现。
+
 blockDelete.title:
   en: Delete block · plugin asks to delete
   zh-CN: 删除块 · 插件请求删除

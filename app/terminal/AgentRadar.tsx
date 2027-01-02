@@ -53,8 +53,14 @@ export function AgentRadar(props: AgentRadarProps) {
   keymap.bind(
     "escape",
     () => {
-      // A global approval overlay sits above the radar and owns Esc.
-      if (workspace.hasGlobalApproval()) return;
+      // A global approval overlay or local close confirmation sits above the
+      // radar and owns Esc.
+      if (
+        workspace.hasGlobalApproval() ||
+        workspace.closeConfirmRequest() !== null
+      ) {
+        return;
+      }
       workspace.closeAgentRadar();
     },
     { when: "always", overFocused: true },

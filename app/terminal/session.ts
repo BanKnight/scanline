@@ -71,6 +71,13 @@ export interface SessionAgentHooks {
   onBlocksChanged?: (sessionId: string) => void;
 }
 
+/** Why closing a session would interrupt active work (close confirmation). */
+export type SessionActivityReason =
+  | "foreground"
+  | "running"
+  | "working"
+  | "waiting";
+
 /**
  * One PTY-backed terminal session, independent of the panes showing it.
  *
@@ -442,6 +449,32 @@ export class TerminalSession {
     } catch {
       return false;
     }
+  }
+
+  /**
+   * Whether closing this session would interrupt active work, and why.
+   * Local PTYs ask the kernel whether the shell owns the foreground
+   * (`tcgetpgrp` / Windows child-process query); remote transports cannot
+   * answer that query (`shellInForeground` is always false), so they fall
+   * back to the OSC 133 running state and the reported program status. OSC
+   * 133 is untrusted, so this only drives a local confirmation prompt and
+   * never gates execution or approval.
+   */
+  closeActivity(fresh = true): SessionActivityReason | null {
+    if (this.stopped || this.status() !== "running") return null;
+    const remote = this.pty.startRemote !== undefined;
+    // A spawned transport reports a pid (remote sessions report 0); a
+    // synthetic test session without a transport is treated as idle until it
+    // reports blocks or a program status.
+    const synthetic = this.pid() === 0 && !remote;
+    if (!synthetic && !remote && !this.shellInForeground(fresh)) {
+      return "foreground";
+    }
+    if (this.pipeline.blocks.activeState === "running") return "running";
+    const status = this.programStatus();
+    if (status === "working") return "working";
+    if (status === "waiting-on-user") return "waiting";
+    return null;
   }
 
   /** Current block state hint for ghost-completion eligibility. */

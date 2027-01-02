@@ -62,6 +62,7 @@ import type { PaneDirection } from "./layout";
 import { ApprovalOverlay } from "./ApprovalOverlay";
 import { TerminalWriteOverlay } from "./TerminalWriteOverlay";
 import { SessionCloseOverlay } from "./SessionCloseOverlay";
+import { CloseConfirmOverlay } from "./CloseConfirmOverlay";
 import { BlockDeleteOverlay } from "./BlockDeleteOverlay";
 import { AiExplainOverlay } from "./AiExplainOverlay";
 import { TransportRuleOverlay } from "./TransportRuleOverlay";
@@ -392,6 +393,7 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
       workspace.searchPanel() !== "" ||
       workspace.paletteOpen() ||
       workspace.hasGlobalApproval() ||
+      workspace.closeConfirmRequest() !== null ||
       workspace.trustRulesOpen() ||
       workspace.blockDetail() !== null ||
       workspace.keybarEditorOpen() ||
@@ -454,6 +456,7 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
       workspace.blockDetail() !== null ||
       workspace.trustRulesOpen() ||
       workspace.hasGlobalApproval() ||
+      workspace.closeConfirmRequest() !== null ||
       workspace.pasteConfirmPanel() !== "" ||
       workspace.hostEdit() !== null ||
       workspace.keygenOpen() ||
@@ -625,6 +628,7 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
       workspace.searchPanel() !== "" ||
       workspace.blocksPanel() !== "" ||
       workspace.hasGlobalApproval() ||
+      workspace.closeConfirmRequest() !== null ||
       workspace.trustRulesOpen() ||
       workspace.blockDetail() !== null ||
       workspace.agentRadarOpen() ||
@@ -846,6 +850,9 @@ export function TerminalScreen(props: TerminalScreenProps = {}) {
       <If when={workspace.sessionCloseRequest() !== null}>
         <SessionCloseOverlay workspace={workspace} />
       </If>
+      <If when={workspace.closeConfirmRequest() !== null}>
+        <CloseConfirmOverlay workspace={workspace} />
+      </If>
       <If when={workspace.blockDeleteRequest() !== null}>
         <BlockDeleteOverlay workspace={workspace} />
       </If>
@@ -922,6 +929,7 @@ function TerminalPane(props: TerminalPaneProps) {
       props.workspace.blocksPanel() === "" &&
       props.workspace.pasteConfirmPanel() === "" &&
       !props.workspace.hasGlobalApproval() &&
+      props.workspace.closeConfirmRequest() === null &&
       !props.workspace.trustRulesOpen() &&
       props.workspace.blockDetail() === null &&
       !props.workspace.agentRadarOpen() &&
@@ -990,6 +998,7 @@ function TerminalPane(props: TerminalPaneProps) {
               props.workspace.pasteConfirmPanel() === props.panelId ||
               props.workspace.paletteOpen() ||
               props.workspace.hasGlobalApproval() ||
+              props.workspace.closeConfirmRequest() !== null ||
               props.workspace.trustRulesOpen() ||
               props.workspace.blockDetail() !== null ||
               covered()
@@ -1009,6 +1018,7 @@ function TerminalPane(props: TerminalPaneProps) {
               if (props.workspace.searchPanel() === props.panelId) return;
               if (props.workspace.paletteOpen()) return;
               if (props.workspace.hasGlobalApproval()) return;
+              if (props.workspace.closeConfirmRequest() !== null) return;
               if (props.workspace.trustRulesOpen()) return;
               if (props.workspace.blockDetail() !== null) return;
               if (covered()) return;

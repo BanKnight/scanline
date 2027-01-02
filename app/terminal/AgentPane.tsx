@@ -63,7 +63,12 @@ export function AgentPane(props: AgentPaneProps) {
       // it and keeps Esc for its own dismiss.
       if (!compact()) return;
       if (workspace.view() !== "terminal") return;
-      if (workspace.hasGlobalApproval()) return;
+      if (
+        workspace.hasGlobalApproval() ||
+        workspace.closeConfirmRequest() !== null
+      ) {
+        return;
+      }
       workspace.closeAgentPane(props.sessionId);
     },
     { when: "always", overFocused: true },

@@ -490,6 +490,33 @@ M4 trust views follow the existing design system and the HTML prototypes (`trust
   columns: Delete block (`danger lg`, `close`, disabled on unavailable error) and Deny (`secondary lg`, `check`);
   note `blockDelete.note` (`text-micro ink-3`); there is no allowlist button because block deletion is never
   added to the allowlist and either choice is audited. Esc/back deny (`dismissBlockDelete`).
+- **Local close confirmation (`terminal/CloseConfirmOverlay.tsx`)**: same overlay geometry as the other
+  trust confirmations (`absolute inset-0` centered at `pt-[110px]` desktop / `pt-[72px] pb-3` compact,
+  `zIndex 20`, `term` scrim at 0.45, card `w-[560px] max-h-full` desktop / `w-full h-full` compact so the
+  body scrolls on short viewports, `bg-elevated`, `sep` border, `r-btn`, `role="alertdialog"` +
+  `accessibilityLabel` `closeConfirm.title` + `accessibilityDescription` = warning text). It reuses the
+  confirmation shell but is not a trust decision: no allowlist, audit entry or extension actor is
+  involved. Header `bg-danger/10` with `warning` icon (`ink-1`) + `closeConfirm.title` (`text-subhead`
+  semibold `ink-title`, matching `TransportRuleOverlay` contrast); target line `closeConfirm.target`
+  (`Terminal: <label>`, or `closeConfirm.targetUntitled` when the session has no title yet,
+  `text-footnote ink-2`, `px-4 pb-2 pt-2.5`); body wrapped in a `Scroll` (`min-h-0 flex-1` compact /
+  `flex-initial` desktop, `testID` `close-confirm-body-scroll`); optional captured command box
+  (`border-sep bg-term` mono, `closeConfirm.command` label + sanitized command clipped to 120 chars with
+  an explicit `…` when `commandTruncated`, `Scroll max-h-[140px] min-h-0`, hidden for foreground /
+  reported-working closes without a running block); warning box (`border-warning/40 bg-warning/10`,
+  `closeConfirm.warningForeground` / `warningRunning` / `warningWorking` / `warningWaiting` by `reason`);
+  action row has two equal columns: Close anyway (`danger lg`, `close`, `compactTouch`) and Cancel
+  (`secondary lg`, `check`, `compactTouch`); note `closeConfirm.note` (`text-micro ink-2`). Esc/back
+  cancel (`dismissCloseConfirm`) and keep the session; allow (`resolveCloseConfirm("allow")`) re-checks
+  that the panel/session still exist and closes the panel directly without asking again. The prompt opens
+  only when the terminal panel is the last view of a running session with active work (`closeActivity()`:
+  foreground child on a local PTY, running OSC 133 block, or reported `working`/`waiting-on-user` status;
+  synthetic no-pid sessions and remote transports skip the foreground query), so shared/mirrored panes,
+  idle terminals, tunnels, SFTP and RDP close without a prompt. Opening the prompt dismisses same-panel
+  search/blocks/paste overlays and any tunnel rule form or SFTP conflict above it; while it is open a
+  single `modalOpen()` predicate gates navigation, creation, search, paste, view switches, shortcuts and
+  refocus (`handleBack` closes it after host credential/key, rule approval, terminal write, session
+  close, block delete, AI explain and transport rule requests, and before search/palette/blocks/radar).
 - **AI explain request (`terminal/AiExplainOverlay.tsx`)**: same overlay geometry as the other trust
   confirmations (`absolute inset-0` centered at `pt-[110px]` desktop / `pt-[72px] pb-3` compact, `zIndex 20`,
   `term` scrim at 0.45, `w-[560px]` desktop / `w-full h-full` compact so the body can scroll inside the
@@ -742,6 +769,7 @@ request still passes the feature-20 trust gate. The surfaces follow the design a
 | Trust rule approval overlay open / close / decision | Global overlay and card mount/unmount in place over the dimmed terminal; wide-match warning strip swaps in place with the request; approve adds or revokes the rule and shows the trust toast, deny/Esc/back closes without changing rules | instant (`If` mount/unmount); scrim `term` at 0.45; buttons share `Button` transitions; reduced motion unaffected |
 | Terminal write request overlay open / close / decision | Global overlay and card mount/unmount in place over the dimmed terminal; newline/error strips swap in place with the request state; approve writes the raw input only while the session runs, deny/Esc/back closes without writing | instant (`If` mount/unmount); scrim `term` at 0.45; buttons share `Button` transitions; reduced motion unaffected |
 | Session close request overlay open / close / decision | Global overlay and card mount/unmount in place over the dimmed terminal; error strip swaps in place when the session is gone; approve closes the session only while it is still open, deny/Esc/back closes without closing | instant (`If` mount/unmount); scrim `term` at 0.45; buttons share `Button` transitions; reduced motion unaffected |
+| Local close confirmation overlay open / close / decision | Global overlay and card mount/unmount in place over the dimmed terminal; the command box appears only when a running block supplied a command; warning text and `accessibilityDescription` swap in place with the reason (`foreground`/`running`/`working`/`waiting`); Close anyway closes the panel directly and Cancel/Esc/back dismisses without closing | instant (`If` mount/unmount); scrim `term` at 0.45; buttons share `Button` transitions; reduced motion unaffected |
 | Block delete request overlay open / close / decision | Global overlay and card mount/unmount in place over the dimmed terminal; error strip swaps in place when the block/session is gone or no longer finished; approve deletes the block only while it is still finished, deny/Esc/back closes without deleting | instant (`If` mount/unmount); scrim `term` at 0.45; buttons share `Button` transitions; reduced motion unaffected |
 | AI explain request overlay open / close / decision | Global overlay and card mount/unmount in place over the dimmed terminal; task/command/output truncation hints and working/error strips swap in place while the host-side request runs or fails; approve starts the host AI request and closes once the explanation is stored (or keeps the overlay with a localized error and a `Retry` label for retry; a config change while pending shows `aiExplain.configChanged` and disables approval), deny/Esc/back closes without sending, and the Deny button swaps to `Cancel request` with a `close` icon while an approved call is in flight | instant (`If` mount/unmount); scrim `term` at 0.45; buttons share `Button` transitions; reduced motion unaffected |
 | Tunnel rule request overlay open / close / decision | Global overlay and card mount/unmount in place over the dimmed terminal; wildcard/dynamic/affected-hosts strips and task/error strips swap in place with the request state; approve saves the rule, closes the overlay and starts the forward; deny/Esc/back record a deny; wildcard first press swaps the primary action to the danger confirm label in place; retryable errors swap the label to Retry and keep the card open | instant (`If` mount/unmount); scrim `term` at 0.45; buttons share `Button` transitions; `motion-reduce:transition-none` |
@@ -850,12 +878,19 @@ size/time while permissions live in the expansion detail row; the mobile queue s
 (`current-sftp.png`, `current-sftp-dual.png`, `current-sftp-conflict.png`); the Android SFTP
 app bar/list/selection/queue/FAB states are covered by `SftpUi.test.tsx` (no Android PNG).
 
+Nex suggestion 2 deviation recorded on 2027-01-02: the design authority does not specify a close-running
+confirmation; the local close prompt reuses the trust confirmation shell (`w-[560px]` / `w-full` compact,
+`term` 0.45 scrim, `zIndex 20`, danger header) without an allowlist or audit row, because it is a local
+safety prompt rather than a trust decision. The captured running command is clipped to 120 chars
+(instead of the 512-char audit cap) because it is informational only.
+
 ## Finishing checklist
 
 - Radius: title-bar glyph `r-glyph` (5), status dots capsule, tab `r-seg`, mirror chip `r-chip`, split
   handle thumb `2px`, search overlay `r-input`, search field `r-seg`, block drawer `r-input`, block card
   `r-block` (12), block action buttons `r-seg`, paste confirm card `r-btn` (14), first-line preview box
-  `r-seg`, approval card `r-btn` (14), approval command/impact boxes `r-seg`, trust push header Back
+  `r-seg`, approval card `r-btn` (14), approval command/impact boxes `r-seg`, local close confirm card
+  `r-btn` (14), close confirm command box `r-seg`, trust push header Back
   `r-seg`, guide strip/editor/rule rows `r-input`, hit chips `r-chip`, block detail command/output boxes
   `r-input`, toast `r-input`, tunnel chip `r-chip`, tunnel rule-card/empty card/events card `r-card`,
   tunnel new-rule overlay card `r-btn` (14), tunnel form inputs `r-input`; SFTP path-bar chip `r-chip`,
@@ -881,7 +916,10 @@ app bar/list/selection/queue/FAB states are covered by `SftpUi.test.tsx` (no And
   `ink-3`, row name `text-footnote` `ink-1`, size mono `text-caption` `ink-2` tabular, time/permissions
   `text-caption` `ink-3` (permissions mono), queue title `text-caption` 600 `ink-2`, row label
   `text-caption` `ink-1`, state mono `text-caption` `ink-2`, conflict title `text-subhead` 600 `ink-1`,
-  description `text-caption` `ink-2`, destination mono `text-caption` `ink-3`; terminal mono 13/18.
+  description `text-caption` `ink-2`, destination mono `text-caption` `ink-3`; close confirm title `text-subhead`
+  600 `ink-title` (icon `ink-1`, same contrast as `TransportRuleOverlay`), target `text-footnote` `ink-2`,
+  command label `text-micro` `term-ink-2`, command `text-footnote` mono `term-ink`, warning `text-caption`
+  `ink-1`, note `text-micro` `ink-2`; terminal mono 13/18.
 - Spacing: caption bar 36 high with 12pt left + native inset, 4pt right + native inset; tab strip 38 high
   with 8pt horizontal padding and 4pt gaps; tab 27 high with 11pt horizontal padding; split handle 3×38
   thumb; status bar 28 high with 12pt padding; search overlay `p-2` (8) with 8pt row gaps/6pt preview gap,
@@ -901,7 +939,10 @@ app bar/list/selection/queue/FAB states are covered by `SftpUi.test.tsx` (no And
   header 34 high, rows 34 high `px-3.5`, dual local/remote rows 32 high `px-3` (remote pane header
   `px-3 py-2`), middle transfer column 130 wide `gap-1.5`, queue 162 high with `px-3.5 py-2` header and
   30px rows, conflict overlay `pt-[110px] px-3` (compact `pt-[72px] pb-3`), card `w-[440px]` with
-  `px-4 py-3` header, mobile queue bar 42 high, mobile queue sheet `max-h-[220px]`.
+  `px-4 py-3` header, mobile queue bar 42 high, mobile queue sheet `max-h-[220px]`; close confirm overlay
+  `pt-[110px] px-3` (compact `pt-[72px] pb-3`), card header `px-4 py-3`, target `px-4 pb-2 pt-2.5`,
+  command box `mx-4 mb-2 px-3 py-2.5`, warning `mx-4 px-3 py-2.5`, action row `gap-2.5 px-4 py-3.5`, note
+  `px-4 pb-3`.
 - Alignment: caption bar row centered; tab bar tabs + `+` + grow + blocks toggle + menu; status bar
   space-between; search overlay right-anchored in the pane's top-right (compact spans `left-3`–`right-3`);
   block drawer right-anchored over the pane (compact spans `left-3`–`right-3`), card header title grows
@@ -910,7 +951,8 @@ app bar/list/selection/queue/FAB states are covered by `SftpUi.test.tsx` (no And
   left-aligned, inline card action chips left-aligned, footer input full width; radar header title grows
   between icon and meta, row name grows before status chip, tokens footer grows before Manage rules;
   approval card centered horizontally with header title growing beside
-  the warning icon and three equal action columns; trust push header Back + title + spacer + menu, body
+  the warning icon and three equal action columns; close confirm card centered horizontally, warning header
+  title grows beside the icon, two equal action columns; trust push header Back + title + spacer + menu, body
   left-aligned, rule rows title grows between pattern and hit chip; block detail header Back + title +
   menu, body left-aligned; terminal fills the rest.
 - Color: `bg-base`, caption/status `bg-elevated` with `sep` borders, selected tab `card` + `sep` border,
@@ -935,7 +977,7 @@ app bar/list/selection/queue/FAB states are covered by `SftpUi.test.tsx` (no And
   progress bar `primary` (or `warning`/`danger`/`success` by OSC 9;4 state) on `sep` track; block
   progress on `term-sep`; theme-slot cursor (`ansi-2`/`ansi-3`/`ansi-6`) and brand title-bar tile with
   `on-success` glyph; no raw hex in TSX presentation code (`terminal/crt.ts` is a theme-data mirror of
-  `tokens.json`, see Known follow-ups; approval/trust rule/terminal write/toast/radar/inline card/tunnel rule form/tunnel rule request/host key/credential/SFTP conflict box shadows use prototype rgba; no shadow token exists yet).
+  `tokens.json`, see Known follow-ups; approval/trust rule/terminal write/session close/block delete/close confirm/toast/radar/inline card/tunnel rule form/tunnel rule request/host key/credential/SFTP conflict box shadows use prototype rgba; no shadow token exists yet).
 - States: running/exited/failed states; hover/active/focus/disabled on controls and menu items; focused
   vs unfocused pane; at-limit disabled split/mirror; selected/hover tab; search open/closed, selected
   `Aa`/`.*`, prev/next disabled with no matches, invalid regex, no-match row, preview row; block drawer
@@ -961,7 +1003,9 @@ app bar/list/selection/queue/FAB states are covered by `SftpUi.test.tsx` (no And
   dual pane toggle persisting `dual_pane`, local pane choose folder, upload/download with conflict
   replace/keep-both/skip and apply-to-all, queue rows queued/active/paused/done/error/cancelled with
   pause/resume/retry/reveal/remove, pause-all/resume-all/clear-finished, folder download expansion,
-  inline errors, Android SFTP app bar/list/selection bar/queue bar/expanded queue sheet and FAB.
+  inline errors, Android SFTP app bar/list/selection bar/queue bar/expanded queue sheet and FAB; close
+  confirm open/closed, foreground/running/working variants, command box only with running block, Esc/back
+  cancel, compact fit.
 - Motion: every line of the inventory above checked in the running app (see changelog for evidence).
 
 ## Command blocks adapter (M2, data layer only)
